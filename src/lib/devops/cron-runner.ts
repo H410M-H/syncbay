@@ -9,13 +9,14 @@
  * several instances) never execute the same occurrence twice.
  *
  * The target is the service's own upstream: the edge registry route for its
- * default hostname (direct when local, via `RUNNER_URL` + `x-target-port`
+ * default hostname (direct when local, via `RUNNER_URL` + signed `runnerProxyHeaders()`
  * otherwise), falling back to the public `https://<svc>-<env>.syncbay.app`.
  */
 
 import { db as defaultDb } from "@/lib/db";
 import { primaryServiceHostname } from "@/lib/domains/service-hosts";
 import { resolveServiceRoute } from "@/lib/edge/service-registry";
+import { runnerProxyHeaders } from "@/lib/edge/proxy-auth";
 import {
   assertValidCronPath,
   calculateNextRun,
@@ -84,7 +85,8 @@ async function defaultResolveTarget(db: RunnerDb, job: { serviceId: string; path
       const port = route.targetPort || Number(upstream.match(/:(\d+)/)?.[1] || 0);
       return {
         url: new URL(job.path, runnerUrl!.replace(/\/$/, "") + "/").toString(),
-        headers: port ? { "x-target-port": String(port), "x-forwarded-host": host } : { "x-forwarded-host": host },
+        // Signed for the port: the runner proxies only signed requests (src/lib/edge/proxy-auth.ts).
+        headers: port ? { ...runnerProxyHeaders(port), "x-forwarded-host": host } : { "x-forwarded-host": host },
       };
     }
     if (upstream) return { url: new URL(job.path, upstream.replace(/\/$/, "") + "/").toString() };

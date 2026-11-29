@@ -2,8 +2,10 @@
  * Syncbay PaaS — health monitor (run by the every-minute cron).
  *
  * Every live instance (newest ACTIVE deployment of a running service) is probed over HTTP the way
- * visitors reach it: through the runner's proxy (`RUNNER_URL` + `x-target-port`) or, for the local
- * driver, directly. Any HTTP answer below 500 counts as alive. After `FAILURES_BEFORE_HEAL`
+ * visitors reach it: through the runner's proxy (`RUNNER_URL` + `x-target-port`, signed with
+ * `x-syncbay-proxy-auth` by `runnerProxyHeaders()`) or, for the local driver, directly. Any HTTP
+ * answer below 500 counts as alive, except the runner's own 404 `unknown_target` (nothing runs on
+ * that port any more). After `FAILURES_BEFORE_HEAL`
  * consecutive failed probes the instance is healed with the lifecycle's own restart path
  * (`restartServiceInstance`: restart in place, else redeploy the same build).
  *
@@ -18,6 +20,7 @@
 import type { DeploymentStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { logEventBus } from "@/lib/telemetry/event-bus";
+import { runnerProxyHeaders } from "@/lib/edge/proxy-auth";
 import { restartServiceInstance } from "@/lib/orchestrator/lifecycle";
 import { checkRunnerHealth, getRunnerConfigStatus } from "@/lib/orchestrator/runner-config";
 
@@ -60,12 +63,18 @@ async function probeOnce(port: number, runnerDriver: string | null, probePath: s
   const url = viaRunner ? `${runnerUrl}${probePath}` : `http://127.0.0.1:${port}${probePath}`;
   try {
     const res = await fetch(url, {
-      headers: viaRunner ? { "x-target-port": String(port), "user-agent": "syncbay-health-monitor" } : { "user-agent": "syncbay-health-monitor" },
+      // Through the runner the probe is signed for the port, like visitor traffic (proxy-auth.ts).
+      headers: viaRunner ? { ...runnerProxyHeaders(port), "user-agent": "syncbay-health-monitor" } : { "user-agent": "syncbay-health-monitor" },
       redirect: "manual",
       cache: "no-store",
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
     await res.body?.cancel().catch(() => undefined);
+    // A 1.7.0+ runner that no longer runs anything on this port says so (404 unknown_target):
+    // visitors cannot reach the app either, so it counts as a failed probe.
+    if (viaRunner && res.headers.get("x-syncbay-proxy") === "unknown_target") {
+      return { ok: false, status: res.status, error: "runner has no live instance on this port" };
+    }
     return { ok: res.status < 500, status: res.status, error: res.status >= 500 ? `HTTP ${res.status}` : undefined };
   } catch (err) {
     const e = err as { name?: string; message?: string; cause?: { code?: string } };

@@ -4,6 +4,7 @@ import { resolveServiceRoute } from "@/lib/edge/service-registry";
 import { recordServiceRequest } from "@/lib/scale/activity";
 import { enforceWaf } from "@/lib/edge/waf";
 import { selectCanaryUpstream } from "@/lib/edge/canary";
+import { runnerProxyHeaders, stripRunnerProxyHeaders } from "@/lib/edge/proxy-auth";
 
 /**
  * Syncbay edge proxy (Next 16 `proxy.ts`, Node.js runtime).
@@ -174,12 +175,14 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
     if (canary) [upstreamBase, targetPort] = [canary.upstreamUrl, canary.targetPort];
     const runnerUrl = process.env.RUNNER_URL;
 
+    let viaRunner = false;
     if (upstreamBase && upstreamBase.includes("127.0.0.1") && runnerUrl && !route.isLocal && process.env.RUNNER_FORCE_LOCAL !== "true") {
        if (!targetPort) {
           const portMatch = upstreamBase.match(/:(\d+)/);
           if (portMatch) targetPort = parseInt(portMatch[1], 10);
        }
        upstreamBase = runnerUrl.replace(/\/$/, '');
+       viaRunner = true;
     }
 
     if (upstreamBase) {
@@ -192,13 +195,18 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
         target.pathname = pathname;
         target.search = req.nextUrl.search;
 
-        // Customer apps must never receive Syncbay session cookies.
-        const requestHeaders = sanitizeForwardedHeaders(new Headers(req.headers));
+        // Customer apps must never receive Syncbay session cookies, and visitors must not choose
+        // the runner's target port or bring their own proxy token (both are set below only).
+        const requestHeaders = stripRunnerProxyHeaders(sanitizeForwardedHeaders(new Headers(req.headers)));
+        target.searchParams.delete("__sb_port");
         requestHeaders.set("x-forwarded-host", host);
         requestHeaders.set("x-pathname", pathname);
         requestHeaders.set("x-syncbay-upstream", upstreamBase);
         if (targetPort) {
-          requestHeaders.set("x-target-port", String(targetPort));
+          // Through the runner: x-target-port + x-syncbay-proxy-auth signed for this port
+          // (src/lib/edge/proxy-auth.ts); runners 1.7.0+ refuse unsigned proxied requests.
+          const proxyHeaders = viaRunner ? runnerProxyHeaders(targetPort) : { "x-target-port": String(targetPort) };
+          for (const [name, value] of Object.entries(proxyHeaders)) requestHeaders.set(name, value);
           requestHeaders.set("x-syncbay-port", String(targetPort));
           target.searchParams.set("__sb_port", String(targetPort));
         }

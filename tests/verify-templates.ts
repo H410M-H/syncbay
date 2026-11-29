@@ -346,7 +346,7 @@ async function partB() {
   try {
     await waitFor("runner /health", async () => (await realFetch(`http://127.0.0.1:${RUNNER_PORT}/health`)).ok, 30000);
     const health = await (await realFetch(`http://127.0.0.1:${RUNNER_PORT}/health`)).json();
-    assert.strictEqual(health.version, "1.6.0");
+    assert.strictEqual(health.version, "1.7.0");
 
     console.log("\n[B1] template.preview");
     const preview = await asOwner.template.preview({ source: TEMPLATE });

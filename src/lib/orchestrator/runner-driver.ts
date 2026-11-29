@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 import { logEventBus } from "../telemetry/event-bus";
 import { dockerVolumeArgs, type VolumePayload } from "@/lib/orchestrator/volume-payload";
 import { missingRunnerSecretMessage, missingRunnerUrlMessage, RunnerConfigError } from "./runner-config";
+import { readRunnerSecret } from "./runner-secret";
 
 const execAsync = promisify(exec);
 
@@ -275,25 +276,16 @@ export function verifyHmacSignature(
 
 // ─── CANONICAL REQUEST SIGNING (control plane → runner daemon) ───────────────
 
-/** Dev-only fallback secret. Never used when NODE_ENV=production. */
-const DEV_RUNNER_SECRET = "syncbay-runner-secret";
-
 /**
  * Resolves the shared runner HMAC secret (RUNNER_WEBHOOK_SECRET → RUNNER_SECRET →
- * SYNCBAY_WEBHOOK_SECRET). In production a missing secret is a hard AuthenticationError;
- * outside production a well-known dev default keeps local setups working.
+ * SYNCBAY_WEBHOOK_SECRET, see runner-secret.ts). In production a missing secret is a hard
+ * AuthenticationError; outside production a well-known dev default keeps local setups working.
  */
 export function resolveRunnerSecret(): string {
-  const secret =
-    process.env.RUNNER_WEBHOOK_SECRET ||
-    process.env.RUNNER_SECRET ||
-    process.env.SYNCBAY_WEBHOOK_SECRET;
+  const secret = readRunnerSecret();
   if (secret) return secret;
-  if (process.env.NODE_ENV === "production") {
-    // Actionable: says which setting is missing where (see runner-config.ts), never a value.
-    throw new AuthenticationError(missingRunnerSecretMessage());
-  }
-  return DEV_RUNNER_SECRET;
+  // Actionable: says which setting is missing where (see runner-config.ts), never a value.
+  throw new AuthenticationError(missingRunnerSecretMessage());
 }
 
 /** Generates a fresh request nonce: 16 random bytes, hex-encoded (32 chars). */
