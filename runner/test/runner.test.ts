@@ -504,3 +504,5 @@ import "./volume-files.test.ts";
 import "./stacks.test.ts";
 // Managed-database images: pgvector, Valkey (runner/src/services.ts)
 import "./db-images.test.ts";
+// Signed proxied traffic, live-target check, container re-adoption (runner/src/proxy-auth.ts)
+import "./proxy-auth.test.ts";

@@ -263,6 +263,12 @@ export class RunnerServices {
     return true;
   }
 
+  /** True when `port` is the host port of a managed database on this runner (never proxied). */
+  public isDatabasePort(port: number): boolean {
+    for (const db of this.databases.values()) if (db.port === port) return true;
+    return false;
+  }
+
   public shutdown(): void {
     for (const session of this.terminals.values()) {
       this.killTerminal(session);
