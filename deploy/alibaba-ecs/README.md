@@ -1,6 +1,6 @@
 # Self-host the Syncbay runner on Alibaba Cloud ECS (or any VPS)
 
-The control plane (syncbay.app on Vercel) forwards every `*.syncbay.app` request to one public runner URL, `RUNNER_URL`, and sets `x-target-port`. On a server with a public IP you don't need a tunnel. This kit runs two containers:
+The control plane (syncbay.app on Vercel) forwards every `*.syncbay.app` request to one public runner URL, `RUNNER_URL`, and sets `x-target-port` plus an `x-syncbay-proxy-auth` token signed with `RUNNER_SECRET` for that port. The runner (1.7.0+) proxies only such signed requests, and only to app instances it runs; anything else gets 401 or 404, so the public runner URL cannot be used to bypass the edge (WAF, rate limits, paused services) or to reach databases and other local ports. On a server with a public IP you don't need a tunnel. This kit runs two containers:
 
 - **runner**: the Syncbay runner daemon. It drives the host Docker daemon and runs customer apps on host ports 10000–60000.
 - **caddy**: serves `https://runner.syncbay.app` with an automatic Let's Encrypt certificate and proxies to the runner on `127.0.0.1:8080`.
@@ -59,7 +59,10 @@ curl -fsS https://runner.syncbay.app/health   # "version" must match runner/src/
   - At startup, and again before each build, the runner checks `docker buildx version`. If buildx is missing, it downloads the plugin (`RUNNER_BUILDX_VERSION`, default 0.17.1) into `~/.docker/cli-plugins`. Set `RUNNER_AUTO_INSTALL_BUILDX=false` to turn this off.
 - `curl -fsS https://runner.syncbay.app/health` reports `toolchain: { docker, buildx, nixpacks }`. The dashboard's runner card warns when buildx is missing.
 - If `up -d --build` fails, compose keeps the **old** container running. Check the end of its output (GitHub release downloads sometimes time out; the Dockerfile retries them), then run it again.
-- App containers the runner started keep running across a runner restart. Redeploy a service to re-register it with the new runner process.
+- App containers the runner started keep running across a runner restart; the new runner process re-adopts them (running `syncbay-*` app containers, never databases) and proxies to them again. Apps that ran as native processes inside the runner container stop with it: redeploy those.
+
+### Upgrading to runner 1.7.0 (signed proxy traffic): deploy order
+Runner 1.7.0 refuses unsigned `x-target-port` requests. Deploy the **control plane first** (Vercel: it sends `x-syncbay-proxy-auth`, which older runners ignore), **then** the runner; the `updater` picks it up from `main` within about 10 minutes. If a runner was updated before the control plane and app traffic answers `401 unauthorized`, set `RUNNER_PROXY_AUTH=off` in `.env` and restart the runner until Vercel is deployed, then remove it again (the runner logs a warning at startup while it is off).
 
 ## Operations
 - **Logs:** `docker compose -f deploy/alibaba-ecs/docker-compose.yml logs -f runner`
