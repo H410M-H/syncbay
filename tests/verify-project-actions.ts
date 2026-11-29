@@ -72,9 +72,10 @@ const pidOf = (deploymentId: string) => {
   return pid;
 };
 
-/** GET through the runner's reverse proxy (x-target-port), like the edge does. */
+/** GET through the runner's reverse proxy (signed x-target-port), like the edge does. */
 async function viaRunner(port: number): Promise<any> {
-  const res = await fetch(`http://127.0.0.1:${RUNNER_PORT}/`, { headers: { "x-target-port": String(port) }, signal: AbortSignal.timeout(3000) });
+  const { runnerProxyHeaders } = await import("../src/lib/edge/proxy-auth");
+  const res = await fetch(`http://127.0.0.1:${RUNNER_PORT}/`, { headers: runnerProxyHeaders(port, { secret: SECRET }), signal: AbortSignal.timeout(3000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }

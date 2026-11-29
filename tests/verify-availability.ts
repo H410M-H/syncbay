@@ -64,6 +64,7 @@ async function main() {
   const { stopServiceToSleep } = await import("../src/lib/scale/service-control");
   const { wakeAlwaysOnServices } = await import("../src/lib/scale/always-on");
   const { monitorServiceHealth } = await import("../src/lib/scale/health-monitor");
+  const { runnerProxyHeaders } = await import("../src/lib/edge/proxy-auth");
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sb-availability-"));
   const appFile = path.join(tmp, "app.cjs");
@@ -117,7 +118,7 @@ setTimeout(() => {
     const result = await executeDeployment(d.id, d.buildId, serviceId, { serviceId }).catch((err: Error) => ({ status: "FAILED", error: err.message }));
     return { d, result, row: await prisma.deployment.findUniqueOrThrow({ where: { id: d.id } }) };
   };
-  const viaRunner = async (port: number) => (await fetch(`http://127.0.0.1:${RUNNER_PORT}/`, { headers: { "x-target-port": String(port) }, signal: AbortSignal.timeout(3000) })).json();
+  const viaRunner = async (port: number) => (await fetch(`http://127.0.0.1:${RUNNER_PORT}/`, { headers: runnerProxyHeaders(port, { secret: SECRET }), signal: AbortSignal.timeout(3000) })).json();
 
   const mine = await mkTenant("owner");
   const theirs = await mkTenant("tester");

@@ -4,7 +4,8 @@
  * Runs against a REAL Postgres (TEST_DATABASE_URL, else DATABASE_URL, migrated with
  * `prisma migrate deploy`) and a REAL runner daemon started in-process on RUNNER_PORT
  * (default 48110), which builds and runs a real native first-party app (200/404/500/slow paths).
- * Every request below is real HTTP through the runner's reverse proxy (`x-target-port`).
+ * Every request below is real HTTP through the runner's reverse proxy (`x-target-port`, signed
+ * with `x-syncbay-proxy-auth` by `runnerProxyHeaders()`).
  * Nothing is mocked.
  *
  *  1. analytics.overview counts live services from the LATEST deployment per non-deleted
@@ -326,8 +327,9 @@ async function main() {
       assert.strictEqual(res.errorRatePercent, null);
     });
 
+    const { runnerProxyHeaders } = await import("../src/lib/edge/proxy-auth");
     const via = async (p: string, init: RequestInit = {}) => {
-      const r = await fetch(`${runnerBase}${p}`, { ...init, headers: { ...(init.headers as any), "x-target-port": String(appPort) } });
+      const r = await fetch(`${runnerBase}${p}`, { ...init, headers: { ...(init.headers as any), ...runnerProxyHeaders(appPort, { secret: SECRET }) } });
       const text = await r.text();
       return { status: r.status, text };
     };

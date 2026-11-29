@@ -12,6 +12,7 @@ import test from "node:test";
 import { PortManager } from "../src/port-manager.ts";
 import { BuildPipeline, MockPipelineExecutor } from "../src/pipeline.ts";
 import { RunnerDaemon, sanitizeHealthPath } from "../src/index.ts";
+import { signProxyAuth } from "../src/proxy-auth.ts";
 import {
   TrafficStats,
   getDefaultTrafficStats,
@@ -28,7 +29,7 @@ function signed(secret: string, method: string, path: string, body: string) {
 }
 
 /** First-party app: 200 / 404 / 500 / 302 and a slow path. */
-async function startApp(): Promise<{ port: number; close: () => Promise<void> }> {
+async function startApp(listenPort = 0): Promise<{ port: number; close: () => Promise<void> }> {
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
@@ -59,7 +60,7 @@ async function startApp(): Promise<{ port: number; close: () => Promise<void> }>
       res.end("nope");
     });
   });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  await new Promise<void>((r) => server.listen(listenPort, "127.0.0.1", () => r()));
   const port = (server.address() as AddressInfo).port;
   return { port, close: () => new Promise((r) => server.close(() => r())) };
 }
@@ -127,9 +128,21 @@ test("RunnerDaemon: proxied traffic is counted per port and drained once over si
   });
   const port = await daemon.start();
   const base = `http://127.0.0.1:${port}`;
-  const app = await startApp();
+  // A launched instance (mock build, so nothing listens yet); the real app then serves its port.
+  const { job, done } = daemon.startJob({ jobId: "traffic_1", serviceName: "traffic" });
+  await done;
+  assert.strictEqual(job.status, "ACTIVE", job.error);
+  const app = await startApp(job.assignedPort);
   const via = (path: string, init: RequestInit = {}) =>
-    fetch(`${base}${path}`, { ...init, redirect: "manual", headers: { ...(init.headers as Record<string, string> | undefined), "x-target-port": String(app.port) } });
+    fetch(`${base}${path}`, {
+      ...init,
+      redirect: "manual",
+      headers: {
+        ...(init.headers as Record<string, string> | undefined),
+        "x-target-port": String(app.port),
+        "x-syncbay-proxy-auth": signProxyAuth(secret, app.port),
+      },
+    });
 
   try {
     const statuses: number[] = [];
@@ -194,7 +207,9 @@ test("RunnerDaemon: traffic to a job's port is attributed to its deployment; ups
     const { job, done } = daemon.startJob({ jobId: "build_1", deploymentId: "dep_1", serviceId: "svc_1", serviceName: "traffic-id" });
     await done;
     assert.strictEqual(job.status, "ACTIVE", job.error);
-    const r = await fetch(`${base}/anything`, { headers: { "x-target-port": String(job.assignedPort) } });
+    const r = await fetch(`${base}/anything`, {
+      headers: { "x-target-port": String(job.assignedPort), "x-syncbay-proxy-auth": signProxyAuth(secret, job.assignedPort!) },
+    });
     assert.strictEqual(r.status, 502);
     await r.arrayBuffer();
 

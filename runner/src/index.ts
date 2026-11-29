@@ -19,6 +19,7 @@ import { createTunnelDriver, type TunnelDriver, type TunnelDriverConfig } from "
 import { isValidIngressHostname } from "./tunnel-config.ts";
 import { NonceCache, verifyAndConsume, verifyCanonicalSignature } from "./request-auth.ts";
 import { JobPullConsumer } from "./job-consumer.ts";
+import { PROXY_AUTH_HEADER, parseTargetPort, resolveProxyAuthMode, verifyProxyAuth, type ProxyAuthMode } from "./proxy-auth.ts";
 
 /** Max clock skew / replay window for signed requests. */
 /** Dev-only fallback secret; the daemon refuses to start without RUNNER_SECRET in production. */
@@ -53,6 +54,8 @@ export interface DaemonConfig {
   services?: RunnerServices;
   /** Proxied-traffic counters (runner/src/traffic.ts); defaults to the process-wide store. */
   traffic?: TrafficStats;
+  /** `x-syncbay-proxy-auth` check for proxied traffic; defaults to `RUNNER_PROXY_AUTH` (required). */
+  proxyAuth?: ProxyAuthMode;
 }
 
 export interface JobState {
@@ -102,6 +105,10 @@ export class RunnerDaemon {
   private readonly pipeline: BuildPipeline;
   private readonly services: RunnerServices;
   public readonly traffic: TrafficStats;
+  /** `required`: proxied requests need a valid `x-syncbay-proxy-auth` for their target port. */
+  public readonly proxyAuth: ProxyAuthMode;
+  /** Re-discovery of app containers that survived a daemon restart; awaited before a 404. */
+  private adoption: Promise<unknown> = Promise.resolve();
   private readonly trafficIdentity = (port: number) => identityForPort(this.jobs.values(), port);
 
   private server: http.Server | null = null;
@@ -125,6 +132,7 @@ export class RunnerDaemon {
     this.pipeline = config.pipeline || new BuildPipeline({ portManager: this.portManager });
     this.services = config.services || new RunnerServices({ portManager: this.portManager });
     this.traffic = config.traffic || getDefaultTrafficStats();
+    this.proxyAuth = config.proxyAuth || resolveProxyAuthMode();
     this.tunnelDriver = config.tunnelDriver || createTunnelDriver(config.tunnelConfig || {
       ingressUrl: `http://${this.host === "0.0.0.0" ? "127.0.0.1" : this.host}:${this.port}`,
     });
@@ -198,6 +206,19 @@ export class RunnerDaemon {
         const addr = this.server?.address();
         const actualPort = typeof addr === "object" && addr ? addr.port : this.port;
         console.log(`[runner-daemon] Listening on http://${this.host}:${actualPort}`);
+        if (this.proxyAuth === "off") {
+          console.warn(
+            "[runner-daemon] WARNING: RUNNER_PROXY_AUTH=off — proxied app traffic (x-target-port) is NOT authenticated. " +
+              "Anyone who can reach this runner can bypass the Syncbay edge (WAF, rate limits, paused services). " +
+              "Use only as a temporary escape hatch for a control plane that does not sign x-syncbay-proxy-auth yet."
+          );
+        }
+        this.adoption = this.pipeline.adoptRunningContainers().then(
+          (n) => {
+            if (n > 0) console.log(`[runner-daemon] Re-adopted ${n} running app container(s)`);
+          },
+          () => undefined
+        );
         void ensureBuildx();
 
         // Launch edge tunnel driver
@@ -272,11 +293,12 @@ export class RunnerDaemon {
       return;
     }
 
-    // A request carrying x-target-port is application traffic (edge proxy, control-plane health
-    // probe): proxy it before the daemon's own routes, so `/health` reaches the app, not the daemon.
-    const headerTargetPort = parseInt(String(req.headers["x-target-port"] || ""), 10);
-    if (headerTargetPort > 0) {
-      return this.proxyRequest(req, res, headerTargetPort, await this.readBody(req));
+    // A request carrying x-target-port (or ?__sb_port=) is application traffic (edge proxy,
+    // control-plane health probe, cron): handled before the daemon's own routes, so `/health`
+    // reaches the app, not the daemon. It must be signed for that port and target a live app.
+    const rawTarget = req.headers["x-target-port"] ?? url.searchParams.get("__sb_port") ?? undefined;
+    if (rawTarget !== undefined) {
+      return this.handleProxiedRequest(req, res, rawTarget);
     }
 
     // Health Check Endpoint
@@ -402,27 +424,41 @@ export class RunnerDaemon {
       return;
     }
 
-    // Reverse Proxy for Deployed Applications
-    let targetPort: number | undefined;
-    const targetPortStr = (req.headers["x-target-port"] || url.searchParams.get("__sb_port")) as string | undefined;
-    if (targetPortStr) {
-      targetPort = parseInt(targetPortStr, 10);
-    }
-
-    if (!targetPort) {
-      const allocated = this.portManager.getAllocatedPorts();
-      if (allocated.length === 1) {
-        targetPort = allocated[0];
-      }
-    }
-
-    if (targetPort && targetPort > 0) {
-      return this.proxyRequest(req, res, targetPort, body);
-    }
-
-    // 404 Not Found fallback
+    // 404 Not Found fallback. There is no implicit proxying: app traffic must name its target
+    // port (x-target-port) and be signed for it, see handleProxiedRequest().
     res.writeHead(404, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: "Route not found", path: pathname }));
+  }
+
+  /** True when `port` is a running app instance of this runner (not a database, not the daemon). */
+  public isLiveAppPort(port: number): boolean {
+    const address = this.server?.address();
+    const daemonPort = typeof address === "object" && address ? address.port : this.port;
+    if (port === daemonPort || this.services.isDatabasePort(port)) return false;
+    return this.pipeline.isLiveAppPort(port);
+  }
+
+  /**
+   * Proxied app traffic: 401 unless `x-syncbay-proxy-auth` is valid for the target port
+   * (runner/src/proxy-auth.ts; skipped with RUNNER_PROXY_AUTH=off), 404 `unknown_target` unless
+   * the port is a live app instance. Neither answer touches the port.
+   */
+  private async handleProxiedRequest(req: http.IncomingMessage, res: http.ServerResponse, rawTarget: unknown): Promise<void> {
+    const port = parseTargetPort(rawTarget);
+    if (this.proxyAuth === "required" && (port === null || !verifyProxyAuth(this.webhookSecret, port, req.headers[PROXY_AUTH_HEADER]))) {
+      req.resume();
+      res.writeHead(401, { "Content-Type": "application/json", "x-syncbay-proxy": "unauthorized" });
+      res.end(JSON.stringify({ error: "unauthorized", message: "Proxied requests must carry a valid x-syncbay-proxy-auth for the target port" }));
+      return;
+    }
+    if (port !== null && !this.isLiveAppPort(port)) await this.adoption;
+    if (port === null || !this.isLiveAppPort(port)) {
+      req.resume();
+      res.writeHead(404, { "Content-Type": "application/json", "x-syncbay-proxy": "unknown_target" });
+      res.end(JSON.stringify({ error: "unknown_target" }));
+      return;
+    }
+    return this.proxyRequest(req, res, port, await this.readBody(req));
   }
 
   private proxyRequest(req: http.IncomingMessage, res: http.ServerResponse, targetPort: number, body: string): void {
@@ -436,6 +472,7 @@ export class RunnerDaemon {
     // remove headers that might cause issues
     delete options.headers["host"];
     delete options.headers["x-target-port"];
+    delete options.headers[PROXY_AUTH_HEADER];
     // Never hand Syncbay session cookies to a customer app (they are scoped to .syncbay.app).
     const cookie = String(options.headers["cookie"] || "")
       .split(";")

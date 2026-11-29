@@ -10,5 +10,8 @@
  *        volume routes /api/volumes/:id/{stat,files,file}; health-monitor restarting page; update status
  * 1.6.0  managed Postgres with extensions (POST /api/databases `extensions: ["vector"]` → pgvector
  *        image + CREATE EXTENSION; native mode creates it or fails clearly); `engine: "valkey"` for Redis
+ * 1.7.0  proxied app traffic (x-target-port / __sb_port) needs `x-syncbay-proxy-auth` for that port and
+ *        reaches only live app instances (401 / 404 unknown_target); no implicit single-port fallback;
+ *        app containers labelled and re-adopted after a daemon restart; RUNNER_PROXY_AUTH=off escape hatch
  */
-export const RUNNER_VERSION = "1.6.0";
+export const RUNNER_VERSION = "1.7.0";

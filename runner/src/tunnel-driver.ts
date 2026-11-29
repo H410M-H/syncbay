@@ -177,7 +177,8 @@ export class CloudflareTunnelDriver extends BaseTunnelDriver {
       tunnelId: this.config.tunnelId!,
       credentialsFile: this.config.credentialsFile,
       routes: this.ingressRoutes,
-      // Unknown hosts keep flowing to the runner daemon (x-target-port reverse proxy)
+      // Unknown hosts fall through to the runner daemon (its reverse proxy forwards only signed
+      // x-target-port requests to live apps; anything else gets the daemon's 404)
       catchAllService: this.config.ingressUrl || "http_status:404",
     });
   }

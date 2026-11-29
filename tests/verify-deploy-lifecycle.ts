@@ -114,6 +114,7 @@ async function main() {
   const { getServiceRoute } = await import("../src/lib/edge/service-registry");
   const { logEventBus } = await import("../src/lib/telemetry/event-bus");
   const { RunnerDriverFactory } = await import("../src/lib/orchestrator/runner-driver");
+  const { runnerProxyHeaders } = await import("../src/lib/edge/proxy-auth");
   const pr = await import("../src/lib/orchestrator/pr-manager");
   const claimRoute = await import("../src/app/api/v1/runner/jobs/claim/route");
   const eventsRoute = await import("../src/app/api/v1/runner/jobs/[id]/events/route");
@@ -294,7 +295,7 @@ setTimeout(() => {
     console.log("\n[3] Webhook runner on :41100 — health, hand-off/resume, supersede");
     process.env.RUNNER_URL = `http://127.0.0.1:${PUSH_PORT}`;
     process.env.RUNNER_DRIVER = "webhook";
-    const proxied = (port: number) => getJson(`http://127.0.0.1:${PUSH_PORT}/`, { "x-target-port": String(port) });
+    const proxied = (port: number) => getJson(`http://127.0.0.1:${PUSH_PORT}/`, runnerProxyHeaders(port, { secret: SECRET }));
 
     process.env.VERCEL = "1";
     process.env.DEPLOY_POLL_BUDGET_MS = "1200"; // app starts after 3 s → engine hands off

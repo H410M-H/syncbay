@@ -559,7 +559,64 @@ export class BuildPipeline {
     }
 
     this.activeProcessPorts.delete(containerId);
+    // Drop every alias (job id, older instance ids) of the freed port: it is no longer a live app
+    // port, so the proxy must stop forwarding to it (another process or a database may take it).
+    if (releasedPort !== undefined) {
+      for (const [id, port] of this.activeProcessPorts) {
+        if (port === releasedPort) this.activeProcessPorts.delete(id);
+      }
+    }
     return { stopped, releasedPort };
+  }
+
+  /**
+   * True when `port` is the host port of an app instance this pipeline launched (or adopted after
+   * a daemon restart) and has not stopped. The daemon's reverse proxy forwards only to these
+   * ports: never to databases, the daemon itself or a port that is merely reserved.
+   */
+  public isLiveAppPort(port: number): boolean {
+    for (const p of this.activeProcessPorts.values()) if (p === port) return true;
+    return false;
+  }
+
+  /**
+   * Re-discovers app containers that kept running while the daemon restarted (they use
+   * `--restart unless-stopped`; the auto-updater restarts the daemon). Matches containers labelled
+   * `syncbay.app-job`, and, for containers started by runners before 1.7.0, `syncbay-*` names that
+   * are not managed databases. Their published host ports become live app ports again.
+   * Returns how many instances were adopted; never throws.
+   */
+  public async adoptRunningContainers(): Promise<number> {
+    let adopted = 0;
+    try {
+      const res = await this.executor.execute(
+        `docker ps --no-trunc --filter status=running --format '{{.ID}}|{{.Names}}|{{.Label "syncbay.app-job"}}|{{.Label "syncbay.managed-db"}}|{{.Ports}}'`
+      );
+      if (res.exitCode !== 0) return 0;
+      for (const line of res.stdout.split("\n")) {
+        const [id, name, appJob, managedDb, ports] = line.trim().split("|");
+        if (!id || !ports || managedDb) continue;
+        if (!appJob && !(name?.startsWith("syncbay-") && !name.startsWith("syncbay-db-"))) continue;
+        const hostPorts = [...ports.matchAll(/:(\d+)->\d+\/tcp/g)].map((m) => Number(m[1]));
+        const port = hostPorts.find((p) => p >= 1 && p <= 65535);
+        if (!port || this.isLiveAppPort(port)) continue;
+        if (!this.portManager.isPortAllocated(port)) {
+          try {
+            this.portManager.reservePortSync(port, undefined, appJob || id);
+          } catch {
+            // Outside the app port range: a labelled app is still adopted (the range may have
+            // changed), an unlabelled `syncbay-*` container is not one of ours.
+            if (!appJob) continue;
+          }
+        }
+        this.activeProcessPorts.set(id, port);
+        if (appJob) this.activeProcessPorts.set(appJob, port);
+        adopted++;
+      }
+    } catch {
+      return adopted;
+    }
+    return adopted;
   }
 
   /**
@@ -778,6 +835,8 @@ export class BuildPipeline {
     // container must start beside the live one (which is only stopped after this one is healthy).
     const deployTag = (options.deploymentId || "").replace(/[^a-zA-Z0-9]/g, "").slice(-6).toLowerCase();
     const containerName = `syncbay-${serviceName}-${jobId.slice(0, 8)}${deployTag ? `-${deployTag}` : ""}`;
+    /** Lets a restarted daemon re-adopt this app container (`adoptRunningContainers`). */
+    const appJobLabel = jobId.replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 128) || "job";
     const targetPort = options.targetPort || 3000;
     const baseWorkDir = options.workDir || path.join(process.cwd(), ".runner_workspace", jobId);
 
@@ -1139,7 +1198,7 @@ server.listen(port, "0.0.0.0", () => {
         const startArgs = chosen === "dockerfile" && options.startCommand ? ` sh -c ${shq(options.startCommand)}` : "";
         dockerLaunch = async (appPort: number) => {
           const runEnv = containerEnv(appEnv, { PORT: String(appPort) }, { HOST: "0.0.0.0" });
-          const runCmd = `docker run -d --name ${containerName} --restart unless-stopped -p {{PORT}}:${appPort} ${dockerVolumeFlags(options.volumes)} ${runEnv.dockerFlags.join(" ")} ${imageTag}${startArgs}`
+          const runCmd = `docker run -d --name ${containerName} --label syncbay.app-job=${appJobLabel} --restart unless-stopped -p {{PORT}}:${appPort} ${dockerVolumeFlags(options.volumes)} ${runEnv.dockerFlags.join(" ")} ${imageTag}${startArgs}`
             .replace(/\s+/g, " ")
             .trim();
           log(`Launching application container: ${runCmd.replace("{{PORT}}", String(assignedPort))}`);

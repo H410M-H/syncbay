@@ -11,6 +11,7 @@
 import { db } from "@/lib/db";
 import { resolveServiceHostnames } from "@/lib/domains/service-hosts";
 import { registerServiceRouteAsync, removeServiceRouteAsync } from "@/lib/edge/service-registry";
+import { runnerProxyHeaders } from "@/lib/edge/proxy-auth";
 import { getRunnerDriver, type RestartContainerResult, type RunnerDriver, type RunnerDriverType } from "./runner-driver";
 import { cancelDeploymentJob, completeDeploymentJob } from "./job-queue";
 import { requestTunnelReload } from "@/lib/tunnel/tunnel-sync";
@@ -63,7 +64,8 @@ export function resolveProbeTargets(
     return {
       primaryProbeUrl: `${base}${healthPath}`,
       rootProbeUrl: `${base}/`,
-      probeHeaders: { "x-target-port": String(port) },
+      // Signed for this port with the driver's own secret (runner/src/proxy-auth.ts).
+      probeHeaders: runnerProxyHeaders(port, { secret: (driver as { webhookSecret?: string }).webhookSecret }),
     };
   }
   const host = driver.type === "ssh" && typeof metadata?.host === "string" ? metadata.host : "127.0.0.1";
