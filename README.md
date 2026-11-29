@@ -1,5 +1,17 @@
 # Syncbay — Hybrid Compute PaaS
 
+<div align="center">
+
+<img src="docs/syncbay-3d-logo.gif" alt="Syncbay 3D Logo" width="820" />
+
+[![CI](https://github.com/H410M-H/syncbay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/H410M-H/syncbay/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/H410M-H/syncbay?include_prereleases&style=flat-square)](https://github.com/H410M-H/syncbay/releases) [![Discussions](https://img.shields.io/github/discussions/H410M-H/syncbay?style=flat-square)](https://github.com/H410M-H/syncbay/discussions)
+[![Live Platform](https://img.shields.io/badge/Live-syncbay.app-0ea5e9?style=flat-square)](https://www.syncbay.app)
+
+![Syncbay Platform Overview](public/og-image.png)
+
+</div>
+
+
 > Push a repo, get a live `https://<service>.syncbay.app`. Syncbay is a Vercel/Railway-class platform. Its control plane runs on Vercel, and builds and runtimes run on any Linux host you attach.
 
 ## Architecture
