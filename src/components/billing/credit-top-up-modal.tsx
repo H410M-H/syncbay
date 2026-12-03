@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { CreditPackKey } from "@/lib/billing/polar-products";
 import { trpc } from "@/lib/trpc-client";
@@ -285,7 +286,22 @@ export function CreditTopUpModal({
               color: "var(--text-muted, #71717a)",
             }}
           >
-            One-click secure checkout via Polar.sh
+            Checkout via Polar.sh ·{" "}
+            <Link
+              href="/terms"
+              target="_blank"
+              style={{ color: "var(--text-secondary, #a1a1aa)", textDecoration: "underline" }}
+            >
+              Terms
+            </Link>{" "}
+            &amp;{" "}
+            <Link
+              href="/refunds"
+              target="_blank"
+              style={{ color: "var(--text-secondary, #a1a1aa)", textDecoration: "underline" }}
+            >
+              Refund Policy
+            </Link>
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <button

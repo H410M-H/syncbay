@@ -54,11 +54,15 @@ const FOOTER_COLUMNS = [
     ],
   },
   {
-    title: "Company",
+    title: "Company & Legal",
     links: [
       { label: "About Syncbay", href: "/" },
       { label: "Usage Pricing", href: "/pricing" },
       { label: "Teams & Own Servers", href: "/enterprise" },
+      { label: "Terms of Service", href: "/terms" },
+      { label: "Privacy Policy", href: "/privacy" },
+      { label: "Refund Policy", href: "/refunds" },
+      { label: "Acceptable Use", href: "/acceptable-use" },
       { label: "Report Abuse", href: "/report-abuse" },
       { label: "Contact Support", href: "mailto:support@syncbay.app" },
     ],
@@ -281,16 +285,25 @@ export function LandingFooter() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-6 font-semibold text-xs">
+          <div className="flex flex-wrap items-center justify-center gap-5 font-semibold text-xs">
+            <Link href="/terms" className="hover:text-white transition-colors">
+              Terms
+            </Link>
+            <Link href="/privacy" className="hover:text-white transition-colors">
+              Privacy
+            </Link>
+            <Link href="/refunds" className="hover:text-white transition-colors">
+              Refunds
+            </Link>
+            <Link href="/acceptable-use" className="hover:text-white transition-colors">
+              Acceptable Use
+            </Link>
             <Link href="/pricing" className="text-cyan-400 hover:text-white transition-colors">
               Usage Pricing
             </Link>
             <Link href="/auth/signin" className="hover:text-white transition-colors">
               Console Sign In
             </Link>
-            <a href="/api/v1/openapi.json" target="_blank" rel="noreferrer" className="hover:text-white transition-colors">
-              OpenAPI 3.1
-            </a>
           </div>
         </div>
       </div>
