@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { trpc } from "@/lib/trpc-client";
 import Link from "next/link";
 import { useDashboard } from "../dashboard-shell";
 import { BackButton } from "@/components/ui/back-button";
 import { formatExpiry, getBrandMetadata } from "@/lib/billing/card-display";
 import { USAGE_RATES_CENTS, formatRateDollars } from "@/lib/billing/pricing";
-import { StripeCardSetup, confirmTopUpPayment } from "@/components/billing/stripe-card-setup";
+import { StripeCardSetup } from "@/components/billing/stripe-card-setup";
+import { CreditTopUpModal } from "@/components/billing/credit-top-up-modal";
+import type { CreditPackKey } from "@/lib/billing/polar-products";
 
 export default function UsagePage() {
   const dashboard = useDashboard();
@@ -69,10 +71,7 @@ export default function UsagePage() {
   // Billing Mutations (no procedure ever receives card data)
   const setDefaultMutation = trpc.billing.setDefaultCard.useMutation();
   const removeCardMutation = trpc.billing.removeCard.useMutation();
-  const createTopUpMutation = trpc.billing.createTopUp.useMutation();
-  const syncTopUpMutation = trpc.billing.syncTopUp.useMutation();
   const payInvoiceMutation = trpc.billing.payInvoice.useMutation();
-  const [topUpPending, setTopUpPending] = useState(false);
 
   // Role check
   const currentMember = activeWorkspace?.members?.find((m: any) => m.userId === dashboard?.user?.id);
@@ -82,9 +81,7 @@ export default function UsagePage() {
   // Modal & interaction state
   const [showAddCardModal, setShowAddCardModal] = useState(false);
   const [showTopUpModal, setShowTopUpModal] = useState(false);
-  const [topUpAmountDollars, setTopUpAmountDollars] = useState(25);
-  const [customTopUpInput, setCustomTopUpInput] = useState("");
-  const [selectedPaymentMethodId, setSelectedPaymentMethodId] = useState<string>("");
+  const [selectedPackKey, setSelectedPackKey] = useState<CreditPackKey>("builder_25");
   const [billingNotice, setBillingNotice] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   // Add Card (Stripe Elements) state
@@ -157,45 +154,21 @@ export default function UsagePage() {
     }
   };
 
-  const handleExecuteTopUp = async () => {
-    if (!workspaceId || !stripeConfig?.publishableKey) return;
-    const amount = customTopUpInput ? Math.round(parseFloat(customTopUpInput) * 100) : topUpAmountDollars * 100;
-    if (isNaN(amount) || amount < 500) {
-      setBillingNotice({ type: "error", message: "Minimum top-up is $5.00." });
-      return;
-    }
-
-    setTopUpPending(true);
-    try {
-      // 1. Server creates a PaymentIntent for the saved card (no card data involved).
-      const topUp = await createTopUpMutation.mutateAsync({
-        workspaceId,
-        amountCents: amount,
-        paymentMethodId: selectedPaymentMethodId || undefined,
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("checkout") === "success") {
+      setBillingNotice({
+        type: "success",
+        message: "Payment received via Polar. Your compute credits will appear shortly.",
       });
-      // 2. Browser confirms it with Stripe.js (handles 3-D Secure).
-      if (topUp.status !== "succeeded" && topUp.clientSecret) {
-        await confirmTopUpPayment(stripeConfig.publishableKey, topUp.clientSecret, topUp.stripePaymentMethodId);
-      }
-      // 3. Server re-reads the PaymentIntent from Stripe; credits are granted only on success.
-      const result = await syncTopUpMutation.mutateAsync({ workspaceId, invoiceId: topUp.invoiceId });
-
-      setShowTopUpModal(false);
-      setCustomTopUpInput("");
-      setBillingNotice(
-        result.invoiceStatus === "PAID"
-          ? { type: "success", message: `Added $${(amount / 100).toFixed(2)} in compute credits.` }
-          : { type: "success", message: `Payment is ${result.paymentIntentStatus}. Credits are added as soon as Stripe confirms it.` }
-      );
-      setTimeout(() => setBillingNotice(null), 6000);
-    } catch (err: any) {
-      setBillingNotice({ type: "error", message: err.message || "Top-up failed. Please check your card." });
-    } finally {
-      setTopUpPending(false);
-      await refetchBillingSummary();
-      await refetchInvoices();
+      void refetchBillingSummary();
+      const url = new URL(window.location.href);
+      url.searchParams.delete("checkout");
+      url.searchParams.delete("checkout_id");
+      window.history.replaceState({}, "", url.pathname + url.search);
     }
-  };
+  }, [refetchBillingSummary]);
 
   const handlePayInvoice = async (invoiceId: string) => {
     if (!workspaceId) return;
@@ -491,26 +464,31 @@ export default function UsagePage() {
               </div>
             </div>
 
-            {/* Quick Top-up amount buttons */}
+            {/* Quick Top-up pack buttons (Polar.sh) */}
             <div style={{ marginTop: "16px" }}>
               <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600 }}>
-                Instant Top-Up Presets:
+                Instant Top-Up Packs:
               </span>
               <div style={{ display: "flex", gap: "8px", marginTop: "8px", flexWrap: "wrap" }}>
-                {[10, 25, 50, 100].map((amt) => (
+                {(
+                  [
+                    { key: "starter_10", label: "+$10" },
+                    { key: "builder_25", label: "+$25 (+10%)" },
+                    { key: "scale_100", label: "+$100 (+20%)" },
+                  ] as const
+                ).map((preset) => (
                   <button
-                    key={amt}
+                    key={preset.key}
                     type="button"
                     onClick={() => {
-                      setTopUpAmountDollars(amt);
-                      setCustomTopUpInput("");
+                      setSelectedPackKey(preset.key);
                       setShowTopUpModal(true);
                     }}
-                    disabled={!canManageBilling || !stripeReady}
+                    disabled={!canManageBilling}
                     className="btn btn-secondary btn-sm"
-                    style={{ flex: 1, minWidth: "60px", justifyContent: "center", fontWeight: 700 }}
+                    style={{ flex: 1, minWidth: "72px", justifyContent: "center", fontWeight: 700 }}
                   >
-                    +${amt}
+                    {preset.label}
                   </button>
                 ))}
               </div>
@@ -519,14 +497,16 @@ export default function UsagePage() {
 
           <div style={{ marginTop: "20px", paddingTop: "14px", borderTop: "1px solid var(--border-subtle)" }}>
             <button
+              type="button"
               onClick={() => {
+                setSelectedPackKey("builder_25");
                 setShowTopUpModal(true);
               }}
-              disabled={!canManageBilling || !stripeReady}
+              disabled={!canManageBilling}
               className="btn btn-primary btn-sm"
               style={{ width: "100%", justifyContent: "center" }}
             >
-              💳 Add Cloud Credits with Card →
+              ⚡ Top Up Compute Credits →
             </button>
             {!canManageBilling && (
               <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", textAlign: "center", marginTop: "6px" }}>
@@ -1107,138 +1087,13 @@ export default function UsagePage() {
         </div>
       )}
 
-      {/* ── MODAL: Top-Up Compute Credits ── */}
-      {showTopUpModal && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.78)",
-            backdropFilter: "blur(6px)",
-            display: "grid",
-            placeItems: "center",
-            zIndex: 9999,
-            padding: "20px",
-          }}
-          onClick={() => setShowTopUpModal(false)}
-        >
-          <div
-            className="card"
-            style={{ width: "100%", maxWidth: "460px", background: "var(--bg-elevated)", border: "1px solid var(--border-emphasis)" }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-              <h3 style={{ margin: 0, fontSize: "1.2rem" }}>Purchase Cloud Credits</h3>
-              <button
-                type="button"
-                onClick={() => setShowTopUpModal(false)}
-                className="btn btn-ghost btn-sm"
-              >
-                ✕
-              </button>
-            </div>
-
-            <p style={{ fontSize: "0.875rem", color: "var(--text-secondary)", marginBottom: "20px" }}>
-              Prepay for container CPU seconds, memory GiB-hours, and databases. Never worry about card overdrafts.
-            </p>
-
-            {/* Amount Selection */}
-            <div style={{ marginBottom: "18px" }}>
-              <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "8px" }}>
-                Select Top-Up Amount
-              </label>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "8px", marginBottom: "10px" }}>
-                {[10, 25, 50, 100].map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    onClick={() => {
-                      setTopUpAmountDollars(amt);
-                      setCustomTopUpInput("");
-                    }}
-                    className={`btn ${topUpAmountDollars === amt && !customTopUpInput ? "btn-primary" : "btn-secondary"}`}
-                    style={{ justifyContent: "center", fontWeight: 700 }}
-                  >
-                    ${amt}
-                  </button>
-                ))}
-              </div>
-
-              <div className="field">
-                <input
-                  type="number"
-                  min="5"
-                  step="1"
-                  className="input"
-                  placeholder="Or enter custom amount ($5 minimum)"
-                  value={customTopUpInput}
-                  onChange={(e) => {
-                    setCustomTopUpInput(e.target.value);
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* Card Selection */}
-            <div style={{ marginBottom: "24px" }}>
-              <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, marginBottom: "8px" }}>
-                Charge To Card
-              </label>
-              {!paymentMethods || paymentMethods.length === 0 ? (
-                <div style={{ padding: "12px", background: "var(--bg-overlay)", borderRadius: "var(--radius-sm)", border: "1px dashed var(--border-default)" }}>
-                  <p style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", margin: 0 }}>
-                    No payment card registered yet.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowTopUpModal(false);
-                      setShowAddCardModal(true);
-                    }}
-                    className="btn btn-secondary btn-sm"
-                    style={{ marginTop: "8px" }}
-                  >
-                    ＋ Add Card First
-                  </button>
-                </div>
-              ) : (
-                <select
-                  className="input"
-                  value={selectedPaymentMethodId || paymentMethods.find((p: any) => p.isDefault)?.id || paymentMethods[0]?.id}
-                  onChange={(e) => setSelectedPaymentMethodId(e.target.value)}
-                >
-                  {paymentMethods.map((pm: any) => (
-                    <option key={pm.id} value={pm.id}>
-                      {pm.brand.toUpperCase()} •••• {pm.last4} {pm.isDefault ? "[DEFAULT]" : ""}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
-              <button
-                type="button"
-                onClick={() => setShowTopUpModal(false)}
-                className="btn btn-secondary"
-                disabled={topUpPending}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleExecuteTopUp}
-                disabled={topUpPending || !stripeReady || !paymentMethods || paymentMethods.length === 0}
-                className="btn btn-primary"
-              >
-                {topUpPending
-                  ? "Confirming with Stripe..."
-                  : `Pay $${customTopUpInput || topUpAmountDollars} & Add Credits`}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ── MODAL: Top-Up Compute Credits (Polar.sh) ── */}
+      <CreditTopUpModal
+        open={showTopUpModal}
+        onClose={() => setShowTopUpModal(false)}
+        organizationId={workspaceId}
+        initialPack={selectedPackKey}
+      />
     </div>
   );
 }

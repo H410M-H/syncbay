@@ -22,18 +22,6 @@ function getStripeJs(publishableKey: string) {
   return p;
 }
 
-/**
- * Confirms a top-up PaymentIntent with the saved card, including any 3-D Secure
- * challenge. Returns the PaymentIntent status reported by Stripe.
- */
-export async function confirmTopUpPayment(publishableKey: string, clientSecret: string, stripePaymentMethodId: string) {
-  const stripe = await getStripeJs(publishableKey);
-  if (!stripe) throw new Error("Stripe.js failed to load");
-  const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, { payment_method: stripePaymentMethodId });
-  if (error) throw new Error(error.message || "Payment failed");
-  return paymentIntent?.status ?? "unknown";
-}
-
 function SetupForm(props: {
   workspaceId: string;
   setupIntentId: string;

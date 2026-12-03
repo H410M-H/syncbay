@@ -109,7 +109,8 @@ model User {
   apiTokens   ApiToken[]
   auditLogs   AuditLogEntry[]
   sessions    Session[]
-  accounts    Account[]
+  accounts           Account[]
+  creditTransactions CreditTransaction[]
 
   @@map("users")
 }
@@ -164,6 +165,8 @@ model Workspace {
   isPersonal         Boolean   @default(false)
   spendingCapCents   Int?
   stripeCustomerId   String?   @unique // Team D: lets Stripe webhooks map customer → workspace
+  polarCustomerId    String?   @unique // Polar.sh customer mapping for prepaid compute credit top-ups
+  creditBalance      Int       @default(0)
   creditBalanceCents Int       @default(0)
   // Team B — spending-cap notification state (once per calendar month)
   usageWarnedAt      DateTime?
@@ -185,7 +188,8 @@ model Workspace {
   auditLogs      AuditLogEntry[]
   usageRecords   UsageRecord[]
   invoices       Invoice[]
-  paymentMethods PaymentMethod[]
+  paymentMethods     PaymentMethod[]
+  creditTransactions CreditTransaction[]
 
   @@map("workspaces")
 }
@@ -916,4 +920,26 @@ model CustomerNote {
 
   @@index([workspaceId, createdAt])
   @@map("customer_notes")
+}
+
+// ── Polar.sh Prepaid Compute Credit Ledger ───────────────────────────────────
+
+model CreditTransaction {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  userId          String?
+  polarOrderId    String   @unique
+  polarCheckoutId String?
+  packKey         String   // "starter_10" | "builder_25" | "scale_100"
+  amountCents     Int
+  creditsAdded    Int
+  status          String   @default("COMPLETED") // COMPLETED | REFUNDED
+  createdAt       DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt(sort: Desc)])
+  @@index([userId])
+  @@map("credit_transactions")
 }

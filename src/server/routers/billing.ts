@@ -25,6 +25,12 @@ import {
   syncTopUp,
 } from "@/lib/billing/payment-engine";
 import { StripeNotConfiguredError, getPublicStripeConfig, getStripe, requireStripe } from "@/lib/billing/stripe-client";
+import { PolarNotConfiguredError, getPolarClient } from "@/lib/billing/polar";
+import {
+  CREDIT_PACKS,
+  getPolarProductIdForPack,
+  getPublicCreditPacks,
+} from "@/lib/billing/polar-products";
 
 async function assertMember(db: PrismaClient, userId: string, workspaceId: string) {
   const member = await db.workspaceMember.findUnique({
@@ -76,7 +82,170 @@ async function guard<T>(fn: () => Promise<T>): Promise<T> {
 
 const workspaceInput = z.object({ workspaceId: z.string().min(1) }).strict();
 
+const packKeySchema = z.enum(["starter_10", "builder_25", "scale_100"]);
+
+async function resolveWorkspaceForUser(
+  db: PrismaClient,
+  userId: string,
+  targetWorkspaceId?: string,
+  requireBillingRole = false
+) {
+  if (targetWorkspaceId) {
+    if (requireBillingRole) {
+      await assertBillingAccess(db, userId, targetWorkspaceId);
+    } else {
+      await assertMember(db, userId, targetWorkspaceId);
+    }
+    const workspace = await db.workspace.findUnique({
+      where: { id: targetWorkspaceId },
+    });
+    if (!workspace) {
+      throw new TRPCError({ code: "NOT_FOUND", message: "Workspace not found" });
+    }
+    return workspace;
+  }
+
+  const membership = await db.workspaceMember.findFirst({
+    where: {
+      userId,
+      ...(requireBillingRole ? { role: { in: ["OWNER", "ADMIN"] } } : {}),
+    },
+    include: { workspace: true },
+    orderBy: { joinedAt: "asc" },
+  });
+
+  if (!membership) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: requireBillingRole
+        ? "No workspace with billing permissions found for this account"
+        : "No workspace found for this account",
+    });
+  }
+
+  return membership.workspace;
+}
+
 export const billingRouter = createTRPCRouter({
+  /** Returns the 3 hidden Polar.sh compute credit packs safe for frontend display. */
+  getCreditPacks: protectedProcedure.query(() => {
+    return getPublicCreditPacks();
+  }),
+
+  /** Returns current workspace credit balance and recent Polar CreditTransaction history. */
+  getBalance: protectedProcedure
+    .input(
+      z
+        .object({
+          organizationId: z.string().min(1).optional(),
+          workspaceId: z.string().min(1).optional(),
+          limit: z.number().int().min(1).max(50).default(20),
+        })
+        .strict()
+        .optional()
+    )
+    .query(async ({ ctx, input }) => {
+      const targetId = input?.workspaceId ?? input?.organizationId;
+      const workspace = await resolveWorkspaceForUser(
+        ctx.db,
+        ctx.session.user.id,
+        targetId,
+        false
+      );
+
+      const transactions = await ctx.db.creditTransaction.findMany({
+        where: { workspaceId: workspace.id },
+        orderBy: { createdAt: "desc" },
+        take: input?.limit ?? 20,
+        select: {
+          id: true,
+          polarOrderId: true,
+          polarCheckoutId: true,
+          packKey: true,
+          amountCents: true,
+          creditsAdded: true,
+          status: true,
+          createdAt: true,
+        },
+      });
+
+      return {
+        workspaceId: workspace.id,
+        creditBalance: workspace.creditBalance,
+        creditBalanceCents: workspace.creditBalanceCents,
+        transactions,
+      };
+    }),
+
+  /** Creates a private Polar.sh direct checkout session for a prepaid compute credit pack. */
+  createTopUpCheckout: protectedProcedure
+    .input(
+      z
+        .object({
+          packKey: packKeySchema,
+          organizationId: z.string().min(1).optional(),
+          workspaceId: z.string().min(1).optional(),
+        })
+        .strict()
+    )
+    .mutation(async ({ ctx, input }) => {
+      const targetId = input.workspaceId ?? input.organizationId;
+      const workspace = await resolveWorkspaceForUser(
+        ctx.db,
+        ctx.session.user.id,
+        targetId,
+        true
+      );
+
+      const tier = CREDIT_PACKS[input.packKey];
+      let productId: string;
+      try {
+        productId = getPolarProductIdForPack(input.packKey);
+      } catch (err) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: err instanceof Error ? err.message : "Polar product ID is not configured",
+        });
+      }
+
+      const appUrl = (
+        process.env.NEXT_PUBLIC_APP_URL ??
+        process.env.NEXTAUTH_URL ??
+        "http://localhost:3000"
+      ).replace(/\/$/, "");
+
+      try {
+        const polar = getPolarClient();
+        const checkout = await polar.checkouts.create({
+          products: [productId],
+          customer_email: ctx.session.user.email ?? undefined,
+          success_url: `${appUrl}/dashboard/billing?checkout=success&checkout_id={CHECKOUT_ID}`,
+          metadata: {
+            syncbay_user_id: ctx.session.user.id,
+            syncbay_org_id: workspace.id,
+            pack_key: tier.key,
+            credits_to_grant: String(tier.totalCredits),
+          },
+        });
+
+        return {
+          checkoutUrl: checkout.url,
+        };
+      } catch (err) {
+        if (err instanceof PolarNotConfiguredError) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: err.message,
+          });
+        }
+        console.error("[billing.createTopUpCheckout] Polar error:", err);
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Unable to create Polar checkout session. Please try again.",
+        });
+      }
+    }),
+
   /** Whether Stripe is configured, and the publishable key for Stripe Elements. */
   getConfig: protectedProcedure.input(workspaceInput).query(async ({ ctx, input }) => {
     await assertMember(ctx.db, ctx.session.user.id, input.workspaceId);
