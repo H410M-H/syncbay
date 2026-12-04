@@ -36,7 +36,7 @@ export function CreditTopUpModal({
     }
   }, [open, initialPack]);
 
-  const { data: packs, isLoading: isLoadingPacks } =
+  const { data: packs, isLoading: isLoadingPacks, isError: packsFailed } =
     trpc.billing.getCreditPacks.useQuery(undefined, { enabled: open });
 
   const createCheckout = trpc.billing.createTopUpCheckout.useMutation({
@@ -50,10 +50,14 @@ export function CreditTopUpModal({
 
   if (!open) return null;
 
+  const availablePack = packs?.find((pack) => pack.key === selectedPack && pack.available)
+    ?? packs?.find((pack) => pack.available);
+
   const handleCheckout = () => {
+    if (!availablePack || createCheckout.isPending) return;
     setErrorMessage(null);
     createCheckout.mutate({
-      packKey: selectedPack,
+      packKey: availablePack.key,
       organizationId,
     });
   };
@@ -151,13 +155,14 @@ export function CreditTopUpModal({
           )}
 
           {packs?.map((pack) => {
-            const isSelected = selectedPack === pack.key;
+            const isSelected = availablePack?.key === pack.key;
             return (
               <button
                 key={pack.key}
                 type="button"
                 onClick={() => setSelectedPack(pack.key)}
-                disabled={createCheckout.isPending}
+                disabled={createCheckout.isPending || !pack.available}
+                aria-pressed={isSelected}
                 style={{
                   display: "flex",
                   flexDirection: "column",
@@ -234,6 +239,7 @@ export function CreditTopUpModal({
                     {pack.totalCredits.toLocaleString()} credits
                   </div>
 
+                  {!pack.available && <p style={{ fontSize: "0.75rem" }}>Temporarily unavailable</p>}
                   <p
                     style={{
                       margin: "8px 0 0",
@@ -251,6 +257,14 @@ export function CreditTopUpModal({
             );
           })}
         </div>
+
+        {!isLoadingPacks && (packsFailed || !availablePack) && (
+          <p role="status">
+            {packsFailed
+              ? "Unable to load credit packs. Please close this dialog and try again."
+              : "Credit top-ups are temporarily unavailable. Please contact support."}
+          </p>
+        )}
 
         {errorMessage && (
           <div
@@ -315,7 +329,7 @@ export function CreditTopUpModal({
             <button
               type="button"
               onClick={handleCheckout}
-              disabled={createCheckout.isPending || isLoadingPacks}
+              disabled={createCheckout.isPending || isLoadingPacks || !availablePack}
               className="btn btn-primary btn-sm"
             >
               {createCheckout.isPending

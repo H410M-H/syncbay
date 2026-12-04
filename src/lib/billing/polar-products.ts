@@ -73,15 +73,23 @@ export function isCreditPackKey(value: unknown): value is CreditPackKey {
   );
 }
 
+/** Checkout must not accept payment before paid-order webhooks can be verified. */
+function isPackAvailable(pack: CreditPackConfig): boolean {
+  return Boolean(
+    process.env.POLAR_ACCESS_TOKEN?.trim() &&
+    process.env.POLAR_WEBHOOK_SECRET?.trim() &&
+    process.env[pack.envVar]?.trim()
+  );
+}
+
 export function getPolarProductIdForPack(packKey: CreditPackKey): string {
   const pack = CREDIT_PACKS[packKey];
-  const productId = process.env[pack.envVar]?.trim();
-  if (!productId) {
+  if (!isPackAvailable(pack)) {
     throw new Error(
-      `Missing environment variable ${pack.envVar} for credit pack "${packKey}".`
+      "This credit pack is temporarily unavailable. Please contact support."
     );
   }
-  return productId;
+  return process.env[pack.envVar]!.trim();
 }
 
 /**
@@ -123,5 +131,6 @@ export function getPublicCreditPacks() {
     bonusPercent: pack.bonusPercent,
     totalCredits: pack.totalCredits,
     highlighted: Boolean(pack.highlighted),
+    available: isPackAvailable(pack),
   }));
 }

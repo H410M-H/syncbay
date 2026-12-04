@@ -1,0 +1,16 @@
+[Unit]
+Description=Cloudflare Tunnel for Syncbay (externally supervised)
+Wants=network-online.target syncbay-runner.service
+After=network-online.target syncbay-runner.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# Token stays out of command arguments and source control. File must be root-owned 0600.
+ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate run --token-file /etc/syncbay/tunnel-token
+Restart=always
+RestartSec=3
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

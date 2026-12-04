@@ -18,12 +18,8 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 systemctl enable --now docker
 
-# Small instances (1 vCPU / 1 GiB) need swap for npm installs and image builds.
-if ! swapon --show | grep -q /swapfile; then
-  echo "[setup] Adding 2 GiB swap"
-  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
-  grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
-fi
+# Install swap and a safe, persistent build-cache cleanup timer.
+bash ../systemd/host-resources.sh
 
 if [ ! -f .env ]; then
   cp .env.example .env
