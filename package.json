@@ -20,6 +20,7 @@
     "test:domains": "node node_modules/tsx/dist/cli.mjs tests/verify-domains.ts",
     "test:observe": "node node_modules/tsx/dist/cli.mjs tests/verify-observability.ts",
     "test:deploy": "node node_modules/tsx/dist/cli.mjs tests/verify-deploy-lifecycle.ts",
+    "test:polar-config": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-config.ts",
     "test:billing": "node node_modules/tsx/dist/cli.mjs tests/verify-billing.ts",
     "test:r2": "node node_modules/tsx/dist/cli.mjs tests/verify-r2.ts",
     "test:devops": "node node_modules/tsx/dist/cli.mjs tests/verify-devops.ts",

@@ -11,7 +11,7 @@ browser ─▶ *.syncbay.app (Vercel proxy) ─▶ https://runner.syncbay.app (C
 
 ## 1. Create the instance
 - **Image:** Ubuntu 22.04/24.04 or Alibaba Cloud Linux 3. Both x86 (amd64) and ARM (arm64) work; the image is multi-arch.
-- **Size:** 1 vCPU / 1 GiB, as on the free-trial `t5`/`t6`, is enough for small apps. `setup.sh` adds 2 GiB of swap for builds, but 2 GiB RAM or more is more comfortable.
+- **Size:** 1 vCPU / 1 GiB, as on the free-trial `t5`/`t6`, is enough for small apps. `setup.sh` ensures at least 4 GiB of active swap for builds, but 2 GiB RAM or more is more comfortable.
 - **Security group:** open only **80** (for the ACME challenge) and **443**, plus 22 for SSH. Keep 8080 and 10000–60000 closed, because Caddy is the only public entry point.
 - **IP:** give the instance a public IP, or attach an EIP so the address survives a stop.
 
@@ -99,3 +99,11 @@ Without a Dockerfile, the runner reads the repository's manifests and generates 
 - Precedence when a repo has several manifests: Laravel, Rails and Django win over their asset-tooling `package.json`; Go, Java and Rust win over a helper `package.json` (a napi-rs addon stays Node).
 - Templates for Django with `psycopg2` (source build), `mysqlclient`, and Rails with `pg`/`mysql2`/`sqlite3` install system libraries with `apt-get`; that needs the Debian mirrors to be reachable from the build.
 - Anything not covered: add a `Dockerfile`, or set `SYNCBAY_BUILDER=nixpacks` on the service.
+
+## Host hardening and HA boundaries
+
+`setup.sh` also installs a persistent daily build-cache cleanup timer. See
+[host recovery](../systemd/README.md) for safe swap/cleanup, optional native
+systemd runner + cloudflared units, region selection, and why a shared-tunnel
+second host is not application failover. The Compose kit remains Docker-supervised
+(`restart: unless-stopped`, Docker enabled at boot); it does not run cloudflared.

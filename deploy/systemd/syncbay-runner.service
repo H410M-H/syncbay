@@ -1,0 +1,25 @@
+[Unit]
+Description=Syncbay runner daemon (native host installation)
+Wants=network-online.target
+Requires=docker.service
+After=network-online.target docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/syncbay/runner
+EnvironmentFile=/etc/syncbay/runner.env
+Environment=NODE_ENV=production
+# cloudflared is owned by its own unit, never spawn a competing connector.
+Environment=TUNNEL_DRIVER=local
+Environment=RUNNER_HOST=127.0.0.1
+Environment=RUNNER_PORT=8080
+Environment=RUNNER_STATE_DIR=/var/lib/syncbay-runner
+StateDirectory=syncbay-runner
+ExecStart=/usr/bin/node /opt/syncbay/runner/dist/index.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

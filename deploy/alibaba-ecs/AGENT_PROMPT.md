@@ -43,7 +43,7 @@ Read these files in this repo first:
 Run this over SSH as root:
 ```bash
 cd /opt && (git clone https://github.com/H410M-H/syncbay.git || (cd syncbay && git pull)) && cd /opt/syncbay
-bash deploy/alibaba-ecs/setup.sh            # first run: installs Docker + 2G swap, writes deploy/alibaba-ecs/.env with a fresh RUNNER_SECRET, exits
+bash deploy/alibaba-ecs/setup.sh            # first run: installs Docker + at least 4 GiB active swap and safe build-cache cleanup, writes deploy/alibaba-ecs/.env with a fresh RUNNER_SECRET, exits
 ```
 Then edit `deploy/alibaba-ecs/.env`. Don't print the file. Use `sed` on these keys only:
 - `RUNNER_DOMAIN=runner.syncbay.app`

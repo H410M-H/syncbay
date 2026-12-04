@@ -1,0 +1,11 @@
+[Unit]
+Description=Remove unused Syncbay Docker build cache older than 24 hours
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# Deliberately NOT system prune: stopped apps/databases and rollback images must survive.
+ExecStart=/usr/bin/docker builder prune -af --filter until=24h
+Nice=19
+IOSchedulingClass=idle
