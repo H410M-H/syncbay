@@ -1,0 +1,58 @@
+[
+  {
+    "ParameterKey": "VpcId",
+    "ParameterValue": "<VpcId>"
+  },
+  {
+    "ParameterKey": "PublicSubnets",
+    "ParameterValue": "<PublicSubnets>"
+  },
+  {
+    "ParameterKey": "PrivateSubnets",
+    "ParameterValue": "<PrivateSubnets>"
+  },
+  {
+    "ParameterKey": "CertificateArn",
+    "ParameterValue": "<CertificateArn>"
+  },
+  {
+    "ParameterKey": "AppOrigin",
+    "ParameterValue": "<AppOrigin>"
+  },
+  {
+    "ParameterKey": "ImageUri",
+    "ParameterValue": "public.ecr.aws/docker/library/node:22-bookworm-slim"
+  },
+  {
+    "ParameterKey": "MigrationImageUri",
+    "ParameterValue": "public.ecr.aws/docker/library/node:22-bookworm-slim"
+  },
+  {
+    "ParameterKey": "AppSecretArn",
+    "ParameterValue": "<AppSecretArn>"
+  },
+  {
+    "ParameterKey": "RedisSecretArn",
+    "ParameterValue": "<RedisSecretArn>"
+  },
+  {
+    "ParameterKey": "DesiredCount",
+    "ParameterValue": "0"
+  },
+  {
+    "ParameterKey": "CronEnabled",
+    "ParameterValue": "false"
+  },
+  {
+    "ParameterKey": "DbClass",
+    "ParameterValue": "db.t4g.micro"
+  },
+  {
+    "ParameterKey": "CacheClass",
+    "ParameterValue": "cache.t4g.micro"
+  },
+  {
+    "ParameterKey": "MultiAz",
+    "ParameterValue": "false"
+  }
+]

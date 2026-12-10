@@ -1,0 +1,46 @@
+[
+  {
+    "ParameterKey": "ExistingProviderArn",
+    "ParameterValue": ""
+  },
+  {
+    "ParameterKey": "ClusterArn",
+    "ParameterValue": "<ClusterArn>"
+  },
+  {
+    "ParameterKey": "WebServiceArn",
+    "ParameterValue": "<WebServiceArn>"
+  },
+  {
+    "ParameterKey": "CronServiceArn",
+    "ParameterValue": "<CronServiceArn>"
+  },
+  {
+    "ParameterKey": "RepositoryArn",
+    "ParameterValue": "<RepositoryArn>"
+  },
+  {
+    "ParameterKey": "TaskRoleArn",
+    "ParameterValue": "<TaskRoleArn>"
+  },
+  {
+    "ParameterKey": "ExecutionRoleArn",
+    "ParameterValue": "<ExecutionRoleArn>"
+  },
+  {
+    "ParameterKey": "WebTaskFamily",
+    "ParameterValue": "<WebTaskFamily>"
+  },
+  {
+    "ParameterKey": "CronTaskFamily",
+    "ParameterValue": "<CronTaskFamily>"
+  },
+  {
+    "ParameterKey": "MigrationTaskFamily",
+    "ParameterValue": "<MigrationTaskFamily>"
+  },
+  {
+    "ParameterKey": "OidcSubject",
+    "ParameterValue": "<exact-repository-oidc-sub:environment:aws-production>"
+  }
+]

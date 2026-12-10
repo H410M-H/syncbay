@@ -1,3 +1,5 @@
+import { connectedPlatformRedis } from "@/lib/cache/redis";
+
 /**
  * Syncbay PaaS — Edge Service Registry (two-tier)
  *
@@ -305,6 +307,33 @@ export class UpstashRestStore implements L2Store {
   }
 }
 
+/** Native Redis/Valkey (including TLS ElastiCache); DB remains the source of truth. */
+class RedisStore implements L2Store {
+  readonly kind = "redis";
+  async get(hostname: string): Promise<ServiceRouteEntry | null> {
+    const client = await connectedPlatformRedis();
+    if (!client) return null;
+    const values = await client.mget(...candidateKeys(normalizeHostname(hostname)).map(k => UpstashRestStore.KEY_PREFIX + k));
+    for (const raw of values) {
+      if (!raw) continue;
+      try {
+        const entry = JSON.parse(raw) as ServiceRouteEntry;
+        if (typeof entry.status === "string") return entry;
+      } catch { /* A damaged cache entry is a miss. */ }
+    }
+    return null;
+  }
+  async set(hostname: string, entry: ServiceRouteEntry): Promise<void> {
+    const client = await connectedPlatformRedis();
+    if (!client) return;
+    await client.set(UpstashRestStore.KEY_PREFIX + normalizeHostname(hostname), JSON.stringify(entry), "EX", L2_TTL_SECS);
+  }
+  async delete(hostname: string): Promise<void> {
+    const client = await connectedPlatformRedis();
+    if (client) await client.del(UpstashRestStore.KEY_PREFIX + normalizeHostname(hostname));
+  }
+}
+
 const PLATFORM_SUFFIXES = [".syncbay.app", ".localhost"];
 
 /**
@@ -344,7 +373,7 @@ class ChainedStore implements L2Store {
         if (hit) {
           // Lifecycle mutations also update the DB without writing a route.
           // Revalidate aging Redis entries against that source of truth.
-          if (store.kind === "upstash" && this.stores.some((s) => s.kind === "db") &&
+          if ((store.kind === "upstash" || store.kind === "redis") && this.stores.some((s) => s.kind === "db") &&
               Date.now() - hit.updatedAt >= l1TtlFor(hit.status)) {
             staleHit = hit;
             continue;
@@ -392,11 +421,12 @@ export function getL2Store(): L2Store {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   const hasDb = Boolean(process.env.DATABASE_URL);
-  const key = `${url || ""}|${token ? "t" : ""}|${hasDb ? "db" : ""}`;
+  const key = `${process.env.PLATFORM_REDIS_URL || ""}|${url || ""}|${token ? "t" : ""}|${hasDb ? "db" : ""}`;
   if (cachedStore?.key === key) return cachedStore.store;
 
   const stores: L2Store[] = [];
-  if (url && token) stores.push(new UpstashRestStore(url, token));
+  if (process.env.PLATFORM_REDIS_URL) stores.push(new RedisStore());
+  else if (url && token) stores.push(new UpstashRestStore(url, token));
   if (hasDb) stores.push(new DbResolveStore());
   const store = stores.length === 0 ? memoryStore : stores.length === 1 ? stores[0] : new ChainedStore(stores);
   cachedStore = { key, store };

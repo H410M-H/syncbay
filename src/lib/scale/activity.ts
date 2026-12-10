@@ -1,3 +1,4 @@
+import { connectedPlatformRedis } from "@/lib/cache/redis";
 /**
  * Syncbay PaaS — Last-request tracking for scale-to-zero.
  *
@@ -67,6 +68,11 @@ export async function resolveServiceIdForHost(host: string): Promise<string | nu
 }
 
 async function writeActivity(host: string, at: number): Promise<void> {
+  const redis = await connectedPlatformRedis();
+  if (redis) {
+    await redis.set(ACTIVITY_KEY_PREFIX + host, String(at), "EX", ACTIVITY_TTL_SECS);
+    return;
+  }
   const cfg = upstashConfig();
   if (cfg) {
     await upstash(cfg, ["SET", ACTIVITY_KEY_PREFIX + host, String(at), "EX", String(ACTIVITY_TTL_SECS)]);
@@ -99,9 +105,10 @@ export function recordServiceRequest(rawHost: string, now = Date.now()): Promise
 /** Latest recorded request time (ms) over `hosts` in Upstash, or null. */
 export async function readUpstashActivity(hosts: string[]): Promise<number | null> {
   const cfg = upstashConfig();
-  if (!cfg || hosts.length === 0) return null;
-  const values = ((await upstash(cfg, ["MGET", ...hosts.map((h) => ACTIVITY_KEY_PREFIX + normalizeHostname(h))])) ||
-    []) as Array<string | null>;
+  if (hosts.length === 0) return null;
+  const redis = await connectedPlatformRedis();
+  const keys = hosts.map(h => ACTIVITY_KEY_PREFIX + normalizeHostname(h));
+  const values = redis ? await redis.mget(...keys) : cfg ? ((await upstash(cfg, ["MGET", ...keys])) || []) as Array<string | null> : [];
   let latest: number | null = null;
   for (const v of values) {
     const n = v ? Number(v) : NaN;

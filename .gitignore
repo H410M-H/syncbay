@@ -54,3 +54,7 @@ graphify-out/
 # agent worktrees
 .claude/worktrees/
 dump.rdb
+
+# AWS local deployment inputs and generated task definitions
+/deploy/aws/*.parameters.json
+/deploy/aws/task-definition*.json

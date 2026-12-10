@@ -1,3 +1,4 @@
+import { connectedPlatformRedis } from "@/lib/cache/redis";
 /**
  * Syncbay PaaS — WAF enforcement for `src/proxy.ts`
  *
@@ -47,6 +48,22 @@ export class UpstashRateCounter implements RateCounter {
 }
 
 function getRateCounter(): RateCounter {
+  if (process.env.PLATFORM_REDIS_URL) return {
+    async hit(key, limit, windowMs) {
+      try {
+        const redis = await connectedPlatformRedis();
+        if (!redis) throw new Error("Redis not configured");
+        const windowSec = Math.max(1, Math.round(windowMs / 1000));
+        const nowSec = Math.floor(Date.now() / 1000);
+        const bucket = Math.floor(nowSec / windowSec);
+        const count = await redis.eval(
+          "local n = redis.call('INCR', KEYS[1]); redis.call('EXPIRE', KEYS[1], ARGV[1]); return n",
+          1, `${RATE_KEY_PREFIX}${key}:${bucket}`, windowSec + 5
+        );
+        return { count: Number(count), resetSec: Math.max(1, (bucket + 1) * windowSec - nowSec) };
+      } catch { return memoryRateCounter.hit(key, limit, windowMs); }
+    },
+  };
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return memoryRateCounter;
@@ -59,6 +76,10 @@ function getRateCounter(): RateCounter {
 
 /** Client IP as seen by the edge: Cloudflare, then the platform's forwarding headers. */
 export function clientIpFrom(headers: Headers): string {
+  if (process.env.INGRESS_PROVIDER === "alb") {
+    // A direct ALB appends the real peer at the right. Earlier hops and CF headers are untrusted.
+    return headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "";
+  }
   const direct = headers.get("cf-connecting-ip") || headers.get("x-real-ip");
   if (direct) return direct.trim();
   const forwarded = headers.get("x-forwarded-for");
@@ -121,7 +142,7 @@ export async function enforceWaf(req: NextRequest, host: string): Promise<NextRe
   if (!policy || policy.wafRules.length === 0) return null;
   const ip = clientIpFrom(req.headers);
   const path = req.nextUrl.pathname;
-  const countryCode = req.headers.get("x-vercel-ip-country") || req.headers.get("cf-ipcountry") || undefined;
+  const countryCode = process.env.INGRESS_PROVIDER === "alb" ? undefined : req.headers.get("x-vercel-ip-country") || req.headers.get("cf-ipcountry") || undefined;
   let decision: WafDecision;
   try {
     decision = await inspectRequest(policy.wafRules, { ip, path, countryCode }, getRateCounter());

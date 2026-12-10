@@ -1,0 +1,17 @@
+.git
+node_modules
+.next
+.env
+.env.*
+!.env.example
+**/node_modules
+**/dist
+.runner_workspace
+.runner_logs
+.claude
+.agents
+*.log
+*.tsbuildinfo
+**/.env*
+!**/.env.example
+**/*.parameters.json

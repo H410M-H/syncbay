@@ -131,3 +131,10 @@ See [`ROADMAP.md`](./ROADMAP.md).
 - [x] v1.4: staff console (`/admin`): staff roles, append-only staff audit, customer 360, moderation queue and public abuse reports; session cookies no longer reach customer apps
 
 Product requirements: [`docs/prd/Syncbay_PRD_v1_4.md`](./docs/prd/Syncbay_PRD_v1_4.md) ([PDF](./docs/prd/Syncbay_PRD_v1_4.pdf)).
+
+### AWS migration (parallel deployment)
+
+See [`deploy/aws/README.md`](deploy/aws/README.md) for the private ECS/RDS/Redis stack,
+GitHub OIDC setup and maintainer-applied release workflow patch, and the
+[cutover/rollback runbook](docs/operations/aws-migration.md). Production remains unchanged
+until an operator provisions AWS, verifies live behavior and explicitly switches traffic.

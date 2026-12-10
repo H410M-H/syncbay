@@ -38,7 +38,8 @@
     "db:format": "node node_modules/prisma/build/index.js format",
     "db:seed": "node prisma/seed.js",
     "typecheck": "tsc --noEmit",
-    "knip": "knip"
+    "knip": "knip",
+    "test:aws": "node node_modules/tsx/dist/cli.mjs tests/verify-aws.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"

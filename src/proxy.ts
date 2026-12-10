@@ -16,6 +16,7 @@ import { runnerProxyHeaders, stripRunnerProxyHeaders } from "@/lib/edge/proxy-au
 
 // Control-plane paths that are never rewritten, on any host.
 const BYPASS_PREFIXES = [
+  "/api/healthz",
   "/api/trpc",
   "/api/auth",
   "/api/webhooks",
@@ -80,7 +81,7 @@ function passThrough(req: NextRequest) {
 }
 
 export async function proxy(req: NextRequest, event?: NextFetchEvent) {
-  const host = extractHost(req.headers.get("x-forwarded-host") || req.headers.get("host") || "");
+  const host = extractHost((process.env.INGRESS_PROVIDER === "alb" ? req.headers.get("host") : req.headers.get("x-forwarded-host") || req.headers.get("host")) || "");
   const { pathname } = req.nextUrl;
 
   // Static assets and internal endpoints should never be rewritten
