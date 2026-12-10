@@ -55,7 +55,7 @@ export const bucketRouter = createTRPCRouter({
     return {
       configured: storageProvider.isStorageConfigured(),
       endpoint: storageProvider.describeBucket({ name: "x", projectId: "x" }, config).endpoint,
-      bucketApi: config.endpointOverride ? "s3" : config.apiToken && config.accountId ? "cloudflare" : "s3",
+      bucketApi: config.provider === "s3" || config.endpointOverride ? "s3" : config.apiToken && config.accountId ? "cloudflare" : "s3",
     };
   }),
 

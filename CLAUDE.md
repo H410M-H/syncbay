@@ -196,3 +196,15 @@ All five gates (prisma generate, typecheck, knip, lint, build) must pass before 
 - Keep `tests/**` out of the app's tsconfig. Tests run via `tsx` with a mocked `globalThis.prisma`.
 - Branding is **Syncbay** / `syncbay.app` only.
 - Every new env var goes into `.env.example`.
+
+### Optional AWS control-plane deployment
+
+`deploy/aws/` contains parallel CloudFormation stacks and non-root Docker images;
+The workflow patch in `deploy/aws/github-actions.patch` installs a manual, OIDC/environment-protected
+`.github/workflows/aws-deploy.yml` when applied by an authorized maintainer. No DNS cutover is automatic.
+`STORAGE_PROVIDER=s3` uses `AWS_REGION` and the AWS SDK default task-role chain, not R2 keys.
+`PLATFORM_REDIS_URL` enables native Redis/Valkey (TLS `rediss://`) for L2 routes, activity and WAF;
+Postgres remains the route source of truth. `INGRESS_PROVIDER=alb` requires ALB-only task ingress
+and uses the appended real peer, ignoring Cloudflare/geo headers. Customer runners and existing
+Cloudflare tunnel/custom-domain integrations remain supported and are not migrated by these templates.
+See the AWS README and `docs/operations/aws-migration.md` for outstanding live acceptance gates.

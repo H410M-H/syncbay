@@ -1,5 +1,7 @@
 /**
- * Syncbay — Object storage provider (Cloudflare R2, S3 API compatible).
+ * Syncbay — Object storage provider (Cloudflare R2 or Amazon S3).
+ * Set STORAGE_PROVIDER=s3 and AWS_REGION for AWS task-role authentication.
+ * Existing R2 credentials and management API behavior remain the default.
  *
  * - Bucket create/delete go through the Cloudflare R2 API
  *   (`/accounts/{CLOUDFLARE_ACCOUNT_ID}/r2/buckets`, Bearer CLOUDFLARE_API_TOKEN).
@@ -14,6 +16,7 @@
 
 import {
   CreateBucketCommand,
+  type BucketLocationConstraint,
   DeleteBucketCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
@@ -53,6 +56,8 @@ export interface PresignedUrlParams {
 }
 
 export interface StorageConfig {
+  provider?: "r2" | "s3";
+  region?: string;
   accountId?: string;
   apiToken?: string;
   accessKeyId?: string;
@@ -72,7 +77,12 @@ export const MAX_PRESIGN_SECONDS = 604_800; // SigV4 maximum (7 days)
 
 export function readStorageConfig(env: NodeJS.ProcessEnv = process.env): StorageConfig {
   const v = (k: string) => env[k]?.trim() || undefined;
+  const provider = v("STORAGE_PROVIDER") ?? "r2";
+  if (provider !== "r2" && provider !== "s3") throw new Error("STORAGE_PROVIDER must be r2 or s3");
+  if (provider === "s3" && !v("AWS_REGION")) throw new StorageNotConfiguredError("AWS_REGION is required for S3 storage");
   return {
+    provider,
+    region: v("AWS_REGION"),
     accountId: v("CLOUDFLARE_ACCOUNT_ID"),
     apiToken: v("CLOUDFLARE_API_TOKEN"),
     accessKeyId: v("R2_ACCESS_KEY_ID"),
@@ -82,6 +92,7 @@ export function readStorageConfig(env: NodeJS.ProcessEnv = process.env): Storage
 }
 
 export function s3EndpointFor(config: StorageConfig): string | null {
+  if (config.provider === "s3") return `https://s3.${config.region}.amazonaws.com`;
   if (config.endpointOverride) return config.endpointOverride.replace(/\/$/, "");
   if (config.accountId) return `https://${config.accountId}.r2.cloudflarestorage.com`;
   return null;
@@ -97,20 +108,22 @@ function s3For(deps?: StorageDeps): S3Client {
   if (deps?.s3) return deps.s3;
   const config = cfg(deps);
   const endpoint = s3EndpointFor(config);
-  if (!endpoint || !config.accessKeyId || !config.secretAccessKey) {
+  const aws = config.provider === "s3";
+  if (!endpoint || (!aws && (!config.accessKeyId || !config.secretAccessKey))) {
     throw new StorageNotConfiguredError(
       "R2 object storage is not configured: set CLOUDFLARE_ACCOUNT_ID (or R2_ENDPOINT), R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY."
     );
   }
-  const key = `${endpoint}|${config.accessKeyId}|${config.secretAccessKey}`;
+  const key = `${config.provider}|${config.region}|${endpoint}|${config.accessKeyId}|${config.secretAccessKey}`;
   if (!cachedS3 || cachedS3.key !== key) {
     cachedS3 = {
       key,
       client: new S3Client({
-        region: "auto",
-        endpoint,
-        forcePathStyle: true,
-        credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+        region: aws ? config.region : "auto",
+        endpoint: aws ? undefined : endpoint,
+        forcePathStyle: !aws,
+        // AWS uses the default credential chain (ECS task role), never R2 keys.
+        credentials: aws ? undefined : { accessKeyId: config.accessKeyId!, secretAccessKey: config.secretAccessKey! },
         // R2 and most S3-compatible servers do not accept the SDK's default CRC32 trailers.
         requestChecksumCalculation: "WHEN_REQUIRED",
         responseChecksumValidation: "WHEN_REQUIRED",
@@ -122,18 +135,19 @@ function s3For(deps?: StorageDeps): S3Client {
 
 /** Bucket management via the Cloudflare API, unless an S3 endpoint override is in use. */
 function r2ApiFor(deps?: StorageDeps): R2ApiClient | null {
-  if (deps?.r2Api) return deps.r2Api;
   const config = cfg(deps);
+  if (config.provider === "s3") return null;
+  if (deps?.r2Api) return deps.r2Api;
   if (config.endpointOverride || !config.accountId || !config.apiToken) return null;
   return new R2ApiClient({ accountId: config.accountId, apiToken: config.apiToken });
 }
 
-/** True when buckets can be created/deleted and objects listed/presigned. */
+/** Configuration readiness only; AWS credential resolution and authorization happen on use. */
 export function isStorageConfigured(deps?: StorageDeps): boolean {
   const config = cfg(deps);
   // Listing, emptying and presigning always need the S3 keys, even when buckets
   // are created through the Cloudflare API.
-  return !!(deps?.s3 || (s3EndpointFor(config) && config.accessKeyId && config.secretAccessKey));
+  return !!(deps?.s3 || (config.provider === "s3" && config.region) || (s3EndpointFor(config) && config.accessKeyId && config.secretAccessKey));
 }
 
 /** Deterministic, R2-valid bucket name (3–63 chars, [a-z0-9-], alphanumeric ends). */
@@ -151,7 +165,7 @@ export function describeBucket(params: { name: string; projectId: string; r2Buck
     projectId: params.projectId,
     r2BucketRef: params.r2BucketRef ?? bucketRefFor(params.name, params.projectId),
     endpoint: s3EndpointFor(config),
-    region: "auto",
+    region: config.provider === "s3" ? config.region! : "auto",
     publicUrl: null,
     createdAt: new Date(),
   };
@@ -176,7 +190,13 @@ export async function provisionBucket(
 
   const s3 = s3For(deps);
   try {
-    await s3.send(new CreateBucketCommand({ Bucket: details.r2BucketRef }));
+    const config = cfg(deps);
+    await s3.send(new CreateBucketCommand({
+      Bucket: details.r2BucketRef,
+      ...(config.provider === "s3" && config.region !== "us-east-1"
+        ? { CreateBucketConfiguration: { LocationConstraint: config.region as BucketLocationConstraint } }
+        : {}),
+    }));
   } catch (err) {
     if ((err as { name?: string }).name !== "BucketAlreadyOwnedByYou") throw err;
   }

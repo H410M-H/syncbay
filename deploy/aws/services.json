@@ -1,0 +1,1462 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Conditions": {
+    "StartCron": {
+      "Fn::Equals": [
+        {
+          "Ref": "CronEnabled"
+        },
+        "true"
+      ]
+    },
+    "IsMultiAz": {
+      "Fn::Equals": [
+        {
+          "Ref": "MultiAz"
+        },
+        "true"
+      ]
+    }
+  },
+  "Description": "Syncbay AWS runtime. Private ECS/RDS/Redis; no DNS records or production cutover.",
+  "Parameters": {
+    "VpcId": {
+      "Type": "AWS::EC2::VPC::Id"
+    },
+    "PublicSubnets": {
+      "Type": "List<AWS::EC2::Subnet::Id>"
+    },
+    "PrivateSubnets": {
+      "Type": "List<AWS::EC2::Subnet::Id>"
+    },
+    "CertificateArn": {
+      "Type": "String"
+    },
+    "AppOrigin": {
+      "Type": "String",
+      "AllowedPattern": "https://[a-zA-Z0-9.-]+"
+    },
+    "ImageUri": {
+      "Type": "String"
+    },
+    "MigrationImageUri": {
+      "Type": "String"
+    },
+    "AppSecretArn": {
+      "Type": "String"
+    },
+    "RedisSecretArn": {
+      "Type": "String"
+    },
+    "DesiredCount": {
+      "Type": "Number",
+      "Default": 0,
+      "MinValue": 0
+    },
+    "CronEnabled": {
+      "Type": "String",
+      "Default": "false",
+      "AllowedValues": [
+        "true",
+        "false"
+      ]
+    },
+    "DbClass": {
+      "Type": "String",
+      "Default": "db.t4g.micro"
+    },
+    "CacheClass": {
+      "Type": "String",
+      "Default": "cache.t4g.micro"
+    },
+    "MultiAz": {
+      "Type": "String",
+      "Default": "false",
+      "AllowedValues": [
+        "true",
+        "false"
+      ]
+    }
+  },
+  "Resources": {
+    "AlbSg": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Syncbay AlbSg",
+        "VpcId": {
+          "Ref": "VpcId"
+        }
+      }
+    },
+    "AppSg": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Syncbay AppSg",
+        "VpcId": {
+          "Ref": "VpcId"
+        }
+      }
+    },
+    "DataSg": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Syncbay DataSg",
+        "VpcId": {
+          "Ref": "VpcId"
+        }
+      }
+    },
+    "AlbIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "AlbSg"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 443,
+        "ToPort": 443,
+        "CidrIp": "0.0.0.0/0"
+      }
+    },
+    "AppIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "AppSg"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3000,
+        "ToPort": 3000,
+        "SourceSecurityGroupId": {
+          "Ref": "AlbSg"
+        }
+      }
+    },
+    "PostgresIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "DataSg"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 5432,
+        "ToPort": 5432,
+        "SourceSecurityGroupId": {
+          "Ref": "AppSg"
+        }
+      }
+    },
+    "RedisIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "DataSg"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 6379,
+        "ToPort": 6379,
+        "SourceSecurityGroupId": {
+          "Ref": "AppSg"
+        }
+      }
+    },
+    "DbSubnets": {
+      "Type": "AWS::RDS::DBSubnetGroup",
+      "Properties": {
+        "DBSubnetGroupDescription": "Private database subnets",
+        "SubnetIds": {
+          "Ref": "PrivateSubnets"
+        }
+      }
+    },
+    "Database": {
+      "Type": "AWS::RDS::DBInstance",
+      "Properties": {
+        "Engine": "postgres",
+        "DBInstanceClass": {
+          "Ref": "DbClass"
+        },
+        "AllocatedStorage": "20",
+        "MaxAllocatedStorage": 100,
+        "StorageType": "gp3",
+        "DBName": "syncbay",
+        "MasterUsername": "syncbay_admin",
+        "ManageMasterUserPassword": true,
+        "StorageEncrypted": true,
+        "MultiAZ": {
+          "Fn::If": [
+            "IsMultiAz",
+            true,
+            false
+          ]
+        },
+        "PubliclyAccessible": false,
+        "BackupRetentionPeriod": 7,
+        "DeletionProtection": true,
+        "DBSubnetGroupName": {
+          "Ref": "DbSubnets"
+        },
+        "VPCSecurityGroups": [
+          {
+            "Ref": "DataSg"
+          }
+        ],
+        "AutoMinorVersionUpgrade": true
+      },
+      "DeletionPolicy": "Snapshot",
+      "UpdateReplacePolicy": "Snapshot"
+    },
+    "CacheSubnets": {
+      "Type": "AWS::ElastiCache::SubnetGroup",
+      "Properties": {
+        "Description": "Private cache subnets",
+        "SubnetIds": {
+          "Ref": "PrivateSubnets"
+        }
+      }
+    },
+    "Cache": {
+      "Type": "AWS::ElastiCache::ReplicationGroup",
+      "Properties": {
+        "ReplicationGroupDescription": "Syncbay platform routes, WAF and activity",
+        "Engine": "redis",
+        "CacheNodeType": {
+          "Ref": "CacheClass"
+        },
+        "NumCacheClusters": 2,
+        "AutomaticFailoverEnabled": true,
+        "MultiAZEnabled": true,
+        "TransitEncryptionEnabled": true,
+        "AtRestEncryptionEnabled": true,
+        "AuthToken": {
+          "Fn::Sub": "{{resolve:secretsmanager:${RedisSecretArn}:SecretString:password}}"
+        },
+        "CacheSubnetGroupName": {
+          "Ref": "CacheSubnets"
+        },
+        "SecurityGroupIds": [
+          {
+            "Ref": "DataSg"
+          }
+        ],
+        "SnapshotRetentionLimit": 7
+      },
+      "DeletionPolicy": "Snapshot",
+      "UpdateReplacePolicy": "Snapshot"
+    },
+    "Repository": {
+      "Type": "AWS::ECR::Repository",
+      "Properties": {
+        "ImageTagMutability": "IMMUTABLE",
+        "ImageScanningConfiguration": {
+          "ScanOnPush": true
+        },
+        "EncryptionConfiguration": {
+          "EncryptionType": "AES256"
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "ExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+          }
+        ],
+        "Policies": [
+          {
+            "PolicyName": "ReadAppSecrets",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": [
+                    {
+                      "Ref": "AppSecretArn"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "TaskRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "TenantStorage",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:CreateBucket",
+                    "s3:DeleteBucket",
+                    "s3:ListBucket",
+                    "s3:GetBucketLocation",
+                    "s3:GetObject",
+                    "s3:PutObject",
+                    "s3:DeleteObject"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::sb-bkt-*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::sb-bkt-*/*"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "Logs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "RetentionInDays": 30
+      }
+    },
+    "Cluster": {
+      "Type": "AWS::ECS::Cluster",
+      "Properties": {
+        "ClusterSettings": [
+          {
+            "Name": "containerInsights",
+            "Value": "enabled"
+          }
+        ]
+      }
+    },
+    "Alb": {
+      "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+      "Properties": {
+        "Subnets": {
+          "Ref": "PublicSubnets"
+        },
+        "SecurityGroups": [
+          {
+            "Ref": "AlbSg"
+          }
+        ],
+        "Scheme": "internet-facing",
+        "LoadBalancerAttributes": [
+          {
+            "Key": "idle_timeout.timeout_seconds",
+            "Value": "310"
+          },
+          {
+            "Key": "routing.http.preserve_host_header.enabled",
+            "Value": "true"
+          },
+          {
+            "Key": "routing.http.drop_invalid_header_fields.enabled",
+            "Value": "true"
+          }
+        ]
+      }
+    },
+    "Targets": {
+      "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "Properties": {
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "TargetType": "ip",
+        "Protocol": "HTTP",
+        "Port": 3000,
+        "HealthCheckPath": "/api/healthz",
+        "TargetGroupAttributes": [
+          {
+            "Key": "deregistration_delay.timeout_seconds",
+            "Value": "300"
+          }
+        ]
+      }
+    },
+    "Listener": {
+      "Type": "AWS::ElasticLoadBalancingV2::Listener",
+      "Properties": {
+        "LoadBalancerArn": {
+          "Ref": "Alb"
+        },
+        "Port": 443,
+        "Protocol": "HTTPS",
+        "SslPolicy": "ELBSecurityPolicy-TLS13-1-2-2021-06",
+        "Certificates": [
+          {
+            "CertificateArn": {
+              "Ref": "CertificateArn"
+            }
+          }
+        ],
+        "DefaultActions": [
+          {
+            "Type": "forward",
+            "TargetGroupArn": {
+              "Ref": "Targets"
+            }
+          }
+        ]
+      }
+    },
+    "WebAcl": {
+      "Type": "AWS::WAFv2::WebACL",
+      "Properties": {
+        "Scope": "REGIONAL",
+        "DefaultAction": {
+          "Allow": {}
+        },
+        "VisibilityConfig": {
+          "CloudWatchMetricsEnabled": true,
+          "SampledRequestsEnabled": true,
+          "MetricName": "syncbay"
+        },
+        "Rules": [
+          {
+            "Name": "IpRateLimit",
+            "Priority": 0,
+            "Action": {
+              "Block": {}
+            },
+            "Statement": {
+              "RateBasedStatement": {
+                "Limit": 2000,
+                "AggregateKeyType": "IP"
+              }
+            },
+            "VisibilityConfig": {
+              "CloudWatchMetricsEnabled": true,
+              "SampledRequestsEnabled": true,
+              "MetricName": "syncbay-rate"
+            }
+          }
+        ]
+      }
+    },
+    "WafAssociation": {
+      "Type": "AWS::WAFv2::WebACLAssociation",
+      "Properties": {
+        "ResourceArn": {
+          "Ref": "Alb"
+        },
+        "WebACLArn": {
+          "Fn::GetAtt": [
+            "WebAcl",
+            "Arn"
+          ]
+        }
+      }
+    },
+    "WebTask": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": {
+          "Fn::Sub": "${AWS::StackName}-web"
+        },
+        "Cpu": "512",
+        "Memory": "1024",
+        "NetworkMode": "awsvpc",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "ExecutionRoleArn": {
+          "Fn::GetAtt": [
+            "ExecutionRole",
+            "Arn"
+          ]
+        },
+        "TaskRoleArn": {
+          "Fn::GetAtt": [
+            "TaskRole",
+            "Arn"
+          ]
+        },
+        "RuntimePlatform": {
+          "CpuArchitecture": "X86_64",
+          "OperatingSystemFamily": "LINUX"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "app",
+            "Image": {
+              "Ref": "ImageUri"
+            },
+            "Essential": true,
+            "Environment": [
+              {
+                "Name": "NODE_ENV",
+                "Value": "production"
+              },
+              {
+                "Name": "PORT",
+                "Value": "3000"
+              },
+              {
+                "Name": "HOSTNAME",
+                "Value": "0.0.0.0"
+              },
+              {
+                "Name": "NEXTAUTH_URL",
+                "Value": {
+                  "Ref": "AppOrigin"
+                }
+              },
+              {
+                "Name": "RUNNER_DRIVER",
+                "Value": "webhook"
+              },
+              {
+                "Name": "RUNNER_FALLBACK_LOCAL",
+                "Value": "false"
+              },
+              {
+                "Name": "STORAGE_PROVIDER",
+                "Value": "s3"
+              },
+              {
+                "Name": "AWS_REGION",
+                "Value": {
+                  "Ref": "AWS::Region"
+                }
+              },
+              {
+                "Name": "CRON_ORIGIN",
+                "Value": {
+                  "Ref": "AppOrigin"
+                }
+              },
+              {
+                "Name": "INGRESS_PROVIDER",
+                "Value": "alb"
+              }
+            ],
+            "Secrets": [
+              {
+                "Name": "DATABASE_URL",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:DATABASE_URL::"
+                }
+              },
+              {
+                "Name": "DIRECT_URL",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:DIRECT_URL::"
+                }
+              },
+              {
+                "Name": "NEXTAUTH_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:NEXTAUTH_SECRET::"
+                }
+              },
+              {
+                "Name": "CRON_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:CRON_SECRET::"
+                }
+              },
+              {
+                "Name": "RUNNER_URL",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:RUNNER_URL::"
+                }
+              },
+              {
+                "Name": "RUNNER_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:RUNNER_SECRET::"
+                }
+              },
+              {
+                "Name": "TERMINAL_TOKEN_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:TERMINAL_TOKEN_SECRET::"
+                }
+              },
+              {
+                "Name": "PLATFORM_REDIS_URL",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:PLATFORM_REDIS_URL::"
+                }
+              },
+              {
+                "Name": "STRIPE_SECRET_KEY",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:STRIPE_SECRET_KEY::"
+                }
+              },
+              {
+                "Name": "STRIPE_WEBHOOK_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:STRIPE_WEBHOOK_SECRET::"
+                }
+              },
+              {
+                "Name": "GITHUB_CLIENT_ID",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:GITHUB_CLIENT_ID::"
+                }
+              },
+              {
+                "Name": "GITHUB_CLIENT_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:GITHUB_CLIENT_SECRET::"
+                }
+              },
+              {
+                "Name": "GOOGLE_CLIENT_ID",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:GOOGLE_CLIENT_ID::"
+                }
+              },
+              {
+                "Name": "GOOGLE_CLIENT_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:GOOGLE_CLIENT_SECRET::"
+                }
+              },
+              {
+                "Name": "GITHUB_TOKEN",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:GITHUB_TOKEN::"
+                }
+              },
+              {
+                "Name": "RESEND_API_KEY",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:RESEND_API_KEY::"
+                }
+              },
+              {
+                "Name": "CLOUDFLARE_ACCOUNT_ID",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:CLOUDFLARE_ACCOUNT_ID::"
+                }
+              },
+              {
+                "Name": "CLOUDFLARE_API_TOKEN",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:CLOUDFLARE_API_TOKEN::"
+                }
+              },
+              {
+                "Name": "CLOUDFLARE_ZONE_ID",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:CLOUDFLARE_ZONE_ID::"
+                }
+              },
+              {
+                "Name": "CLOUDFLARE_TUNNEL_ID",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:CLOUDFLARE_TUNNEL_ID::"
+                }
+              },
+              {
+                "Name": "CLOUDFLARE_CNAME_TARGET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:CLOUDFLARE_CNAME_TARGET::"
+                }
+              },
+              {
+                "Name": "POLAR_ACCESS_TOKEN",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:POLAR_ACCESS_TOKEN::"
+                }
+              },
+              {
+                "Name": "POLAR_WEBHOOK_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:POLAR_WEBHOOK_SECRET::"
+                }
+              },
+              {
+                "Name": "POLAR_ENV",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:POLAR_ENV::"
+                }
+              },
+              {
+                "Name": "POLAR_PRODUCT_ID_CREDITS_10",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:POLAR_PRODUCT_ID_CREDITS_10::"
+                }
+              },
+              {
+                "Name": "POLAR_PRODUCT_ID_CREDITS_25",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:POLAR_PRODUCT_ID_CREDITS_25::"
+                }
+              },
+              {
+                "Name": "POLAR_PRODUCT_ID_CREDITS_100",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:POLAR_PRODUCT_ID_CREDITS_100::"
+                }
+              },
+              {
+                "Name": "SUPER_ADMIN_EMAILS",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:SUPER_ADMIN_EMAILS::"
+                }
+              },
+              {
+                "Name": "AUTH_COOKIE_DOMAIN",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:AUTH_COOKIE_DOMAIN::"
+                }
+              }
+            ],
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Ref": "Logs"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "web"
+              }
+            },
+            "PortMappings": [
+              {
+                "ContainerPort": 3000
+              }
+            ],
+            "StopTimeout": 120
+          }
+        ]
+      }
+    },
+    "CronTask": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": {
+          "Fn::Sub": "${AWS::StackName}-cron"
+        },
+        "Cpu": "512",
+        "Memory": "1024",
+        "NetworkMode": "awsvpc",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "ExecutionRoleArn": {
+          "Fn::GetAtt": [
+            "ExecutionRole",
+            "Arn"
+          ]
+        },
+        "TaskRoleArn": {
+          "Fn::GetAtt": [
+            "TaskRole",
+            "Arn"
+          ]
+        },
+        "RuntimePlatform": {
+          "CpuArchitecture": "X86_64",
+          "OperatingSystemFamily": "LINUX"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "app",
+            "Image": {
+              "Ref": "ImageUri"
+            },
+            "Essential": true,
+            "Environment": [
+              {
+                "Name": "NODE_ENV",
+                "Value": "production"
+              },
+              {
+                "Name": "PORT",
+                "Value": "3000"
+              },
+              {
+                "Name": "HOSTNAME",
+                "Value": "0.0.0.0"
+              },
+              {
+                "Name": "NEXTAUTH_URL",
+                "Value": {
+                  "Ref": "AppOrigin"
+                }
+              },
+              {
+                "Name": "RUNNER_DRIVER",
+                "Value": "webhook"
+              },
+              {
+                "Name": "RUNNER_FALLBACK_LOCAL",
+                "Value": "false"
+              },
+              {
+                "Name": "STORAGE_PROVIDER",
+                "Value": "s3"
+              },
+              {
+                "Name": "AWS_REGION",
+                "Value": {
+                  "Ref": "AWS::Region"
+                }
+              },
+              {
+                "Name": "CRON_ORIGIN",
+                "Value": {
+                  "Ref": "AppOrigin"
+                }
+              },
+              {
+                "Name": "INGRESS_PROVIDER",
+                "Value": "alb"
+              }
+            ],
+            "Secrets": [
+              {
+                "Name": "DATABASE_URL",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:DATABASE_URL::"
+                }
+              },
+              {
+                "Name": "DIRECT_URL",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:DIRECT_URL::"
+                }
+              },
+              {
+                "Name": "NEXTAUTH_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:NEXTAUTH_SECRET::"
+                }
+              },
+              {
+                "Name": "CRON_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:CRON_SECRET::"
+                }
+              },
+              {
+                "Name": "RUNNER_URL",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:RUNNER_URL::"
+                }
+              },
+              {
+                "Name": "RUNNER_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:RUNNER_SECRET::"
+                }
+              },
+              {
+                "Name": "TERMINAL_TOKEN_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:TERMINAL_TOKEN_SECRET::"
+                }
+              },
+              {
+                "Name": "PLATFORM_REDIS_URL",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:PLATFORM_REDIS_URL::"
+                }
+              },
+              {
+                "Name": "STRIPE_SECRET_KEY",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:STRIPE_SECRET_KEY::"
+                }
+              },
+              {
+                "Name": "STRIPE_WEBHOOK_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:STRIPE_WEBHOOK_SECRET::"
+                }
+              },
+              {
+                "Name": "GITHUB_CLIENT_ID",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:GITHUB_CLIENT_ID::"
+                }
+              },
+              {
+                "Name": "GITHUB_CLIENT_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:GITHUB_CLIENT_SECRET::"
+                }
+              },
+              {
+                "Name": "GOOGLE_CLIENT_ID",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:GOOGLE_CLIENT_ID::"
+                }
+              },
+              {
+                "Name": "GOOGLE_CLIENT_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:GOOGLE_CLIENT_SECRET::"
+                }
+              },
+              {
+                "Name": "GITHUB_TOKEN",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:GITHUB_TOKEN::"
+                }
+              },
+              {
+                "Name": "RESEND_API_KEY",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:RESEND_API_KEY::"
+                }
+              },
+              {
+                "Name": "CLOUDFLARE_ACCOUNT_ID",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:CLOUDFLARE_ACCOUNT_ID::"
+                }
+              },
+              {
+                "Name": "CLOUDFLARE_API_TOKEN",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:CLOUDFLARE_API_TOKEN::"
+                }
+              },
+              {
+                "Name": "CLOUDFLARE_ZONE_ID",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:CLOUDFLARE_ZONE_ID::"
+                }
+              },
+              {
+                "Name": "CLOUDFLARE_TUNNEL_ID",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:CLOUDFLARE_TUNNEL_ID::"
+                }
+              },
+              {
+                "Name": "CLOUDFLARE_CNAME_TARGET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:CLOUDFLARE_CNAME_TARGET::"
+                }
+              },
+              {
+                "Name": "POLAR_ACCESS_TOKEN",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:POLAR_ACCESS_TOKEN::"
+                }
+              },
+              {
+                "Name": "POLAR_WEBHOOK_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:POLAR_WEBHOOK_SECRET::"
+                }
+              },
+              {
+                "Name": "POLAR_ENV",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:POLAR_ENV::"
+                }
+              },
+              {
+                "Name": "POLAR_PRODUCT_ID_CREDITS_10",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:POLAR_PRODUCT_ID_CREDITS_10::"
+                }
+              },
+              {
+                "Name": "POLAR_PRODUCT_ID_CREDITS_25",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:POLAR_PRODUCT_ID_CREDITS_25::"
+                }
+              },
+              {
+                "Name": "POLAR_PRODUCT_ID_CREDITS_100",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:POLAR_PRODUCT_ID_CREDITS_100::"
+                }
+              },
+              {
+                "Name": "SUPER_ADMIN_EMAILS",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:SUPER_ADMIN_EMAILS::"
+                }
+              },
+              {
+                "Name": "AUTH_COOKIE_DOMAIN",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:AUTH_COOKIE_DOMAIN::"
+                }
+              }
+            ],
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Ref": "Logs"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "cron"
+              }
+            },
+            "Command": [
+              "node",
+              "cron.mjs"
+            ],
+            "StopTimeout": 120
+          }
+        ]
+      }
+    },
+    "MigrationTask": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": {
+          "Fn::Sub": "${AWS::StackName}-migration"
+        },
+        "Cpu": "512",
+        "Memory": "1024",
+        "NetworkMode": "awsvpc",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "ExecutionRoleArn": {
+          "Fn::GetAtt": [
+            "ExecutionRole",
+            "Arn"
+          ]
+        },
+        "TaskRoleArn": {
+          "Fn::GetAtt": [
+            "TaskRole",
+            "Arn"
+          ]
+        },
+        "RuntimePlatform": {
+          "CpuArchitecture": "X86_64",
+          "OperatingSystemFamily": "LINUX"
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "app",
+            "Image": {
+              "Ref": "MigrationImageUri"
+            },
+            "Essential": true,
+            "Environment": [
+              {
+                "Name": "NODE_ENV",
+                "Value": "production"
+              },
+              {
+                "Name": "PORT",
+                "Value": "3000"
+              },
+              {
+                "Name": "HOSTNAME",
+                "Value": "0.0.0.0"
+              },
+              {
+                "Name": "NEXTAUTH_URL",
+                "Value": {
+                  "Ref": "AppOrigin"
+                }
+              },
+              {
+                "Name": "RUNNER_DRIVER",
+                "Value": "webhook"
+              },
+              {
+                "Name": "RUNNER_FALLBACK_LOCAL",
+                "Value": "false"
+              },
+              {
+                "Name": "STORAGE_PROVIDER",
+                "Value": "s3"
+              },
+              {
+                "Name": "AWS_REGION",
+                "Value": {
+                  "Ref": "AWS::Region"
+                }
+              },
+              {
+                "Name": "CRON_ORIGIN",
+                "Value": {
+                  "Ref": "AppOrigin"
+                }
+              },
+              {
+                "Name": "INGRESS_PROVIDER",
+                "Value": "alb"
+              }
+            ],
+            "Secrets": [
+              {
+                "Name": "DATABASE_URL",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:DATABASE_URL::"
+                }
+              },
+              {
+                "Name": "DIRECT_URL",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:DIRECT_URL::"
+                }
+              },
+              {
+                "Name": "NEXTAUTH_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:NEXTAUTH_SECRET::"
+                }
+              },
+              {
+                "Name": "CRON_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:CRON_SECRET::"
+                }
+              },
+              {
+                "Name": "RUNNER_URL",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:RUNNER_URL::"
+                }
+              },
+              {
+                "Name": "RUNNER_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:RUNNER_SECRET::"
+                }
+              },
+              {
+                "Name": "TERMINAL_TOKEN_SECRET",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:TERMINAL_TOKEN_SECRET::"
+                }
+              },
+              {
+                "Name": "PLATFORM_REDIS_URL",
+                "ValueFrom": {
+                  "Fn::Sub": "${AppSecretArn}:PLATFORM_REDIS_URL::"
+                }
+              }
+            ],
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Ref": "Logs"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "migration"
+              }
+            },
+            "Command": [
+              "node",
+              "node_modules/prisma/build/index.js",
+              "migrate",
+              "deploy"
+            ]
+          }
+        ]
+      }
+    },
+    "WebService": {
+      "Type": "AWS::ECS::Service",
+      "Properties": {
+        "Cluster": {
+          "Ref": "Cluster"
+        },
+        "LaunchType": "FARGATE",
+        "PlatformVersion": "1.4.0",
+        "TaskDefinition": {
+          "Ref": "WebTask"
+        },
+        "DesiredCount": {
+          "Ref": "DesiredCount"
+        },
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "Subnets": {
+              "Ref": "PrivateSubnets"
+            },
+            "SecurityGroups": [
+              {
+                "Ref": "AppSg"
+              }
+            ],
+            "AssignPublicIp": "DISABLED"
+          }
+        },
+        "DeploymentConfiguration": {
+          "MinimumHealthyPercent": 100,
+          "MaximumPercent": 200,
+          "DeploymentCircuitBreaker": {
+            "Enable": true,
+            "Rollback": true
+          }
+        },
+        "HealthCheckGracePeriodSeconds": 120,
+        "LoadBalancers": [
+          {
+            "ContainerName": "app",
+            "ContainerPort": 3000,
+            "TargetGroupArn": {
+              "Ref": "Targets"
+            }
+          }
+        ]
+      },
+      "DependsOn": "Listener"
+    },
+    "CronService": {
+      "Type": "AWS::ECS::Service",
+      "Properties": {
+        "Cluster": {
+          "Ref": "Cluster"
+        },
+        "LaunchType": "FARGATE",
+        "PlatformVersion": "1.4.0",
+        "TaskDefinition": {
+          "Ref": "CronTask"
+        },
+        "DesiredCount": {
+          "Fn::If": [
+            "StartCron",
+            1,
+            0
+          ]
+        },
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "Subnets": {
+              "Ref": "PrivateSubnets"
+            },
+            "SecurityGroups": [
+              {
+                "Ref": "AppSg"
+              }
+            ],
+            "AssignPublicIp": "DISABLED"
+          }
+        },
+        "DeploymentConfiguration": {
+          "MinimumHealthyPercent": 0,
+          "MaximumPercent": 100,
+          "DeploymentCircuitBreaker": {
+            "Enable": true,
+            "Rollback": true
+          }
+        }
+      }
+    },
+    "AlbErrors": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "ComparisonOperator": "GreaterThanThreshold",
+        "EvaluationPeriods": 2,
+        "MetricName": "HTTPCode_Target_5XX_Count",
+        "Namespace": "AWS/ApplicationELB",
+        "Period": 60,
+        "Statistic": "Sum",
+        "Threshold": 10,
+        "TreatMissingData": "notBreaching",
+        "Dimensions": [
+          {
+            "Name": "LoadBalancer",
+            "Value": {
+              "Fn::GetAtt": [
+                "Alb",
+                "LoadBalancerFullName"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "DbStorage": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "ComparisonOperator": "LessThanThreshold",
+        "EvaluationPeriods": 2,
+        "MetricName": "FreeStorageSpace",
+        "Namespace": "AWS/RDS",
+        "Period": 60,
+        "Statistic": "Minimum",
+        "Threshold": 2147483648,
+        "TreatMissingData": "notBreaching",
+        "Dimensions": [
+          {
+            "Name": "DBInstanceIdentifier",
+            "Value": {
+              "Ref": "Database"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "RepositoryUri": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Repository",
+          "RepositoryUri"
+        ]
+      }
+    },
+    "Cluster": {
+      "Value": {
+        "Ref": "Cluster"
+      }
+    },
+    "WebService": {
+      "Value": {
+        "Fn::GetAtt": [
+          "WebService",
+          "Name"
+        ]
+      }
+    },
+    "CronService": {
+      "Value": {
+        "Fn::GetAtt": [
+          "CronService",
+          "Name"
+        ]
+      }
+    },
+    "WebTask": {
+      "Value": {
+        "Ref": "WebTask"
+      }
+    },
+    "MigrationTask": {
+      "Value": {
+        "Ref": "MigrationTask"
+      }
+    },
+    "CronTask": {
+      "Value": {
+        "Ref": "CronTask"
+      }
+    },
+    "ExecutionRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ExecutionRole",
+          "Arn"
+        ]
+      }
+    },
+    "TaskRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "TaskRole",
+          "Arn"
+        ]
+      }
+    },
+    "AppSecurityGroup": {
+      "Value": {
+        "Ref": "AppSg"
+      }
+    },
+    "AlbDns": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Alb",
+          "DNSName"
+        ]
+      }
+    },
+    "DatabaseHost": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Database",
+          "Endpoint.Address"
+        ]
+      }
+    },
+    "DatabaseAdminSecretArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Database",
+          "MasterUserSecret.SecretArn"
+        ]
+      }
+    },
+    "RedisHost": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Cache",
+          "PrimaryEndPoint.Address"
+        ]
+      }
+    },
+    "RepositoryArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Repository",
+          "Arn"
+        ]
+      }
+    },
+    "ClusterArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Cluster",
+          "Arn"
+        ]
+      }
+    },
+    "WebServiceArn": {
+      "Value": {
+        "Ref": "WebService"
+      }
+    },
+    "CronServiceArn": {
+      "Value": {
+        "Ref": "CronService"
+      }
+    }
+  }
+}

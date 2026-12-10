@@ -1,0 +1,135 @@
+diff --git a/.github/workflows/aws-deploy.yml b/.github/workflows/aws-deploy.yml
+new file mode 100644
+index 0000000..1694788
+--- /dev/null
++++ b/.github/workflows/aws-deploy.yml
+@@ -0,0 +1,110 @@
++name: Deploy AWS
++on:
++  workflow_dispatch:
++    inputs:
++      enable_cron:
++        description: Enable AWS cron worker (disable Vercel crons first for this DB)
++        required: true
++        default: false
++        type: boolean
++permissions:
++  contents: read
++concurrency:
++  group: syncbay-aws-production
++  cancel-in-progress: false
++jobs:
++  verify:
++    runs-on: ubuntu-latest
++    if: github.ref == 'refs/heads/main'
++    env:
++      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
++      DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
++      NEXT_TELEMETRY_DISABLED: '1'
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-node@v4
++        with:
++          node-version: 22
++          cache: npm
++      - run: npm ci
++      - run: npm run typecheck && npm run knip && npm run lint && npm run build
++      - run: npm run test:aws && npm run test:r2 && npm run test:edge && npm run test:proxy-auth
++  deploy:
++    needs: verify
++    runs-on: ubuntu-latest
++    environment: aws-production
++    permissions:
++      contents: read
++      id-token: write
++    env:
++      AWS_REGION: ap-southeast-2
++      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
++      ECR_REPOSITORY: ${{ vars.AWS_ECR_REPOSITORY }}
++      ECS_CLUSTER: ${{ vars.AWS_ECS_CLUSTER }}
++      WEB_SERVICE: ${{ vars.AWS_WEB_SERVICE }}
++      CRON_SERVICE: ${{ vars.AWS_CRON_SERVICE }}
++      MIGRATION_TASK: ${{ vars.AWS_MIGRATION_TASK_FAMILY }}
++    steps:
++      - uses: actions/checkout@v4
++      - uses: aws-actions/configure-aws-credentials@v4
++        with:
++          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
++          aws-region: ap-southeast-2
++          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
++      - name: Assert target and configuration
++        shell: bash
++        run: |
++          set -euo pipefail
++          [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]
++          test "$(aws sts get-caller-identity --query Account --output text)" = "$AWS_ACCOUNT_ID"
++          for name in ECR_REPOSITORY ECS_CLUSTER WEB_SERVICE CRON_SERVICE MIGRATION_TASK; do
++            test -n "${!name}" || { echo "Missing $name"; exit 1; }
++          done
++          case "$ECR_REPOSITORY" in "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/"*) ;; *) exit 1;; esac
++      - uses: aws-actions/amazon-ecr-login@v2
++      - uses: docker/setup-buildx-action@v3
++      - name: Build and publish immutable images
++        env:
++          TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
++          APP_URL: ${{ vars.AWS_APP_URL }}
++          STRIPE_PUBLIC_KEY: ${{ vars.STRIPE_PUBLISHABLE_KEY }}
++        run: |
++          set -eu
++          docker buildx build --platform linux/amd64 -f deploy/aws/Dockerfile --target web --build-arg DEPLOYMENT_ID="$GITHUB_SHA" --build-arg NEXT_PUBLIC_APP_URL="$APP_URL" --build-arg NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY="$STRIPE_PUBLIC_KEY" -t "$ECR_REPOSITORY:$TAG" --push .
++          docker buildx build --platform linux/amd64 -f deploy/aws/Dockerfile --target migrate -t "$ECR_REPOSITORY:$TAG-migrate" --push .
++          echo "IMAGE=$ECR_REPOSITORY:$TAG" >> "$GITHUB_ENV"
++      - name: Migrate, roll out, and wait for health
++        env:
++          ENABLE_CRON: ${{ inputs.enable_cron }}
++        shell: bash
++        run: |
++          set -euo pipefail
++          # Task definitions contain secret ARNs only, not secret values. Never echo them.
++          aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$WEB_SERVICE" "$CRON_SERVICE" > services.json
++          test "$(jq '.failures | length' services.json)" = 0
++          WEB_TASK=$(jq -r --arg n "$WEB_SERVICE" '.services[] | select(.serviceName == $n or .serviceArn == $n) | .taskDefinition' services.json)
++          CRON_TASK=$(jq -r --arg n "$CRON_SERVICE" '.services[] | select(.serviceName == $n or .serviceArn == $n) | .taskDefinition' services.json)
++          test -n "$WEB_TASK" && test -n "$CRON_TASK"
++          register() {
++            aws ecs describe-task-definition --task-definition "$1" --query taskDefinition > old.json
++            jq --arg image "$2" 'del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy,.deregisteredAt) | .containerDefinitions[0].image=$image' old.json > new.json
++            aws ecs register-task-definition --cli-input-json file://new.json --query taskDefinition.taskDefinitionArn --output text
++          }
++          MIGRATION=$(register "$MIGRATION_TASK" "$IMAGE-migrate")
++          NET=$(jq -c --arg n "$WEB_SERVICE" '.services[] | select(.serviceName == $n or .serviceArn == $n) | .networkConfiguration' services.json)
++          aws ecs run-task --cluster "$ECS_CLUSTER" --launch-type FARGATE --platform-version 1.4.0 --task-definition "$MIGRATION" --network-configuration "$NET" > migration.json
++          test "$(jq '.failures | length' migration.json)" = 0
++          TASK=$(jq -er '.tasks[0].taskArn' migration.json)
++          aws ecs wait tasks-stopped --cluster "$ECS_CLUSTER" --tasks "$TASK"
++          aws ecs describe-tasks --cluster "$ECS_CLUSTER" --tasks "$TASK" > result.json
++          jq -e '.tasks[0].containers[0].exitCode == 0' result.json > /dev/null
++          WEB=$(register "$WEB_TASK" "$IMAGE")
++          CRON=$(register "$CRON_TASK" "$IMAGE")
++          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$WEB_SERVICE" --task-definition "$WEB" --desired-count 1 > /dev/null
++          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$WEB_SERVICE"
++          # services-stable can succeed after a circuit-breaker rollback; check the exact revision.
++          test "$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$WEB_SERVICE" --query 'services[0].taskDefinition' --output text)" = "$WEB"
++          COUNT=0; if [ "$ENABLE_CRON" = true ]; then COUNT=1; fi
++          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$CRON_SERVICE" --task-definition "$CRON" --desired-count "$COUNT" > /dev/null
++          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$CRON_SERVICE"
++          test "$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$CRON_SERVICE" --query 'services[0].taskDefinition' --output text)" = "$CRON"
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index ba6e285..96209c4 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -81,0 +82,14 @@ jobs:
++
++      - name: Verify AWS adapters
++        run: npm run test:aws
++
++  aws-templates:
++    name: Validate AWS templates
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.12"
++      - run: pip install cfn-lint==1.62.0
++      - run: cfn-lint -t deploy/aws/network.json deploy/aws/services.json deploy/aws/github-oidc.json -r ap-southeast-2
