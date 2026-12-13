@@ -1,0 +1,57 @@
+name: Deploy to Amplify
+
+on:
+  push:
+    branches:
+      - '**'
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy (${{ github.ref_name }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+          role-to-assume: arn:aws:iam::519613246948:role/AmplifyGen3Execution-syncbay-production-5792
+          role-session-name: GitHubActions-${{ github.run_id }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Deploy to production
+        if: github.ref == 'refs/heads/main'
+        run: |
+          aws amplifygen3 deploy \
+            --app syncbay \
+            --env production \
+            --yes \
+            --region us-east-1
+
+      - name: Deploy to preview
+        if: github.ref != 'refs/heads/main'
+        run: |
+          aws amplifygen3 deploy \
+            --app syncbay \
+            --env preview \
+            --yes \
+            --region us-east-1
