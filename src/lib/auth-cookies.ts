@@ -8,6 +8,9 @@
  * - unset → `.syncbay.app` when NEXTAUTH_URL is on syncbay.app, otherwise host-only
  *   (a `.syncbay.app` cookie on a `*.vercel.app` preview would be rejected by the browser).
  * Outside production the NextAuth defaults are kept.
+ *
+ * The OAuth state and CSRF cookies are also scoped to the same domain so they survive
+ * the GitHub/Google redirect round-trip on Amplify's serverless infrastructure.
  */
 
 import type { CookiesOptions } from "next-auth";
@@ -36,14 +39,35 @@ export function resolveAuthCookieDomain(env: NodeJS.ProcessEnv = process.env): s
   return null;
 }
 
-/** `authOptions.cookies` override: the session token scoped to the cookie domain, secure, lax. */
+/** `authOptions.cookies` override: scope session, state and CSRF cookies to the platform domain. */
 export function buildAuthCookies(env: NodeJS.ProcessEnv = process.env): Partial<CookiesOptions> | undefined {
   const domain = resolveAuthCookieDomain(env);
   if (!domain) return undefined;
+  const base = { httpOnly: true, sameSite: "lax" as const, path: "/", secure: true, domain };
   return {
     sessionToken: {
       name: "__Secure-next-auth.session-token",
-      options: { httpOnly: true, sameSite: "lax", path: "/", secure: true, domain },
+      options: base,
+    },
+    callbackUrl: {
+      name: "__Secure-next-auth.callback-url",
+      options: { ...base, httpOnly: false },
+    },
+    csrfToken: {
+      name: "__Host-next-auth.csrf-token",
+      options: { httpOnly: false, sameSite: "lax", path: "/", secure: true },
+    },
+    pkceCodeVerifier: {
+      name: "__Secure-next-auth.pkce.code_verifier",
+      options: { ...base, maxAge: 60 * 15 },
+    },
+    state: {
+      name: "__Secure-next-auth.state",
+      options: { ...base, maxAge: 60 * 15 },
+    },
+    nonce: {
+      name: "__Secure-next-auth.nonce",
+      options: { ...base, maxAge: 60 * 15 },
     },
   };
 }
