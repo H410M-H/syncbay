@@ -47,20 +47,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Deploy to production
-        if: github.ref == 'refs/heads/main'
+      - name: Verify deployment status
         run: |
-          aws amplifygen3 deploy \
+          ENV=$( [ "${{ github.ref }}" = "refs/heads/main" ] && echo "production" || echo "preview" )
+          echo "Verifying latest deployment on $ENV environment..."
+          aws amplifygen3 deployment list \
             --app syncbay \
-            --env production \
-            --yes \
-            --region us-east-1
-
-      - name: Deploy to preview
-        if: github.ref != 'refs/heads/main'
-        run: |
-          aws amplifygen3 deploy \
-            --app syncbay \
-            --env preview \
-            --yes \
+            --env $ENV \
             --region us-east-1
