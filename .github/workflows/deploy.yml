@@ -32,8 +32,17 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
-          role-to-assume: arn:aws:iam::519613246948:role/AmplifyGen3Execution-syncbay-production-5792
-          role-session-name: GitHubActions-${{ github.run_id }}
+
+      - name: Assume Amplify execution role
+        run: |
+          CREDS=$(aws sts assume-role \
+            --role-arn arn:aws:iam::519613246948:role/AmplifyGen3Execution-syncbay-production-5792 \
+            --role-session-name GitHubActions-${{ github.run_id }} \
+            --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' \
+            --output text)
+          echo "AWS_ACCESS_KEY_ID=$(echo $CREDS | cut -d' ' -f1)" >> $GITHUB_ENV
+          echo "AWS_SECRET_ACCESS_KEY=$(echo $CREDS | cut -d' ' -f2)" >> $GITHUB_ENV
+          echo "AWS_SESSION_TOKEN=$(echo $CREDS | cut -d' ' -f3)" >> $GITHUB_ENV
 
       - name: Install dependencies
         run: npm ci
