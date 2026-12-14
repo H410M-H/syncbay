@@ -280,6 +280,9 @@ model Service {
   // Path the engine probes after a deploy (default /health, then /); set from a template's syncbay.json.
   healthCheckUrl     String?
   instanceType       String    @default("lite") // Cloudflare Containers instance type
+  // GitHub push webhook deployments stay on by default for existing/new services.
+  // Turn off to use a customer-owned CI workflow as the deployment gate.
+  autoDeployOnPush   Boolean   @default(true)
   // Always-on unless the user opts in; PR previews opt in (pr-manager).
   scaleToZero        Boolean   @default(false)
   idleTimeoutSecs    Int       @default(1800)

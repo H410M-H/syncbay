@@ -19,6 +19,8 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
   } = trpc.service.byId.useQuery({ serviceId }, { enabled: !!serviceId });
 
   const redeployMutation = trpc.deployment.redeploy.useMutation();
+  const updateServiceMutation = trpc.service.update.useMutation();
+  const [updatingDeployMode, setUpdatingDeployMode] = useState(false);
   const [viewLogsDeployId, setViewLogsDeployId] = useState<string | null>(null);
 
   const { data: domainsList, refetch: refetchDomains } = trpc.domain.list.useQuery(
@@ -76,6 +78,18 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
       refetch();
     } catch (err: any) {
       alert(`Failed to remove domain: ${err.message}`);
+    }
+  };
+
+  const handleAutoDeployChange = async (enabled: boolean) => {
+    try {
+      setUpdatingDeployMode(true);
+      await updateServiceMutation.mutateAsync({ serviceId, autoDeployOnPush: enabled });
+      await refetch();
+    } catch (err: any) {
+      alert(`Failed to update GitHub deployment mode: ${err.message}`);
+    } finally {
+      setUpdatingDeployMode(false);
     }
   };
 
@@ -163,6 +177,36 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
             </div>
           </div>
         </div>
+
+        {/* GitHub CI/CD settings */}
+        {service.sourceType === "github" && (
+          <div className="card" style={{ padding: "24px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "20px", flexWrap: "wrap" }}>
+              <div style={{ maxWidth: "680px" }}>
+                <h2 style={{ fontSize: "1.15rem", margin: "0 0 8px" }}>GitHub Actions deployment gate</h2>
+                <p style={{ color: "var(--text-secondary)", margin: 0, lineHeight: 1.6 }}>
+                  {service.autoDeployOnPush !== false
+                    ? "Pushes to the tracked branch deploy immediately through the Syncbay GitHub webhook. Turn this off to deploy only after your GitHub Actions checks pass."
+                    : "Push-webhook deploys are disabled. Configure the Syncbay Actions workflow in your repository to run tests and deploy this service only after they pass."}
+                </p>
+                {!service.autoDeployOnPush && (
+                  <p style={{ margin: "10px 0 0", fontSize: "0.9rem" }}>
+                    Add the <code>SYNCBAY_API_TOKEN</code> secret (DEPLOY_ONLY scope) and <code>SYNCBAY_SERVICE_ID</code> variable, then follow the <a href="https://github.com/H410M-H/syncbay/blob/main/docs/integrations/github-actions.md" target="_blank" rel="noreferrer" style={{ color: "var(--brand-accent)", textDecoration: "underline" }}>GitHub Actions setup guide</a>.
+                  </p>
+                )}
+              </div>
+              <label style={{ display: "flex", alignItems: "center", gap: "10px", cursor: updatingDeployMode ? "wait" : "pointer", whiteSpace: "nowrap" }}>
+                <input
+                  type="checkbox"
+                  checked={service.autoDeployOnPush !== false}
+                  disabled={updatingDeployMode}
+                  onChange={(event) => handleAutoDeployChange(event.target.checked)}
+                />
+                <span>{updatingDeployMode ? "Saving…" : "Deploy on push"}</span>
+              </label>
+            </div>
+          </div>
+        )}
 
         {/* Custom Domains & Ingress Card */}
         <div className="card" style={{ padding: "24px" }}>

@@ -82,13 +82,14 @@ export async function POST(req: Request) {
           { OR: branchConditions },
           { isPaused: false },
           { deletedAt: null },
+          { autoDeployOnPush: true },
         ],
       },
     });
 
     if (services.length === 0) {
       return NextResponse.json({
-        message: `No active services linked to repository "${fullName || normalizedRepoUrl}" on branch "${branch}".`,
+        message: `No push-auto-deploy services linked to repository "${fullName || normalizedRepoUrl}" on branch "${branch}". Services configured for GitHub Actions deployment are intentionally skipped here.`,
       }, { status: 200 });
     }
 

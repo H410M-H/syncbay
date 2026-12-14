@@ -185,6 +185,7 @@ export const serviceRouter = createTRPCRouter({
         port: z.number().int().min(1).max(65535).optional().nullable(),
         instanceType: z.string().optional(),
         scaleToZero: z.boolean().optional(),
+        autoDeployOnPush: z.boolean().optional(),
         idleTimeoutSecs: z.number().int().optional(),
       })
     )
@@ -213,6 +214,7 @@ export const serviceRouter = createTRPCRouter({
           ...(input.port !== undefined && { port: input.port }),
           ...(input.instanceType !== undefined && { instanceType: input.instanceType }),
           ...(input.scaleToZero !== undefined && { scaleToZero: input.scaleToZero }),
+          ...(input.autoDeployOnPush !== undefined && { autoDeployOnPush: input.autoDeployOnPush }),
           ...(input.idleTimeoutSecs !== undefined && { idleTimeoutSecs: input.idleTimeoutSecs }),
         },
       });

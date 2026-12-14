@@ -24,6 +24,10 @@ All five gates (prisma generate, typecheck, knip, lint, build) must pass before 
 
 ## Architecture map
 
+### GitHub Actions CI/CD
+- `Service.autoDeployOnPush` defaults true for backwards-compatible push-to-deploy. The service detail page lets members turn it off to gate production deploys on their own GitHub Actions checks.
+- With it off, `/api/webhooks/github` intentionally skips push deployment for that service but still handles PR preview events. The customer's workflow calls `POST /api/v1/deployments` with a `DEPLOY_ONLY` token and the exact commit SHA, then polls `GET /api/v1/deployments?serviceId=...` until terminal status. Example workflow and required secrets are in `docs/integrations/github-actions.md`.
+
 ### Orchestration — `src/lib/orchestrator/`
 - **`engine.ts` → `executeDeployment()`.**
   - Loads service, variables and environment databases, resolves `${{ ref }}` variables (`src/lib/buildpack/resolver.ts`), claims the service's platform hostname, and dispatches the job to a runner driver.

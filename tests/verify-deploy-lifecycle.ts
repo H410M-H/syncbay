@@ -154,6 +154,7 @@ setTimeout(() => {
       variables: { create: [{ key: "APP_VERSION", value: "v1", isSecret: false }, { key: "APP_DELAY_MS", value: "3000", isSecret: false }] },
     },
   });
+  assert.strictEqual(service.autoDeployOnPush, true, "push deployment remains enabled by default");
   const setVar = (key: string, value: string) =>
     prisma.environmentVariable.updateMany({ where: { serviceId: service.id, key }, data: { value } });
   const newDeployment = async (svcId = service.id, commitSha: string | null = null) => {
@@ -535,6 +536,31 @@ setTimeout(() => {
       assert.strictEqual((await ghRoute.POST(ghReq("sha256=short"))).status, 401, "length mismatch rejected without throwing");
       assert.strictEqual((await ghRoute.POST(ghReq(sign(payload + "x")))).status, 401);
       assert.strictEqual((await ghRoute.POST(ghReq(sign(payload)))).status, 200);
+
+      await prisma.service.update({
+        where: { id: service.id },
+        data: { sourceType: "github", repoUrl: "https://github.com/acme/shop", branch: "main", autoDeployOnPush: false },
+      });
+      const buildCountBeforeDisabledPush = await prisma.build.count({ where: { serviceId: service.id } });
+      const pushPayload = JSON.stringify({
+        after: "a".repeat(40),
+        ref: "refs/heads/main",
+        repository: { html_url: "https://github.com/acme/shop", full_name: "acme/shop" },
+        head_commit: { message: "CI-gated release" },
+      });
+      const pushResponse = await ghRoute.POST(new Request("http://127.0.0.1/api/webhooks/github", {
+        method: "POST",
+        headers: {
+          "x-hub-signature-256": sign(pushPayload),
+          "x-github-event": "push",
+          "x-github-delivery": "ci-gate-test",
+        },
+        body: pushPayload,
+      }));
+      assert.strictEqual(pushResponse.status, 200);
+      assert.ok((await pushResponse.json()).message.includes("intentionally skipped"));
+      assert.strictEqual(await prisma.build.count({ where: { serviceId: service.id } }), buildCountBeforeDisabledPush);
+      ok("GitHub push webhook skips services with autoDeployOnPush=false, leaving deploy-after-CI to Actions");
       ok("GitHub webhook signature compared with timingSafeEqual (bad length/bad digest 401, valid 200)");
     }
 

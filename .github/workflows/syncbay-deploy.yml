@@ -1,0 +1,96 @@
+name: Deploy to Syncbay (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      service_id:
+        description: Syncbay service ID to deploy
+        required: true
+        type: string
+      commit_sha:
+        description: Exact source commit SHA to build
+        required: true
+        type: string
+      commit_message:
+        description: Commit message for the deployment record
+        required: false
+        type: string
+        default: ""
+      api_url:
+        description: Syncbay API origin
+        required: false
+        type: string
+        default: https://syncbay.app
+    secrets:
+      SYNCBAY_API_TOKEN:
+        description: Workspace API token with DEPLOY_ONLY scope
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build and deploy service
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Trigger deployment and wait for Syncbay
+        shell: bash
+        env:
+          SYNCBAY_API_URL: ${{ inputs.api_url }}
+          SYNCBAY_SERVICE_ID: ${{ inputs.service_id }}
+          SYNCBAY_API_TOKEN: ${{ secrets.SYNCBAY_API_TOKEN }}
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+          COMMIT_MESSAGE: ${{ inputs.commit_message }}
+        run: |
+          set -euo pipefail
+          : "${SYNCBAY_SERVICE_ID:?Provide service_id}"
+          : "${SYNCBAY_API_TOKEN:?Provide SYNCBAY_API_TOKEN}"
+          : "${COMMIT_SHA:?Provide commit_sha}"
+          SYNCBAY_API_URL="${SYNCBAY_API_URL%/}"
+
+          payload="$(jq -n \
+            --arg serviceId "$SYNCBAY_SERVICE_ID" \
+            --arg commitSha "$COMMIT_SHA" \
+            --arg commitMessage "$COMMIT_MESSAGE" \
+            '{serviceId: $serviceId, commitSha: $commitSha, commitMessage: $commitMessage}')"
+          response="$(curl --silent --show-error --fail-with-body \
+            -X POST "$SYNCBAY_API_URL/api/v1/deployments" \
+            -H "Authorization: Bearer $SYNCBAY_API_TOKEN" \
+            -H 'Content-Type: application/json' \
+            --data "$payload")"
+          deployment_id="$(jq -er '.deploymentId' <<<"$response")"
+          echo "Queued Syncbay deployment $deployment_id for $COMMIT_SHA"
+          echo "Deployment details: $SYNCBAY_API_URL/dashboard/deployments/$deployment_id"
+
+          for attempt in $(seq 1 150); do
+            deployments="$(curl --silent --show-error --fail-with-body \
+              --get "$SYNCBAY_API_URL/api/v1/deployments" \
+              --data-urlencode "serviceId=$SYNCBAY_SERVICE_ID" \
+              -H "Authorization: Bearer $SYNCBAY_API_TOKEN")"
+            status="$(jq -r --arg id "$deployment_id" \
+              '[.deployments[] | select(.id == $id)][0].status // ""' <<<"$deployments")"
+
+            case "$status" in
+              ACTIVE|SLEEPING)
+                echo "Syncbay deployment $deployment_id completed successfully ($status)."
+                exit 0
+                ;;
+              FAILED|CRASHED|CANCELLED|SUPERSEDED)
+                echo "Syncbay deployment $deployment_id ended with status $status." >&2
+                exit 1
+                ;;
+              QUEUED|BUILDING|DEPLOYING|"")
+                sleep 10
+                ;;
+              *)
+                echo "Unexpected Syncbay deployment status: $status" >&2
+                exit 1
+                ;;
+            esac
+          done
+
+          echo "Timed out waiting for Syncbay deployment $deployment_id." >&2
+          exit 1

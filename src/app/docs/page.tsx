@@ -70,6 +70,7 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
       ["1. Create a project", "Open the dashboard and choose New Project, or start from a template.", "Projects can also be created over the REST API."],
       ["2. Add a service", "Select a repository and branch. Set the port your app listens on if it is not detected.", "Your app should answer /health (or /) once it is ready."],
       ["3. Watch the release", "Follow the build and runtime logs, then open the service's syncbay.app host.", "Add a custom domain once the deployment is live."],
+      ["CI-gated production", "By default, tracked-branch pushes deploy automatically. Turn off Deploy on push in service settings to deploy from GitHub Actions only after your checks pass.", "See the GitHub Actions CI/CD integration guide for a Node example and deployment-status polling."],
     ],
   },
   architecture: {
