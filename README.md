@@ -59,8 +59,8 @@ npm run dev                       # http://localhost:3000
 Run a local runner so deploys execute on your machine:
 
 ```bash
-cd runner && npm install
-RUNNER_SECRET=dev-secret SYNCBAY_API_URL=http://localhost:3000 npm start   # :8080
+cd runner && npm install          # Node 20+ is required
+RUNNER_SECRET=dev-secret SYNCBAY_API_URL=http://localhost:3000 npm start   # tsx runs src/index.ts on :8080
 # in the control plane .env.local:  RUNNER_URL=http://localhost:8080  RUNNER_SECRET=dev-secret
 ```
 
