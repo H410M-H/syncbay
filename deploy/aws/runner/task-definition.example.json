@@ -1,0 +1,93 @@
+{
+  "family": "syncbay-runner",
+  "networkMode": "host",
+  "requiresCompatibilities": ["EC2"],
+  "cpu": "2048",
+  "memory": "4096",
+  "executionRoleArn": "arn:aws:iam::<account-id>:role/syncbay-runner-execution",
+  "taskRoleArn": "arn:aws:iam::<account-id>:role/syncbay-runner-task",
+  "containerDefinitions": [
+    {
+      "name": "runner",
+      "image": "<account-id>.dkr.ecr.us-east-1.amazonaws.com/syncbay-runner:<git-sha>",
+      "essential": true,
+      "privileged": true,
+      "initProcessEnabled": true,
+      "stopTimeout": 120,
+      "portMappings": [
+        {
+          "containerPort": 8080,
+          "hostPort": 8080,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        { "name": "NODE_ENV", "value": "production" },
+        { "name": "RUNNER_HOST", "value": "0.0.0.0" },
+        { "name": "RUNNER_PORT", "value": "8080" },
+        { "name": "TUNNEL_DRIVER", "value": "cloudflare" },
+        { "name": "RUNNER_DB_MODE", "value": "docker" },
+        { "name": "RUNNER_AUTO_UPDATE", "value": "false" },
+        { "name": "RUNNER_STATE_DIR", "value": "/var/lib/syncbay-runner" },
+        { "name": "WORKSPACE_DIR", "value": "/workspace" }
+      ],
+      "secrets": [
+        {
+          "name": "RUNNER_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:<account-id>:secret:syncbay/runner/RUNNER_SECRET-<suffix>"
+        },
+        {
+          "name": "CLOUDFLARE_TUNNEL_TOKEN",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:<account-id>:secret:syncbay/runner/CLOUDFLARE_TUNNEL_TOKEN-<suffix>"
+        }
+      ],
+      "mountPoints": [
+        {
+          "sourceVolume": "docker-socket",
+          "containerPath": "/var/run/docker.sock",
+          "readOnly": false
+        },
+        {
+          "sourceVolume": "runner-state",
+          "containerPath": "/var/lib/syncbay-runner",
+          "readOnly": false
+        },
+        {
+          "sourceVolume": "runner-workspace",
+          "containerPath": "/workspace",
+          "readOnly": false
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/syncbay-runner",
+          "awslogs-region": "us-east-1",
+          "awslogs-stream-prefix": "runner",
+          "awslogs-create-group": "true"
+        }
+      },
+      "healthCheck": {
+        "command": ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health || exit 1"],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 45
+      }
+    }
+  ],
+  "volumes": [
+    {
+      "name": "docker-socket",
+      "host": { "sourcePath": "/var/run/docker.sock" }
+    },
+    {
+      "name": "runner-state",
+      "host": { "sourcePath": "/var/lib/syncbay-runner" }
+    },
+    {
+      "name": "runner-workspace",
+      "host": { "sourcePath": "/var/lib/syncbay-runner/workspace" }
+    }
+  ]
+}

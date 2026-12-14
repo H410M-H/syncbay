@@ -8,12 +8,12 @@
  *
  *  1. DeploymentJob queue: orchestrator lease, SKIP LOCKED claims, runner events/lease checks.
  *  2. recoverStaleDeployments(): runner-lease requeue/fail, resume, re-run, legacy fail.
- *  3. Push (webhook) runner: VERCEL=1 still probes /health for real; a poll-budget hand-off is
+ *  3. Push (webhook) runner: AWS_LAMBDA_FUNCTION_NAME still probes /health for real; a poll-budget hand-off is
  *     resumed by the recovery sweep; ACTIVE supersedes and stops the previous instance.
  *  4. restart (new process, same port), instant rollback (revives the superseded instance),
  *     pause (SLEEPING, stopped), delete (routes removed, port freed).
  *  5. Pull mode: runner claims over HMAC, reports events, control-plane stop job.
- *  6. Health: simulated only when the runner says so; no VERCEL short-cut.
+ *  6. Health: simulated only when the runner says so; no AWS_LAMBDA_FUNCTION_NAME short-cut.
  *  7. PR preview status success/failure + accurate comment, no first-account token fallback,
  *     HEAD SHA resolution, timing-safe GitHub webhook signature.
  *
@@ -291,13 +291,13 @@ setTimeout(() => {
       await prisma.deploymentJob.updateMany({ where: { id: requeue.j.id }, data: { status: "CANCELLED" } });
     }
 
-    // ─── 3. Push runner: real health probe on VERCEL, hand-off + resume, supersede ──
+    // ─── 3. Push runner: real health probe on AWS Lambda, hand-off + resume, supersede ──
     console.log("\n[3] Webhook runner on :41100 — health, hand-off/resume, supersede");
     process.env.RUNNER_URL = `http://127.0.0.1:${PUSH_PORT}`;
     process.env.RUNNER_DRIVER = "webhook";
     const proxied = (port: number) => getJson(`http://127.0.0.1:${PUSH_PORT}/`, runnerProxyHeaders(port, { secret: SECRET }));
 
-    process.env.VERCEL = "1";
+    process.env.AWS_LAMBDA_FUNCTION_NAME = "syncbay-control-plane";
     process.env.DEPLOY_POLL_BUDGET_MS = "1200"; // app starts after 3 s → engine hands off
     const d1 = await newDeployment();
     await enqueueDeploymentJob({ deploymentId: d1.id, buildId: d1.buildId, serviceId: service.id });
@@ -320,12 +320,12 @@ setTimeout(() => {
     assert.strictEqual(dep1.job?.status, "SUCCEEDED");
     const history1 = logEventBus.getHistory(d1.id).map((l) => l.message);
     assert.ok(history1.some((m) => m.includes(`Health check passed on http://127.0.0.1:${PUSH_PORT}/health`)), "probed through the runner");
-    assert.ok(!history1.some((m) => m.includes("simulated")), "VERCEL=1 no longer skips the probe");
+    assert.ok(!history1.some((m) => m.includes("simulated")), "AWS_LAMBDA_FUNCTION_NAME no longer skips the probe");
     assert.ok(history1.some((m) => m.includes("Target commit: branch HEAD")), "no invented SHA");
     const v1 = await proxied(dep1.assignedPort!);
     assert.strictEqual(v1.version, "v1");
-    ok(`recovery resumed polling → ACTIVE; real /health probe via runner proxy under VERCEL=1; app ${dep1.cfContainerId} serves v1`);
-    delete process.env.VERCEL;
+    ok(`recovery resumed polling → ACTIVE; real /health probe via runner proxy under AWS_LAMBDA_FUNCTION_NAME; app ${dep1.cfContainerId} serves v1`);
+    delete process.env.AWS_LAMBDA_FUNCTION_NAME;
 
     await setVar("APP_VERSION", "v2");
     await setVar("APP_DELAY_MS", "0");
@@ -449,7 +449,7 @@ setTimeout(() => {
         stopContainer: async (id: string) => ({ containerId: id, stopped: true }),
       });
       const svc = await prisma.service.create({ data: { environmentId: env.id, name: `hp${RUN}`, sourceType: "empty", port: 3000 } });
-      process.env.VERCEL = "1";
+      process.env.AWS_LAMBDA_FUNCTION_NAME = "syncbay-control-plane";
       process.env.RUNNER_DRIVER = "webhook";
       process.env.RUNNER_URL = "http://127.0.0.1:41998"; // nothing listens here
       try {
@@ -463,11 +463,11 @@ setTimeout(() => {
         assert.strictEqual((await prisma.deploymentJob.findUnique({ where: { deploymentId: s2.id } }))?.status ?? "FAILED", "FAILED");
       } finally {
         RunnerDriverFactory.createDriver = origCreate;
-        delete process.env.VERCEL;
+        delete process.env.AWS_LAMBDA_FUNCTION_NAME;
         delete process.env.RUNNER_DRIVER;
         delete process.env.RUNNER_URL;
       }
-      ok("runner metadata.simulated skips the probe; a real runner on VERCEL=1 with no healthy app FAILS");
+      ok("runner metadata.simulated skips the probe; a real runner on AWS_LAMBDA_FUNCTION_NAME with no healthy app FAILS");
     }
 
     // ─── 7. GitHub: PR status, token fallback, SHA, webhook signature (GitHub API mocked) ──

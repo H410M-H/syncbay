@@ -394,7 +394,7 @@ export async function executeDeployment(
     const { primaryProbeUrl, rootProbeUrl, probeHeaders } = resolveProbeTargets(driver, runnerMeta, targetPort, healthPath);
     let isHealthy = false;
 
-    // Only the runner can say an instance is simulated (mock executor); a real runner is probed even on Vercel.
+    // Only the runner can say an instance is simulated (mock executor); a real runner is probed even in AWS Lambda.
     const isSimulated = Boolean(runnerMeta.simulated);
 
     if (isSimulated) {

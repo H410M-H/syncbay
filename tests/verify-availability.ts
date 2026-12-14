@@ -49,7 +49,7 @@ async function waitFor<T>(label: string, fn: () => Promise<T | null | undefined 
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required (real Postgres)");
-  for (const k of ["GITHUB_TOKEN", "RUNNER_URL", "RUNNER_DRIVER", "RUNNER_QUEUE_MODE", "UPSTASH_REDIS_REST_URL", "VERCEL", "CLOUDFLARE_TUNNEL_ID"]) delete process.env[k];
+  for (const k of ["GITHUB_TOKEN", "RUNNER_URL", "RUNNER_DRIVER", "RUNNER_QUEUE_MODE", "UPSTASH_REDIS_REST_URL", "AWS_LAMBDA_FUNCTION_NAME", "CLOUDFLARE_TUNNEL_ID"]) delete process.env[k];
   Object.assign(process.env, { RUNNER_SECRET: SECRET, RUNNER_FALLBACK_LOCAL: "false" });
 
   const prisma = new PrismaClient();

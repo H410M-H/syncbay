@@ -9,23 +9,9 @@ import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { serverEnv } from "@/lib/env";
 
-/** Origins of the current Vercel deployment (preview, branch and production aliases). */
-const deploymentOrigins = new Set(
-  [serverEnv.VERCEL_URL, serverEnv.VERCEL_BRANCH_URL, serverEnv.VERCEL_PROJECT_PRODUCTION_URL]
-    .filter((host): host is string => Boolean(host))
-    .flatMap((host) => {
-      try {
-        return [new URL(`https://${host.replace(/^https?:\/\//, "")}`).origin];
-      } catch {
-        return [];
-      }
-    }),
-);
-
-/** https://syncbay.app, any https://*.syncbay.app, or the current deployment origin. */
+/** https://syncbay.app or any https://*.syncbay.app origin. */
 function isTrustedRedirect(url: URL): boolean {
   if (url.protocol !== "https:") return false;
-  if (deploymentOrigins.has(url.origin)) return true;
   if (url.port) return false;
   const host = url.hostname.toLowerCase();
   return host === "syncbay.app" || host.endsWith(".syncbay.app");
@@ -130,7 +116,7 @@ export const authOptions: NextAuthOptions = {
         }
         return baseUrl;
       }
-      // Allows callback URLs on the same origin, syncbay.app (+ subdomains) and this deployment
+      // Allows callback URLs on the same origin and syncbay.app (+ subdomains)
       try {
         const parsedUrl = new URL(url);
         const hasCredentials = Boolean(parsedUrl.username || parsedUrl.password);

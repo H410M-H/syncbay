@@ -9,28 +9,22 @@ The migration used **AWS Amplify Gen3** (not the ECS/Fargate plan below). Key ch
 
 | Component | Before | After |
 | --- | --- | --- |
-| Control plane hosting | Vercel | AWS Amplify Gen3, us-east-1 |
-| Database | Neon (Vercel) | Aurora Serverless v2 (aurora-postgresql 16.8) |
-| Redis / L2 cache | Upstash REST | AWS ElastiCache Serverless (VPC-only; falls back to DB/memory) |
-| Cron jobs | Vercel cron (`vercel.json`) | EventBridge Scheduler → Lambda `syncbay-cron` |
+| Control plane hosting | Previous serverless host | AWS Amplify Gen 3, us-east-1 |
+| Database | Previous managed PostgreSQL | Aurora Serverless v2 (aurora-postgresql 16.8) |
+| Redis / L2 cache | Upstash REST | AWS ElastiCache Serverless (VPC-only; not reachable from Amplify SSR, so code falls back to DB/memory) |
+| Cron jobs | Previous host scheduler | EventBridge Scheduler → Lambda `syncbay-cron` |
 | DNS | Cloudflare | Cloudflare (unchanged) |
 | R2 buckets | Cloudflare R2 | Cloudflare R2 (unchanged) |
 | Runner / tunnel | Cloudflare Tunnel | Cloudflare Tunnel (unchanged) |
 
-**Open items (not yet done):**
-- `www.syncbay.app` is served by a stale Amplify CloudFront distribution from an earlier session. Fix: in Cloudflare DNS, change the `www` A/CNAME record to point to `syncbay.amplify.app`. Then update `NEXTAUTH_URL` in Amplify to `https://syncbay.app` and re-register OAuth callback URLs.
-- Vercel project is still live. Decommission after `www` DNS fix and runner migration.
-- Runner compute is still on Cloudflare Tunnel. ECS/Lambda replacement not started.
-- `SUPER_ADMIN_EMAILS`, `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `GROWTHBOOK_CLIENT_KEY` not set in Amplify env.
-- **`.github/workflows/deploy.yml` does not deploy.** It is named "Deploy to Amplify" and configures
-  AWS credentials plus the Amplify execution role, but the last step is `npm run build`; there is no
-  `aws amplifygen3 deploy` step. Either add the deploy step (with the CLI installed in CI) or rename
-  the workflow to a build check so pushes are not assumed to ship.
-- **Account/role IDs disagree.** `deploy/aws/README.md` documents account `654574824569`, while
-  `deploy.yml` assumes `arn:aws:iam::519613246948:role/AmplifyGen3Execution-syncbay-production-5792`.
-  Confirm which is current and correct the other before relying on CI credentials.
-- `vercel.json` still carries the tick/sweep cron schedules for the legacy Vercel project. Remove it
-  with the Vercel teardown so there can never be two cron owners against production.
+**Open items (cutover not yet verified):**
+- Verify that `www.syncbay.app` points to the current Amplify app and serves the same release as `syncbay.app`. If `www` is still mapped to the stale A-record origin, replace only that record with the documented Amplify CNAME and keep ACM validation records intact. Set Amplify `NEXTAUTH_URL=https://syncbay.app`, update OAuth callbacks, and test both hosts after DNS propagation.
+- The runner still uses the existing single-host Linux deployment and Cloudflare Tunnel. AWS ECS on dedicated EC2 capacity is the documented target, not live yet; complete staging, persistent-data restore rehearsal, authenticated ingress testing and rollback checks before moving production traffic.
+- EventBridge Scheduler → Lambda is the intended AWS cron owner. The last Vercel account check also showed active `/api/cron/tick` and `/api/cron/sweep` schedules. Verify recent invocations and production database ownership before changing either scheduler; never allow both to run against the same production database.
+- `SUPER_ADMIN_EMAILS`, `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `GROWTHBOOK_CLIENT_KEY` were not present in the Amplify environment inventory. Confirm whether each feature is used, then set only the required values.
+- `.github/workflows/amplify-build.yml` is deliberately a build check, not a release workflow. Production deployment follows the Amplify Gen 3 CLI/runbook; do not present CI success as a production deploy.
+- Credentialed CI deployment is not configured. If adding it later, use GitHub OIDC with a confirmed least-privilege role in the documented AWS account; do not add long-lived access keys or restore the former mismatched role.
+- The repository no longer contains Syncbay's Vercel hosting/deployment config; the Vercel project and its externally configured schedules have intentionally not been changed. Preserve that legacy project and its schedules until DNS, OAuth, runner, webhook and cron ownership are verified and the rollback window closes. Retire the project only as a separate, explicitly approved operational step.
 
 ---
 
@@ -145,16 +139,18 @@ and acceptance tests. Do **not** mark the entire AWS-only target architecture co
   until equivalent AWS certificate management is implemented and tested.
 - Test the production host with controlled DNS/Host overrides first. Change AppOrigin and public
   build URL for the production release. Validate cookie scope/OAuth redirects/Stripe+Polar URLs.
-- Disable Vercel cron execution for this DB before `enable_cron=true`. The provided code keeps
-  `vercel.json` unchanged; disabling Vercel cron is an explicit operator action, not automatic.
-  The AWS worker uses one replica and no overlapping same-route requests per process; an aborted
-  HTTP call or restart can leave server-side work in flight, so DB idempotency remains essential. Tick may run less
-  than once/minute while long recovery runs. Restart may skip a sweep; inspect job/billing state.
+- Cron ownership must be verified before changing schedules. The EventBridge Scheduler → Lambda
+  worker is configured for tick (1 minute) and sweep (15 minutes); the last Vercel account check
+  also showed active schedules for these same routes. `vercel.json` is no longer in this repository,
+  but that does not remove or disable schedules already configured in the Vercel project. Confirm
+  successful AWS invocations and exactly one production owner before manually pausing the legacy
+  Vercel schedules. The AWS worker uses one replica and no overlapping same-route requests per
+  process; aborted HTTP calls or restarts can leave work in flight, so DB idempotency remains essential.
 - Lower TTLs well beforehand, then switch apex/www and, **only after runner ingress is tested**,
   the wildcard. An ALB target group swap cannot route back to Vercel by magic.
 - Observe 5xx, p95, DB pool/locks/connections, webhook failures, ECS task health, Redis auth,
   queue age and tenant routing. Route 53 weighted DNS is coarse, cached and not request canarying.
-- Keep Vercel deployable and the old runner/tunnel configuration intact during the rollback window.
+- Preserve the legacy Vercel project and the old runner/tunnel configuration during the rollback window. The repository's Vercel deployment config has been removed, so do not assume a fresh Vercel deployment can be produced from this branch.
 
 ### Rollback and incidents (ECS plan)
 

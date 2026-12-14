@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description:
     "Refund eligibility, cancellation rules, and Polar.sh Merchant of Record billing terms for Syncbay prepaid compute credit packs.",
   alternates: {
-    canonical: "https://www.syncbay.app/refunds",
+    canonical: "https://syncbay.app/refunds",
   },
 };
 

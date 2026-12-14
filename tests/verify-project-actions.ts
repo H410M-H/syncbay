@@ -124,8 +124,8 @@ async function main() {
     "CLOUDFLARE_TUNNEL_ID",
     "CLOUDFLARE_API_TOKEN",
     "TUNNEL_CONFIG_FILE",
-    "VERCEL",
-    "VERCEL_ENV",
+    "AWS_LAMBDA_FUNCTION_NAME",
+    "AWS_LAMBDA_FUNCTION_NAME",
     "RUNNER_FORCE_LOCAL",
   ]) {
     delete env[k];
@@ -425,7 +425,7 @@ http.createServer((req, res) => {
       assert.strictEqual(status.urlHost, `127.0.0.1:${RUNNER_PORT}`);
       assert.strictEqual(status.secretConfigured, false);
       assert.ok(status.problem?.startsWith("Runner not configured: RUNNER_URL is set but RUNNER_SECRET is missing"), status.problem);
-      assert.ok(status.problem.includes("deploy/alibaba-ecs/.env"));
+      assert.ok(status.problem.includes("deploy/aws/runner/README.md"));
       ok(`status: ${status.problem}`);
 
       const isPrecondition = (e: any) => e.code === "PRECONDITION_FAILED" && e.message === status.problem;

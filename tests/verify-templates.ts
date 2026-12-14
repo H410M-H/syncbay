@@ -272,7 +272,7 @@ const containerImage = (dbId: string) =>
 async function partB() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required (real Postgres)");
   if (spawnSync("docker", ["info", "--format", "{{.ServerVersion}}"]).status !== 0) throw new Error("Docker is required");
-  for (const k of ["GITHUB_TOKEN", "GITHUB_PAT", "GITHUB_ACCESS_TOKEN", "RUNNER_QUEUE_MODE", "RUNNER_WEBHOOK_SECRET", "SYNCBAY_WEBHOOK_SECRET", "UPSTASH_REDIS_REST_URL", "VERCEL", "RUNNER_FORCE_LOCAL"]) {
+  for (const k of ["GITHUB_TOKEN", "GITHUB_PAT", "GITHUB_ACCESS_TOKEN", "RUNNER_QUEUE_MODE", "RUNNER_WEBHOOK_SECRET", "SYNCBAY_WEBHOOK_SECRET", "UPSTASH_REDIS_REST_URL", "AWS_LAMBDA_FUNCTION_NAME", "RUNNER_FORCE_LOCAL"]) {
     delete env[k];
   }
   Object.assign(env, {

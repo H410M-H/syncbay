@@ -370,7 +370,7 @@ export default function HomePage() {
             name: "Syncbay",
             applicationCategory: "DeveloperApplication",
             operatingSystem: "Linux (runner hosts), web dashboard",
-            url: "https://www.syncbay.app",
+            url: "https://syncbay.app",
             publisher: {
               "@type": "Organization",
               name: "MSNS-DEV",

@@ -10,12 +10,12 @@ export const metadata: Metadata = {
   title: "Sign In",
   description: "Sign in to Syncbay with GitHub, Google or email to manage your services, deployments, managed databases and web shell.",
   alternates: {
-    canonical: "https://www.syncbay.app/auth/signin",
+    canonical: "https://syncbay.app/auth/signin",
   },
   openGraph: {
     title: "Sign In to Syncbay",
     description: "Manage your services, managed databases and PR preview deployments.",
-    url: "https://www.syncbay.app/auth/signin",
+    url: "https://syncbay.app/auth/signin",
   },
 };
 

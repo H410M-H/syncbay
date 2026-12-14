@@ -195,7 +195,7 @@ export const githubRouter = createTRPCRouter({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const webhookUrl = `${process.env.NEXT_PUBLIC_APP_URL || "https://www.syncbay.app"}/api/webhooks/github`;
+      const webhookUrl = `${process.env.NEXT_PUBLIC_APP_URL || "https://syncbay.app"}/api/webhooks/github`;
       const secret = process.env.GITHUB_WEBHOOK_SECRET;
 
       const account = await ctx.db.account.findFirst({

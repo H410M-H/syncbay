@@ -77,14 +77,21 @@
 - [x] Control plane migrated from Vercel to AWS Amplify Gen3 (OpenNext adapter, us-east-1)
 - [x] Database migrated from Neon to Aurora Serverless v2 (aurora-postgresql 16.8, 17 migrations applied)
 - [x] Upstash Redis removed; AWS ElastiCache Serverless provisioned (VPC-only; code falls back gracefully)
-- [x] Cron jobs migrated from Vercel cron to EventBridge Scheduler → Lambda `syncbay-cron`
+- [x] EventBridge Scheduler → Lambda `syncbay-cron` provisioned for the platform cron routes; legacy Vercel tick/sweep schedules still exist in the external project and cron ownership/duplicate invocation must be verified before either scheduler is changed.
 - [x] `prisma migrate deploy` runs automatically on every Amplify build (via `amplify.jsonc`)
 - [x] Custom domain `syncbay.app` configured in Amplify Gen3 with ACM certificate
 
-## Next
-- [ ] Fix `www.syncbay.app` stale CDN: change Cloudflare DNS CNAME for `www` to point to `syncbay.amplify.app`, then update `NEXTAUTH_URL` and OAuth callback URLs to `https://syncbay.app`
-- [ ] Decommission Vercel project (after www fix and runner migration)
-- [ ] Migrate runner compute from Cloudflare Tunnel to AWS ECS/Lambda
+## Next — Phase 4: AWS runner/data-plane migration
+- [ ] Verify the `www.syncbay.app` DNS cutover to the current Amplify app; confirm apex and `www` serve the same release, then set `NEXTAUTH_URL=https://syncbay.app`, update OAuth callback URLs, and test sign-in, webhooks and cookies.
+- [ ] Prove the documented AWS ECS-on-EC2 runner plan before moving production workloads. Runner builds require Docker-capable Linux hosts and persistent service containers; Lambda is not a replacement for the runner daemon. Validate private networking, ingress, persistent volumes, isolation, capacity, backups, cost and rollback in staging.
+- [ ] Build a staging runner prototype and pass build/deploy/health/log/terminal/database/rollback acceptance tests; preserve the current runner and Cloudflare Tunnel as the rollback path until a canary soak passes.
+- [ ] Migrate production runner workloads only after the prototype passes; confirm `RUNNER_URL`, HMAC credentials, tunnel/ingress reload, health monitoring and customer data persistence.
+
+## Next — Phase 5: legacy hosting retirement (gated)
+- [ ] Confirm AWS production origin, DNS, OAuth, webhooks and EventBridge schedules are healthy; the legacy hosting project was still active at the last account check and had tick/sweep cron schedules configured.
+- [ ] Audit Vercel and EventBridge schedule targets, secrets, invocation history and database ownership. Do not disable or leave both owners running until it is verified which schedule currently owns production; make any schedule change as a separately approved operator action.
+- [ ] The repository's own Vercel hosting/deployment config has been removed. Preserve the external legacy project and its schedules until DNS, OAuth, runner, webhook and cron ownership are verified and the rollback window is signed off; retire the project only as a separately approved step. Keep Cloudflare DNS, Tunnel and R2 as active product infrastructure.
+- [ ] Remove any remaining stale Syncbay hosting references after the external project retirement is verified; preserve customer-facing Vercel importer and competitor comparisons.
 - [ ] Staff console: separate staff session and passkeys; "suspended" page and customer emails with appeals; runner host cost registry and margin; dunning and refunds; automatic abuse signals (Web Risk, crypto-mining); CSV exports
 - [ ] Per-environment Docker networks so tenants on one runner cannot reach each other's containers
 - [ ] Persist runner launch specs so restart and rollback work after the runner itself restarts

@@ -30,7 +30,7 @@ export const DeploymentNotificationEmail = ({
           <Container className="mx-auto p-4 max-w-2xl">
             <Section className="mt-8 mb-8 text-center">
               <Img
-                src="https://www.syncbay.app/brand-logo.png"
+                src="https://syncbay.app/brand-logo.png"
                 alt="Syncbay"
                 width="220"
                 height="59"

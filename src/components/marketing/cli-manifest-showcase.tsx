@@ -32,13 +32,13 @@ $ export SYNCBAY_API_TOKEN=...
 
 # List your projects
 $ curl -H "Authorization: Bearer $SYNCBAY_API_TOKEN" \\
-    https://www.syncbay.app/api/v1/projects
+    https://syncbay.app/api/v1/projects
 
 # Trigger a deployment of a service (202 = queued)
 $ curl -X POST -H "Authorization: Bearer $SYNCBAY_API_TOKEN" \\
     -H "Content-Type: application/json" \\
     -d '{"serviceId":"<service-id>"}' \\
-    https://www.syncbay.app/api/v1/deployments`,
+    https://syncbay.app/api/v1/deployments`,
   },
   env: {
     filename: "service variables",

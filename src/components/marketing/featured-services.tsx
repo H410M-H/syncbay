@@ -139,7 +139,7 @@ const SERVICES: ServiceItem[] = [
     title: "Crons, WAF Rules & Canaries",
     subtitle: "Operations Built Into the Edge Proxy",
     description:
-      "Schedule HTTP cron jobs against your services, block or allow traffic with WAF rules and rate limits, and split traffic between a stable and a canary release. A vercel.json importer brings over crons and rules.",
+      "Schedule HTTP cron jobs against your services, block or allow traffic with WAF rules and rate limits, and split traffic between a stable and a canary release. Import a Vercel JSON config to migrate crons and headers.",
     badge: "DevOps Suite",
     badgeColor: "#38BDF8",
     glowColor: "rgba(56, 189, 248, 0.4)",

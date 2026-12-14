@@ -35,7 +35,7 @@ export interface RunnerHealth {
   version?: string | null;
   /** True when the runner is older than MIN_RUNNER_VERSION: the host must update its image. */
   outdated?: boolean;
-  /** Last result of the host's auto-updater, when one runs (deploy/alibaba-ecs updater service). */
+  /** Last result of the host's auto-updater, when one runs (AWS ECS task deployment). */
   update?: { result: string; checkedAt: string; commit?: string; message?: string } | null;
 }
 
@@ -76,7 +76,7 @@ function parseToolchain(raw: unknown): RunnerToolchain | undefined {
 
 const RUNNER_NOT_CONFIGURED = "RUNNER_NOT_CONFIGURED";
 const HEALTH_TIMEOUT_MS = 3000;
-const ENV_FILE = "deploy/alibaba-ecs/.env";
+const RUNNER_DOC = "deploy/aws/runner/README.md";
 
 /** A runner configuration problem: deploys and instance control cannot work until it is fixed. */
 export class RunnerConfigError extends Error {
@@ -94,10 +94,9 @@ export function isRunnerConfigError(err: unknown): err is RunnerConfigError {
 }
 
 const isProduction = () => process.env.NODE_ENV === "production";
-const onVercel = () => Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
-const isServerless = () => onVercel() || Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
-const where = () => (onVercel() ? "in Vercel" : "in the control plane's environment");
-const apply = () => (onVercel() ? "and redeploy." : "and restart the control plane.");
+const isServerless = () => Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
+const where = () => (isServerless() ? "in the AWS Amplify environment" : "in the control plane's environment");
+const apply = () => (isServerless() ? "and redeploy the Amplify app." : "and restart the control plane.");
 
 export function runnerSecretConfigured(): boolean {
   return Boolean(process.env.RUNNER_WEBHOOK_SECRET || process.env.RUNNER_SECRET || process.env.SYNCBAY_WEBHOOK_SECRET);
@@ -148,7 +147,7 @@ function runnerUrlHost(): string | null | undefined {
 }
 
 function missingSecretMessage(driver: ReturnType<typeof selectedDriver>): string {
-  const fix = `Set it to the runner host's RUNNER_SECRET (${ENV_FILE}) ${apply()}`;
+  const fix = `Set the same secret for the runner and AWS Amplify (see ${RUNNER_DOC}) ${apply()}`;
   if (driver === "webhook") {
     const lead = process.env.RUNNER_URL ? "RUNNER_URL is set" : "RUNNER_DRIVER=webhook is set";
     return `Runner not configured: ${lead} but RUNNER_SECRET is missing ${where()}. ${fix}`;
@@ -167,7 +166,7 @@ export function missingRunnerSecretMessage(): string {
 
 /** The message `getRunnerDriver()` throws in production for a webhook runner without RUNNER_URL. */
 export function missingRunnerUrlMessage(): string {
-  return `Runner not configured: RUNNER_DRIVER=webhook is set but RUNNER_URL is missing ${where()}. Set RUNNER_URL to the runner's public URL (https://<RUNNER_DOMAIN> from ${ENV_FILE}) ${apply()}`;
+  return `Runner not configured: RUNNER_DRIVER=webhook is set but RUNNER_URL is missing ${where()}. Set RUNNER_URL to the runner's public URL (https://<RUNNER_DOMAIN> see ${RUNNER_DOC}) ${apply()}`;
 }
 
 /**
@@ -192,9 +191,9 @@ export function getRunnerConfigStatus(): RunnerConfigStatus {
   if (driver === "webhook") {
     const status: RunnerConfigStatus = { mode: "webhook", urlHost, secretConfigured };
     if (host === undefined) {
-      status.problem = `Runner not configured: RUNNER_URL ${where()} is not a valid http(s) URL. Set it to the runner's public URL (https://<RUNNER_DOMAIN> from ${ENV_FILE}) ${apply()}`;
+      status.problem = `Runner not configured: RUNNER_URL ${where()} is not a valid http(s) URL. Set it to the runner's public URL (https://<RUNNER_DOMAIN> see ${RUNNER_DOC}) ${apply()}`;
     } else if (prod && !process.env.RUNNER_URL && !secretConfigured) {
-      status.problem = `Runner not configured: RUNNER_DRIVER=webhook is set but RUNNER_URL and RUNNER_SECRET are missing ${where()}. Set RUNNER_URL to the runner's public URL and RUNNER_SECRET to the runner host's RUNNER_SECRET (${ENV_FILE}) ${apply()}`;
+      status.problem = `Runner not configured: RUNNER_DRIVER=webhook is set but RUNNER_URL and RUNNER_SECRET are missing ${where()}. Set RUNNER_URL to the runner's public URL and configure the same RUNNER_SECRET for the runner and AWS Amplify (see ${RUNNER_DOC}) ${apply()}`;
     } else if (prod && !process.env.RUNNER_URL) {
       status.problem = missingRunnerUrlMessage();
     } else if (prod && !secretConfigured) {

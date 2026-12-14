@@ -12,7 +12,7 @@
 </div>
 
 
-> Push a repo, get a live `https://<service>.syncbay.app`. Syncbay is a Vercel/Railway-class platform. Its control plane runs on AWS Amplify Gen3, and builds and runtimes run on any Linux host you attach.
+> Push a repo, get a live `https://<service>.syncbay.app`. Syncbay is an AWS-hosted hybrid PaaS: the control plane runs on AWS Amplify Gen 3 with Aurora Serverless v2, and builds and app runtimes run on attached Linux runner hosts.
 
 ## Architecture
 
@@ -23,7 +23,8 @@ flowchart LR
   proxy -->|lookup| registry[("Edge service registry<br/>src/lib/edge/service-registry.ts")]
   proxy -->|BUILDING / SLEEPING| splash["Cold-start splash<br/>/service-preview/[subdomain]"]
   proxy -->|ACTIVE| tunnel["Cloudflare Tunnel"]
-  app --> db[("PostgreSQL<br/>Prisma 5")]
+  app --> db[("Amazon Aurora Serverless v2<br/>PostgreSQL 16.8")]
+  app --> scheduler["EventBridge Scheduler → Lambda<br/>tick + sweep"]
   app -->|executeDeployment| engine["Orchestrator<br/>src/lib/orchestrator/engine.ts"]
   gh[GitHub webhooks] --> pr["PR preview manager<br/>pr-manager.ts"] --> engine
   engine -->|"HMAC-signed HTTP / SSH / queue"| runner["Runner daemon<br/>runner/src/index.ts"]
@@ -35,12 +36,13 @@ flowchart LR
 
 | Layer | Technology |
 | --- | --- |
-| Control plane | Next.js 16.3 App Router, React 19, TypeScript strict — hosted on AWS Amplify Gen3 (us-east-1) |
+| Control plane | Next.js 16.3 App Router, React 19, TypeScript strict — AWS Amplify Gen 3 (us-east-1, OpenNext) |
+| Database | Amazon Aurora Serverless v2 (PostgreSQL 16.8) with Prisma 5 |
+| Scheduled platform jobs | Amazon EventBridge Scheduler → AWS Lambda (`syncbay-cron`) |
 | API | tRPC 11 + React Query 5 + superjson; REST `/api/v1` with OpenAPI |
 | Auth | NextAuth v4: Google, GitHub (repo scope), email/password |
-| Data | Prisma 5, PostgreSQL |
-| Runner | Node 20 daemon (`runner/`): Docker, Nixpacks or native processes |
-| Ingress | Cloudflare Tunnels, Next.js proxy, edge service registry |
+| Runner | Node 20 daemon (`runner/`): Docker, Nixpacks or native processes; AWS ECS on dedicated EC2 is the planned target |
+| Ingress & object storage | Cloudflare DNS, Tunnel and R2; these remain outside AWS |
 | Email | Resend + React Email |
 
 See [`CLAUDE.md`](./CLAUDE.md) for a module-by-module map.
@@ -62,7 +64,7 @@ RUNNER_SECRET=dev-secret SYNCBAY_API_URL=http://localhost:3000 npm start   # :80
 # in the control plane .env.local:  RUNNER_URL=http://localhost:8080  RUNNER_SECRET=dev-secret
 ```
 
-If `RUNNER_URL` is unset, deployments run in-process through `LocalRunnerDriver`. In serverless environments (Amplify/Lambda) they fall back to the simulated executor.
+If `RUNNER_URL` is unset, deployments run in-process through `LocalRunnerDriver`. In serverless environments (Amplify/Lambda) they fall back to the simulated executor unless a remote runner is configured.
 
 ### Quality gates
 
@@ -76,11 +78,11 @@ Register these redirect URIs with each provider (Google: "Authorized redirect UR
 
 | Environment | Google | GitHub |
 | --- | --- | --- |
-| Production | `https://www.syncbay.app/api/auth/callback/google` | `https://www.syncbay.app/api/auth/callback/github` |
+| Production | `https://syncbay.app/api/auth/callback/google` | `https://syncbay.app/api/auth/callback/github` |
 | Amplify preview | `https://<preview-origin>/api/auth/callback/google` | `https://<preview-origin>/api/auth/callback/github` |
 | Local dev | `http://localhost:3000/api/auth/callback/google` | `http://localhost:3000/api/auth/callback/github` |
 
-- Production currently uses `NEXTAUTH_URL=https://www.syncbay.app`. Once `www.syncbay.app` DNS is fixed to point at the current Amplify deployment, update `NEXTAUTH_URL` to `https://syncbay.app` and re-register the callback URLs without `www`.
+- The canonical production origin is `https://syncbay.app`. Register OAuth callback URLs on this apex host. Keep `www.syncbay.app` pointed at the same Amplify deployment and redirect/canonicalize it to the apex.
 - Previews: providers match redirect URIs exactly, with no wildcards. Either register each preview origin, or give previews a stable branch domain (for example `https://staging.syncbay.app`, set as `NEXTAUTH_URL` for the Preview environment) and register only that one.
 - A GitHub OAuth app accepts only one callback URL. Use a separate OAuth app for previews and for local dev.
 - After sign-in, the `redirect` callback in `src/lib/auth.ts` accepts only these targets: `https://syncbay.app`, `https://*.syncbay.app`, and the current deployment origin.
@@ -95,8 +97,8 @@ npx prisma generate && npx prisma migrate deploy && npx @aws-amplifygen3/adapter
 - A database that was never baselined (P3005) stops the build with the exact `prisma migrate resolve` steps.
 - Set `SKIP_DB_MIGRATE=1` to bypass.
 
-### Self-host the runner (Alibaba Cloud ECS / any VPS)
-`deploy/alibaba-ecs/` runs the runner plus Caddy with automatic HTTPS on one server with a public IP, with no tunnel needed. See [`deploy/alibaba-ecs/README.md`](./deploy/alibaba-ecs/README.md). Set `RUNNER_URL=https://runner.syncbay.app` and the same `RUNNER_SECRET` in Amplify env vars.
+### AWS runner compute
+The target runner deployment is AWS ECS on dedicated EC2 capacity (Docker-capable hosts, persistent EBS, ALB for the signed runner API, Cloudflare Tunnel for app ingress). See [`deploy/aws/runner/README.md`](./deploy/aws/runner/README.md) for the migration plan and ECS task definition. The runner migration is not yet live; retain the existing runner and tunnel until staging acceptance, data restore rehearsal and production cutover are complete.
 
 ## Environment variables
 
@@ -111,7 +113,7 @@ npx prisma generate && npx prisma migrate deploy && npx @aws-amplifygen3/adapter
 | `RESEND_API_KEY` / `EMAIL_FROM` | optional | Transactional email (logged to the console when unset) |
 | `RUNNER_DRIVER` | optional | `webhook`, `ssh`, `queue`, `local` or `mock` |
 | `RUNNER_URL` / `RUNNER_SECRET` | for remote compute | Runner daemon endpoint and HMAC secret |
-| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | removed in production | Replaced by AWS ElastiCache Serverless (VPC-only; code falls back to DB/memory automatically) |
+| `PLATFORM_REDIS_URL` | optional | Native Redis/Valkey endpoint; the provisioned ElastiCache Serverless endpoint is VPC-only and is not currently reachable from Amplify SSR Lambdas, so production uses DB/memory fallbacks |
 | `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ZONE_ID` / `CLOUDFLARE_TUNNEL_ID` | for custom domains and tunnels | Cloudflare API |
 | `NEXT_PUBLIC_APP_URL` | optional | Public base URL used in links and emails |
 
@@ -135,11 +137,8 @@ See [`ROADMAP.md`](./ROADMAP.md).
 - [x] v1.5: health monitor with auto-heal, runner auto-updater, restarting page, stack templates, Data view, security review fixes
 - [x] AWS migration (2026-12-14): control plane on Amplify Gen3, Aurora Serverless v2, EventBridge Scheduler + Lambda cron
 
-Product requirements: [`docs/prd/Syncbay_PRD_v1_5.md`](./docs/prd/Syncbay_PRD_v1_5.md) ([PDF](./docs/prd/Syncbay_PRD_v1_5.pdf)). The PRD is a point-in-time v1.5 document and still describes the control plane as running on Vercel; see [AWS deployment](#aws-deployment) for the current hosting.
+Product requirements: [`docs/prd/Syncbay_PRD_v1_5.md`](./docs/prd/Syncbay_PRD_v1_5.md) ([PDF](./docs/prd/Syncbay_PRD_v1_5.pdf)). The v1.5 PRD is a point-in-time product baseline; this README and [`PROJECT.md`](./PROJECT.md) describe the current AWS deployment.
 
 ### AWS deployment
 
-Production runs fully on AWS. See [`deploy/aws/README.md`](deploy/aws/README.md) for the
-live infrastructure (Amplify Gen3, Aurora, ElastiCache, EventBridge Scheduler + Lambda cron)
-and [`docs/operations/aws-migration.md`](docs/operations/aws-migration.md) for migration history
-and remaining open items (www domain fix, runner migration, Vercel teardown).
+The control plane runs on AWS; customer ingress, DNS and object storage still use Cloudflare, and runner compute remains on attached Linux hosts. See [`deploy/aws/README.md`](deploy/aws/README.md) for the live infrastructure (Amplify Gen 3, Aurora Serverless v2, EventBridge Scheduler and Lambda cron) and [`docs/operations/aws-migration.md`](docs/operations/aws-migration.md) for the runner migration and legacy-host retirement gates.

@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description:
     "How Syncbay collects, uses, stores, and protects personal and operational data across our hybrid-compute PaaS platform.",
   alternates: {
-    canonical: "https://www.syncbay.app/privacy",
+    canonical: "https://syncbay.app/privacy",
   },
 };
 
@@ -106,7 +106,7 @@ const SECTIONS: LegalSection[] = [
             .
           </li>
           <li>
-            <strong>Vercel Inc.:</strong> Hosting for the Syncbay web control plane.
+            <strong>Amazon Web Services:</strong> Hosting and managed infrastructure for the Syncbay control plane, including AWS Amplify Gen 3, Aurora Serverless v2, EventBridge Scheduler and AWS Lambda.
           </li>
           <li>
             <strong>Cloudflare, Inc.:</strong> DNS, TLS termination, WAF, Cloudflare

@@ -1,8 +1,8 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
 /**
- * Authorizes a cron invocation: `Authorization: Bearer <CRON_SECRET>` (Vercel
- * Cron sends exactly this when CRON_SECRET is set), compared in constant time.
+ * Authorizes scheduled platform jobs with `Authorization: Bearer <CRON_SECRET>`,
+ * compared in constant time.
  * No header is trusted on its own and there is no default secret. Only outside
  * production, with CRON_SECRET unset, is an unauthenticated call allowed (local dev).
  */

@@ -142,7 +142,7 @@ export async function enforceWaf(req: NextRequest, host: string): Promise<NextRe
   if (!policy || policy.wafRules.length === 0) return null;
   const ip = clientIpFrom(req.headers);
   const path = req.nextUrl.pathname;
-  const countryCode = process.env.INGRESS_PROVIDER === "alb" ? undefined : req.headers.get("x-vercel-ip-country") || req.headers.get("cf-ipcountry") || undefined;
+  const countryCode = process.env.INGRESS_PROVIDER === "alb" ? undefined : req.headers.get("cf-ipcountry") || undefined;
   let decision: WafDecision;
   try {
     decision = await inspectRequest(policy.wafRules, { ip, path, countryCode }, getRateCounter());

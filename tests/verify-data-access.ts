@@ -124,8 +124,8 @@ async function main() {
     "R2_SECRET_ACCESS_KEY",
     "R2_ENDPOINT",
     "TUNNEL_CONFIG_FILE",
-    "VERCEL",
-    "VERCEL_ENV",
+    "AWS_LAMBDA_FUNCTION_NAME",
+    "AWS_LAMBDA_FUNCTION_NAME",
   ]) {
     delete env[k];
   }

@@ -22,7 +22,7 @@ async function step<T>(fn: () => Promise<T>): Promise<T | { error: string }> {
   }
 }
 
-/** Every 15 minutes (vercel.json): idle sleep, hourly usage records, spending caps, monthly invoices, retention. */
+/** Every 15 minutes (EventBridge Scheduler): idle sleep, hourly usage records, spending caps, monthly invoices, retention. */
 export async function GET(req: NextRequest) {
   if (!isAuthorizedCronRequest(req.headers)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

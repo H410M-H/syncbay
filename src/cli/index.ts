@@ -29,7 +29,7 @@ export function parseCliArgs(args: string[]): { command: string; options: CliOpt
   let command = "help";
   const options: CliOptions = {
     token: process.env.SYNCBAY_API_TOKEN,
-    apiUrl: process.env.SYNCBAY_API_URL || "https://www.syncbay.app",
+    apiUrl: process.env.SYNCBAY_API_URL || "https://syncbay.app",
     project: process.env.SYNCBAY_PROJECT,
     env: "production",
   };
@@ -90,7 +90,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
 
 \x1b[1mFLAGS:\x1b[0m
   --token <token>     Syncbay API token (or set SYNCBAY_API_TOKEN env var)
-  --url <url>         Syncbay API base URL (default: https://www.syncbay.app)
+  --url <url>         Syncbay API base URL (default: https://syncbay.app)
   --project <id>      Project ID or name
   --service <name>    Target service name
   --env <name>        Environment target (default: production)

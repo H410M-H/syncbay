@@ -11,8 +11,9 @@ export const trpc = createTRPCReact<AppRouter>();
 
 function getBaseUrl() {
   if (typeof window !== "undefined") return "";
-  if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`;
-  return `http://localhost:${process.env.PORT ?? 3000}`;
+  const base = process.env.NEXTAUTH_URL || process.env.NEXT_PUBLIC_APP_URL;
+  if (base) return base.replace(/\/+$/, "");
+  return process.env.NODE_ENV === "production" ? "https://syncbay.app" : `http://localhost:${process.env.PORT ?? 3000}`;
 }
 
 export function TRPCProvider({ children }: { children: React.ReactNode }) {

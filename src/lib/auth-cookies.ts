@@ -6,7 +6,7 @@
  * In production the session cookie is scoped to `AUTH_COOKIE_DOMAIN`:
  * - set → that domain (e.g. `.syncbay.app`); `none` / `off` disables scoping;
  * - unset → `.syncbay.app` when NEXTAUTH_URL is on syncbay.app, otherwise host-only
- *   (a `.syncbay.app` cookie on a `*.vercel.app` preview would be rejected by the browser).
+ *   (a `.syncbay.app` cookie on a provider preview host would be rejected by the browser).
  * Outside production the NextAuth defaults are kept.
  *
  * The OAuth state and CSRF cookies are also scoped to the same domain so they survive
