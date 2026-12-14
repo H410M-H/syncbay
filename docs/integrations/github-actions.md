@@ -1,6 +1,6 @@
 # GitHub Actions CI/CD for Syncbay services
 
-Syncbay can deploy a service only after your GitHub Actions checks pass. The pipeline runs your repository's tests on pull requests and pushes to `main`; after a successful push check, it calls Syncbay's reusable deployment workflow with the exact commit SHA and waits for the deployment result.
+Syncbay's reusable deploy workflow is stack-agnostic: it accepts a service ID and commit SHA, asks Syncbay to build that exact revision, and waits for the deployment result. Your caller workflow runs whatever CI checks the project needs (Node, Python, Go, Rust, Java, PHP, Ruby, Deno, static assets, a Dockerfile-based stack, or another framework) and invokes the reusable deploy workflow only after those checks pass.
 
 ## 1. Turn off automatic push deployment for the service
 
@@ -16,7 +16,7 @@ In the customer repository, add:
 
 ## 3. Add the workflow
 
-Create `.github/workflows/ci-cd-syncbay.yml` in the customer repository. This example assumes a Node.js project; replace the `test` job steps with the checks for your stack. Keep the deploy job dependent on the checks and restricted to the intended production branch.
+Create `.github/workflows/ci-cd-syncbay.yml` in the customer repository. The example calls a project-owned CI script so the workflow does not assume any language, package manager, or framework. Put the appropriate install, test, and build commands in `.github/scripts/ci.sh`; the Syncbay deploy stage stays identical across stacks. Keep deploy dependent on checks and restricted to the intended production branch.
 
 ```yaml
 name: CI and deploy to Syncbay
@@ -39,13 +39,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
+      - name: Run project-specific checks
+        run: bash .github/scripts/ci.sh
 
   deploy:
     needs: test
@@ -61,6 +56,22 @@ jobs:
 ```
 
 After this workflow is merged into Syncbay's default branch, pin the reusable workflow reference to a reviewed full commit SHA for supply-chain stability instead of floating on `@main`. If the tracked branch is not `main`, update both event branch filters and the deploy condition.
+
+The customer-owned `.github/scripts/ci.sh` can run any stack's toolchain. Add the appropriate version/setup action steps for your language before it (for example, `actions/setup-python`, `actions/setup-go`, `actions/setup-java`, or a Rust toolchain action), then choose commands that match your project:
+
+| Stack | Example CI script commands |
+| --- | --- |
+| Node.js / Next.js | `npm ci && npm test && npm run build` |
+| Python | `python -m pip install -r requirements.txt && pytest` |
+| Go | `go test ./... && go build ./...` |
+| Rust | `cargo test --locked && cargo build --release` |
+| Java / Kotlin | `./mvnw test package` or `./gradlew test build` |
+| PHP / Laravel | `composer install --no-interaction && composer test` |
+| Ruby / Rails | `bundle install && bundle exec rake test` |
+| Deno | `deno task test && deno task build` |
+| Docker/custom stack | Run the repo's own test command, then `docker build -t app-ci .` |
+
+These are examples, not platform restrictions. Syncbay uses a repository Dockerfile when supplied; otherwise it uses the platform's supported stack detection/Nixpacks path. Add a Dockerfile and configure the service's build/start commands for frameworks or native dependencies that are not detected automatically. GitHub Actions CI is independent from the Syncbay builder, so the CI script can use any language or container tooling available on the hosted runner.
 
 ## 4. Protect production
 
