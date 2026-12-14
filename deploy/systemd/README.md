@@ -1,6 +1,6 @@
 # Runner host recovery
 
-These are **operator-run host changes**, not Vercel configuration. Do not install
+These are **operator-run host changes**, not control-plane (Amplify) configuration. Do not install
 them in CI. Choose **one** runner installation: the existing Docker Compose +
 Caddy kit, or the native systemd + Cloudflare Tunnel option below. Do not run
 both against port 8080. Take backups before changing an existing host.

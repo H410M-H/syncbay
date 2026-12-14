@@ -1,5 +1,13 @@
 # Prompt: bring the Syncbay runner online (for Antigravity CLI / any coding agent)
 
+> **Historical (2026-12-14):** this prompt was written and run while the control plane was
+> still on Vercel. It is kept as a record of how the runner host was provisioned. The runner is
+> live at `https://runner.syncbay.app` and the control plane now runs on AWS Amplify Gen3, so
+> every `vercel env add` / `vercel redeploy` step below is superseded by
+> `aws amplifygen3 var set … --secret` followed by `aws amplifygen3 deploy`. Use
+> [`README.md`](./README.md) and [`deploy/aws/README.md`](../aws/README.md) for current
+> instructions; do not re-run this prompt as written.
+
 Paste everything below the line into `agy`. Run it from a local checkout of `github.com/H410M-H/syncbay` on a machine where `ssh` works, the Vercel CLI is installed (`npm i -g vercel`) and you're logged in (`vercel login`).
 
 ---

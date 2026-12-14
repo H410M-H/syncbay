@@ -1,12 +1,12 @@
 # Self-host the Syncbay runner on Alibaba Cloud ECS (or any VPS)
 
-The control plane (syncbay.app on Vercel) forwards every `*.syncbay.app` request to one public runner URL, `RUNNER_URL`, and sets `x-target-port` plus an `x-syncbay-proxy-auth` token signed with `RUNNER_SECRET` for that port. The runner (1.7.0+) proxies only such signed requests, and only to app instances it runs; anything else gets 401 or 404, so the public runner URL cannot be used to bypass the edge (WAF, rate limits, paused services) or to reach databases and other local ports. On a server with a public IP you don't need a tunnel. This kit runs two containers:
+The control plane (`https://syncbay.app` on AWS Amplify Gen3) forwards every `*.syncbay.app` request to one public runner URL, `RUNNER_URL`, and sets `x-target-port` plus an `x-syncbay-proxy-auth` token signed with `RUNNER_SECRET` for that port. The runner (1.7.0+) proxies only such signed requests, and only to app instances it runs; anything else gets 401 or 404, so the public runner URL cannot be used to bypass the edge (WAF, rate limits, paused services) or to reach databases and other local ports. On a server with a public IP you don't need a tunnel. This kit runs two containers:
 
 - **runner**: the Syncbay runner daemon. It drives the host Docker daemon and runs customer apps on host ports 10000–60000.
 - **caddy**: serves `https://runner.syncbay.app` with an automatic Let's Encrypt certificate and proxies to the runner on `127.0.0.1:8080`.
 
 ```
-browser ─▶ *.syncbay.app (Vercel proxy) ─▶ https://runner.syncbay.app (Caddy :443) ─▶ runner :8080 ─▶ app :10000+
+browser ─▶ *.syncbay.app (Amplify proxy) ─▶ https://runner.syncbay.app (Caddy :443) ─▶ runner :8080 ─▶ app :10000+
 ```
 
 ## 1. Create the instance
@@ -34,7 +34,8 @@ curl -fsS https://runner.syncbay.app/health
 ```
 
 ## 4. Point the control plane at it
-In Vercel → Project → Settings → Environment Variables (Production):
+Set these in the Amplify Gen3 production environment (run from the repo checkout with the
+`admin` profile):
 
 | Name | Value |
 | --- | --- |
@@ -42,7 +43,14 @@ In Vercel → Project → Settings → Environment Variables (Production):
 | `RUNNER_SECRET` | the exact value from `deploy/alibaba-ecs/.env` |
 | `RUNNER_DRIVER` | `webhook` |
 
-Then redeploy. New deployments are dispatched to the ECS runner, and requests to their `*.syncbay.app` hosts are proxied to it.
+```bash
+aws amplifygen3 var set RUNNER_URL https://runner.syncbay.app --profile admin --region us-east-1
+printf '%s' "$RUNNER_SECRET" | aws amplifygen3 var set RUNNER_SECRET --secret --profile admin --region us-east-1
+aws amplifygen3 var set RUNNER_DRIVER webhook --profile admin --region us-east-1
+aws amplifygen3 deploy --app syncbay --env production --profile admin --region us-east-1
+```
+
+Then redeploy (the values are inlined at build time, so a plain `var set` is not enough). New deployments are dispatched to the ECS runner, and requests to their `*.syncbay.app` hosts are proxied to it.
 
 ## Updating the runner
 The `updater` service does this automatically: every 10 minutes it pulls `main` and, when runner code changed, builds the new runner image, waits until no deploy is building (up to 10 minutes), then restarts the runner. Docker apps and Docker databases keep running; apps and databases running as native processes inside the runner container restart with it. Its last result is on `/health` under `update` and on the dashboard; `docker compose -f deploy/alibaba-ecs/docker-compose.yml logs updater` shows the details. Set `RUNNER_AUTO_UPDATE=false` in `.env` to update by hand only.
@@ -62,7 +70,7 @@ curl -fsS https://runner.syncbay.app/health   # "version" must match runner/src/
 - App containers the runner started keep running across a runner restart; the new runner process re-adopts them (running `syncbay-*` app containers, never databases) and proxies to them again. Apps that ran as native processes inside the runner container stop with it: redeploy those.
 
 ### Upgrading to runner 1.7.0 (signed proxy traffic): deploy order
-Runner 1.7.0 refuses unsigned `x-target-port` requests. Deploy the **control plane first** (Vercel: it sends `x-syncbay-proxy-auth`, which older runners ignore), **then** the runner; the `updater` picks it up from `main` within about 10 minutes. If a runner was updated before the control plane and app traffic answers `401 unauthorized`, set `RUNNER_PROXY_AUTH=off` in `.env` and restart the runner until Vercel is deployed, then remove it again (the runner logs a warning at startup while it is off).
+Runner 1.7.0 refuses unsigned `x-target-port` requests. Deploy the **control plane first** (the Amplify deployment sends `x-syncbay-proxy-auth`, which older runners ignore), **then** the runner; the `updater` picks it up from `main` within about 10 minutes. If a runner was updated before the control plane and app traffic answers `401 unauthorized`, set `RUNNER_PROXY_AUTH=off` in `.env` and restart the runner until the new control plane is deployed, then remove it again (the runner logs a warning at startup while it is off).
 
 ## Operations
 - **Logs:** `docker compose -f deploy/alibaba-ecs/docker-compose.yml logs -f runner`

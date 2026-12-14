@@ -3,6 +3,14 @@
 **Version 1.5 · 17 November 2026 · MSNS-DEV**
 Supersedes *Portway PRD v0.1* (2 September 2026). The product was renamed **Syncbay** (`syncbay.app`).
 
+> **Deployment note (2026-12-14):** this PRD is a point-in-time v1.5 document. It describes the
+> control plane as running on Vercel, which was true when it was written. Production now runs on
+> AWS Amplify Gen3 with Aurora Serverless v2, EventBridge Scheduler + Lambda cron and
+> ElastiCache; Cloudflare DNS/R2 and the Cloudflare Tunnel runner ingress are unchanged. For
+> current hosting see [`deploy/aws/README.md`](../../deploy/aws/README.md) and
+> [`docs/operations/aws-migration.md`](../operations/aws-migration.md). The body below is left
+> unedited so it keeps matching the published PDF.
+
 | Version | Date | Change |
 | --- | --- | --- |
 | 0.1 | 2 Sep 2026 | Initial draft under the working name Portway: scope, requirements, Cloudflare Containers data plane |
