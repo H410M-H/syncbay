@@ -14,7 +14,7 @@ export const metadata: Metadata = {
     "Open Source Templates",
   ],
   alternates: {
-    canonical: "https://www.syncbay.app/templates",
+    canonical: "https://syncbay.app/templates",
   },
   openGraph: {
     type: "website",
@@ -22,10 +22,10 @@ export const metadata: Metadata = {
     title: "Syncbay One-Click Templates",
     description:
       "Open-source starter apps with their databases declared in syncbay.json. Deploy one and Syncbay provisions the databases and builds the app.",
-    url: "https://www.syncbay.app/templates",
+    url: "https://syncbay.app/templates",
     images: [
       {
-        url: "https://www.syncbay.app/og-image.png",
+        url: "https://syncbay.app/og-image.png",
         width: 1200,
         height: 630,
         alt: "Syncbay 1-Click Templates",
@@ -37,7 +37,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Syncbay One-Click Templates",
     description: "Open-source Next.js, Python, Go, Rust and Node starters with their databases included.",
-    images: ["https://www.syncbay.app/og-image.png"],
+    images: ["https://syncbay.app/og-image.png"],
   },
 };
 
@@ -51,13 +51,13 @@ const templatesJsonLd = {
           "@type": "ListItem",
           "position": 1,
           "name": "Home",
-          "item": "https://www.syncbay.app",
+          "item": "https://syncbay.app",
         },
         {
           "@type": "ListItem",
           "position": 2,
           "name": "Templates",
-          "item": "https://www.syncbay.app/templates",
+          "item": "https://syncbay.app/templates",
         },
       ],
     },

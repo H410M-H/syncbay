@@ -766,7 +766,7 @@ export default function SettingsPage() {
         </div>
 
         <p style={{ fontSize: "0.875rem", color: "var(--text-secondary)", marginBottom: "16px" }}>
-          Syncbay is built in Pakistan by <strong>MSNS-DEV</strong>. The control plane runs on Vercel; your apps and
+          Syncbay is built in Pakistan by <strong>MSNS-DEV</strong>. The control plane runs on AWS; your apps and
           managed databases run on Syncbay runner hosts behind Cloudflare. Syncbay holds no compliance certifications.
         </p>
 

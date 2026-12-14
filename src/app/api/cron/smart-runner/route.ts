@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
 }
 
 async function handleCronExecution(req: NextRequest) {
-  // Bearer CRON_SECRET only (timing-safe); no x-vercel-cron trust, no default secret.
+  // Bearer CRON_SECRET only (timing-safe); no platform-header trust or default secret.
   if (!isAuthorizedCronRequest(req.headers)) {
     return NextResponse.json(
       { error: "Unauthorized: Invalid or missing CRON_SECRET authorization token" },

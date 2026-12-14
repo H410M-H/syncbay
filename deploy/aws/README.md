@@ -1,8 +1,7 @@
 # Syncbay on AWS — live infrastructure
 
 **Status: production (as of 2026-12-14).** The control plane runs fully on AWS.
-The old ECS/Fargate CloudFormation plan in this directory was never deployed; see
-[§ Legacy plan](#legacy-plan-not-deployed) for that content.
+The old ECS/Fargate **control-plane** CloudFormation plan in this directory was never deployed; it is separate from the planned ECS/EC2 runner migration in [`runner/README.md`](./runner/README.md). See [§ Legacy plan](#legacy-plan-not-deployed) for the unused control-plane template.
 
 ## Architecture
 
@@ -21,7 +20,7 @@ EventBridge Scheduler (tick 1 min, sweep 15 min)
     → https://syncbay.app/api/cron/tick|sweep
 ```
 
-Customer runners and Cloudflare Tunnels are **not** migrated — they remain as before.
+Customer runners and Cloudflare Tunnels are **not** migrated yet. The planned replacement uses a dedicated ECS cluster on EC2 capacity; see [`runner/README.md`](./runner/README.md). Keep the current runner as the rollback target until cutover acceptance passes.
 
 ## AWS resources
 
@@ -98,10 +97,10 @@ The cron Lambda (`syncbay-cron`) is invoked by EventBridge Scheduler and calls t
 
 ## Known open items
 
-1. **`www.syncbay.app` stale CDN** — the `www` subdomain is served by an orphaned Amplify CloudFront distribution from an earlier session. It returns old code. Fix: in Cloudflare DNS, change the `www` A record to a CNAME pointing to `syncbay.amplify.app`. After that, update `NEXTAUTH_URL` in Amplify env to `https://syncbay.app` and re-register OAuth callback URLs without `www`.
-2. **Runner compute** — the runner daemon still uses Cloudflare Tunnel (or none). An ECS/Lambda-based runner replacement is not yet implemented.
-3. **Vercel project** — the old Vercel project is still live. Decommission after the `www` DNS fix and runner migration.
-4. **Missing env vars** — `SUPER_ADMIN_EMAILS`, `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `GROWTHBOOK_CLIENT_KEY` are not set in Amplify.
+1. **Verify `www.syncbay.app` cutover** — the `www` record must resolve to the current Amplify app, not a stale distribution. In Cloudflare, point `www` to `syncbay.amplify.app` as DNS-only and preserve the ACM validation records. Then set `NEXTAUTH_URL=https://syncbay.app`, update provider callback URLs to the apex, redeploy, and test both hosts.
+2. **Runner compute** — the runner daemon still runs on the existing single-host deployment and uses Cloudflare Tunnel. The target is AWS ECS on dedicated EC2 capacity, not Fargate or Lambda: the runner needs Docker/BuildKit, host ports and persistent storage. See [`runner/README.md`](./runner/README.md) and [`runner/task-definition.example.json`](./runner/task-definition.example.json). Staging, data restore rehearsal and cutover are still required.
+3. **Legacy hosting retirement** — the old project remained active at the last account check, including production tick/sweep schedules. Verify AWS EventBridge schedule health and single ownership of cron routes, then retire only after the runner cutover, DNS/auth validation and rollback window.
+4. **Missing env vars** — `SUPER_ADMIN_EMAILS`, `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `GROWTHBOOK_CLIENT_KEY` were not present in the Amplify environment inventory. Confirm whether each feature is used, then set only the required values.
 
 ---
 

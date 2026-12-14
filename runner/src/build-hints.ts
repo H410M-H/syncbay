@@ -13,7 +13,7 @@ import * as path from "node:path";
  */
 
 export const RUNNER_UPDATE_COMMAND =
-  "cd /opt/syncbay && git pull && docker compose -f deploy/alibaba-ecs/docker-compose.yml up -d --build";
+  "follow deploy/aws/runner/README.md to build and roll out the AWS ECS runner image; the current single-host runner remains the rollback target until cutover is complete";
 
 const BUILDX_VERSION = process.env.RUNNER_BUILDX_VERSION || "0.17.1";
 const BUILDX_MISSING = /buildx component is missing|docker: 'buildx' is not a docker command|unknown command "buildx"/i;

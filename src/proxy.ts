@@ -41,13 +41,7 @@ function isIpAddress(host: string): boolean {
 }
 
 function deploymentHosts(): string[] {
-  return [
-    process.env.NEXTAUTH_URL,
-    process.env.NEXT_PUBLIC_APP_URL,
-    process.env.VERCEL_URL,
-    process.env.VERCEL_BRANCH_URL,
-    process.env.VERCEL_PROJECT_PRODUCTION_URL,
-  ]
+  return [process.env.NEXTAUTH_URL, process.env.NEXT_PUBLIC_APP_URL]
     .filter((v): v is string => Boolean(v))
     .map((v) => extractHost(v.replace(/^https?:\/\//i, "")));
 }
@@ -57,7 +51,8 @@ function isControlPlaneHost(host: string): boolean {
     !host ||
     CONTROL_PLANE_HOSTS.has(host) ||
     isIpAddress(host) ||
-    host.endsWith(".vercel.app") ||
+    host.endsWith(".amplify.app") ||
+    host.endsWith(".amplifyapp.com") ||
     deploymentHosts().includes(host)
   );
 }

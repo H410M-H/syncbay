@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     "No Per-Seat Fees",
   ],
   alternates: {
-    canonical: "https://www.syncbay.app/pricing",
+    canonical: "https://syncbay.app/pricing",
   },
   openGraph: {
     type: "website",
@@ -21,10 +21,10 @@ export const metadata: Metadata = {
     title: "Syncbay Pricing — Usage-Based, No Per-Seat Fees",
     description:
       "One rate card for compute, memory and egress, invoiced monthly. Set a spending cap: email at 80%, services pause at 100%.",
-    url: "https://www.syncbay.app/pricing",
+    url: "https://syncbay.app/pricing",
     images: [
       {
-        url: "https://www.syncbay.app/og-image.png",
+        url: "https://syncbay.app/og-image.png",
         width: 1200,
         height: 630,
         alt: "Syncbay Usage Pricing",
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Syncbay Pricing — Usage-Based, No Per-Seat Fees",
     description: "Compute, memory and egress from one rate card, with a spending cap you set.",
-    images: ["https://www.syncbay.app/og-image.png"],
+    images: ["https://syncbay.app/og-image.png"],
   },
 };
 
@@ -50,13 +50,13 @@ const pricingJsonLd = {
           "@type": "ListItem",
           "position": 1,
           "name": "Home",
-          "item": "https://www.syncbay.app",
+          "item": "https://syncbay.app",
         },
         {
           "@type": "ListItem",
           "position": 2,
           "name": "Pricing",
-          "item": "https://www.syncbay.app/pricing",
+          "item": "https://syncbay.app/pricing",
         },
       ],
     },

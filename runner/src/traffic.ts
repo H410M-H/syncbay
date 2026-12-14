@@ -1,7 +1,7 @@
 /**
  * Syncbay Runner — HTTP traffic counters for proxied application traffic.
  *
- * App requests that reach the daemon's reverse proxy (`proxyRequest` in index.ts: the Vercel
+ * App requests that reach the daemon's reverse proxy (`proxyRequest` in index.ts: the control-plane
  * edge proxy sends `RUNNER_URL` + `x-target-port` + `x-syncbay-proxy-auth`, see proxy-auth.ts)
  * are counted here (cloudflared ingress straight to 127.0.0.1:<port> bypasses the daemon). The
  * proxy reports each request here, and `TrafficStats` keeps counters per target port and UTC

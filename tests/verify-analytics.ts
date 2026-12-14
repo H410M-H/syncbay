@@ -33,7 +33,7 @@ if (!dbUrl) {
 }
 process.env.DATABASE_URL = dbUrl;
 process.env.DIRECT_URL = process.env.DIRECT_URL || dbUrl;
-delete process.env.VERCEL;
+delete process.env.AWS_LAMBDA_FUNCTION_NAME;
 delete process.env.UPSTASH_REDIS_REST_URL;
 delete process.env.UPSTASH_REDIS_REST_TOKEN;
 delete process.env.RUNNER_QUEUE_MODE;

@@ -298,7 +298,7 @@ async function main() {
     console.log("[7] AUTH_COOKIE_DOMAIN");
     assert.strictEqual(resolveAuthCookieDomain({ NODE_ENV: "development", AUTH_COOKIE_DOMAIN: ".syncbay.app" } as any), null);
     assert.strictEqual(resolveAuthCookieDomain({ NODE_ENV: "production", NEXTAUTH_URL: "https://syncbay.app" } as any), ".syncbay.app");
-    assert.strictEqual(resolveAuthCookieDomain({ NODE_ENV: "production", NEXTAUTH_URL: "https://sb-git-x.vercel.app" } as any), null);
+    assert.strictEqual(resolveAuthCookieDomain({ NODE_ENV: "production", NEXTAUTH_URL: "https://main.d123.amplifyapp.com" } as any), null);
     assert.strictEqual(resolveAuthCookieDomain({ NODE_ENV: "production", AUTH_COOKIE_DOMAIN: "example.dev" } as any), ".example.dev");
     assert.strictEqual(resolveAuthCookieDomain({ NODE_ENV: "production", NEXTAUTH_URL: "https://syncbay.app", AUTH_COOKIE_DOMAIN: "none" } as any), null);
     const cookies = buildAuthCookies({ NODE_ENV: "production", NEXTAUTH_URL: "https://syncbay.app" } as any)!;

@@ -11,7 +11,7 @@ export const FAQS: FAQItem[] = [
     category: "Architecture",
     question: "Where do my apps actually run?",
     answer:
-      "Syncbay is a hybrid PaaS. The control plane (dashboard, API, scheduling) runs on Vercel; your apps, builds and managed databases run on Syncbay runner hosts — Linux servers running the Syncbay runner daemon — behind Cloudflare. Today there is one runner region. You can also connect your own server by running the runner daemon on it.",
+      "Syncbay is a hybrid PaaS. The control plane runs on AWS Amplify Gen 3, with customer and workspace data in Amazon Aurora Serverless v2 and scheduled platform jobs dispatched through EventBridge Scheduler to AWS Lambda. Builds and app runtimes run on Syncbay-managed or customer-managed Linux runner hosts; application traffic uses Cloudflare DNS and Cloudflare Tunnel. Runner capacity is separate from the AWS control plane, and you can attach your own Linux server.",
   },
   {
     category: "Builds & Runtimes",

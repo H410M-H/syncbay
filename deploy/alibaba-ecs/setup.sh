@@ -25,7 +25,7 @@ if [ ! -f .env ]; then
   cp .env.example .env
   sed -i "s/^RUNNER_SECRET=.*/RUNNER_SECRET=$(openssl rand -hex 32)/" .env
   echo "[setup] Created deploy/alibaba-ecs/.env with a fresh RUNNER_SECRET."
-  echo "        Edit RUNNER_DOMAIN / RUNNER_TLS / RUNNER_DB_HOST, copy RUNNER_SECRET into Vercel, then rerun."
+  echo "        This is a legacy rollback host. New runner capacity must use deploy/aws/runner/README.md."
   exit 0
 fi
 
