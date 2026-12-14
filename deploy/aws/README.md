@@ -1,166 +1,122 @@
-# Syncbay on AWS — operator setup
+# Syncbay on AWS — live infrastructure
 
-This is a **parallel deployment implementation**, not evidence of a completed production migration.
-No templates or workflows change DNS, transfer data, disable Vercel, or deploy customer runners.
-The selected target is the management account, Sydney (`ap-southeast-2`). Configure its full
-account ID in the GitHub environment; do not use the separate account from the welcome email.
-A dedicated workload account would provide stronger isolation; management-account deployment
-was explicitly requested. Never use root credentials for deployment.
+**Status: production (as of 2026-12-14).** The control plane runs fully on AWS.
+The old ECS/Fargate CloudFormation plan in this directory was never deployed; see
+[§ Legacy plan](#legacy-plan-not-deployed) for that content.
 
-## What is included
+## Architecture
 
-* `network.json`: isolated two-AZ VPC, public ALB subnets, private compute/data subnets,
-  one billed NAT gateway, S3 gateway endpoint. Single-NAT egress is **not** multi-AZ HA.
-* `services.json`: private Fargate web/cron/migration tasks, ECR, HTTPS ALB, basic WAF IP
-  rate limit, encrypted RDS Postgres, TLS/authenticated two-node Redis replication group,
-  CloudWatch logs and 5xx/free-storage alarms. DB deletion protection and snapshots enabled.
-* `github-oidc.json`: trust restricted to this repo's `aws-production` environment; repository-
-  scoped ECR writes, ECS deployment permissions and PassRole for the two task roles only.
-  No GitHub secret-reading or infrastructure-administration permissions.
-* Non-root Docker web image and separate Prisma migration image. No runtime Docker socket,
-  builds, privileged customer code, or local runner fallback inside the control plane.
-* Default SDK-chain S3 authentication (ECS task role), native Redis routing/activity/WAF,
-  ALB-only forwarded-IP trust, health route and a separate authenticated cron worker.
+```
+Browser / OAuth / webhooks
+    → Cloudflare DNS (syncbay.app zone — DNS only, no proxy)
+    → AWS Amplify Gen3 CloudFront distribution
+    → OpenNext SSR Lambda (Next.js 16, us-east-1)
+       → Aurora Serverless v2 (Prisma metadata, durable jobs, logs)
+       → AWS ElastiCache Serverless (VPC-only; code falls back to DB/memory)
+       → Cloudflare R2 (tenant object storage, unchanged)
+       → HTTPS + HMAC → runner daemon → customer containers / volumes / DBs
 
-Defaults prioritize a small parallel environment, not production HA: web starts at **zero** tasks,
-cron disabled, RDS single-AZ. Production requires `MultiAz=true`, at least two web tasks,
-per-AZ NAT or equivalent egress, tested scaling and an approved cost estimate. The release
-workflow currently requests one web task; adjust it with your production capacity decision.
-Do not treat service-specific trial credits as a general compute budget. NAT, ALB, RDS,
-Redis replicas, WAF and logging can all incur charges while web tasks are stopped.
-
-## 1. One-time infrastructure setup (operator, not GitHub)
-
-Run these commands in an authenticated AWS CLI session with temporary IAM/SSO credentials.
-This session must be able to provision the listed services and IAM roles. Never send its
-credentials to an agent, put them in GitHub, or commit them. AWS credentials are not connected
-to Vercel Agent; all live provisioning remains an operator step.
-
-```sh
-export AWS_REGION=ap-southeast-2
-# Enter the management account's 12-digit ID here (not a credential).
-export EXPECTED_AWS_ACCOUNT_ID='<management-account-id>'
-test "$(aws sts get-caller-identity --query Account --output text)" = "$EXPECTED_AWS_ACCOUNT_ID" || exit 1
-aws cloudformation deploy --region "$AWS_REGION" --stack-name syncbay-network \
-  --template-file deploy/aws/network.json
-aws cloudformation describe-stacks --stack-name syncbay-network --query 'Stacks[0].Outputs'
+EventBridge Scheduler (tick 1 min, sweep 15 min)
+    → Lambda syncbay-cron (nodejs22.x, 300 s)
+    → https://syncbay.app/api/cron/tick|sweep
 ```
 
-Before deploying the services stack:
+Customer runners and Cloudflare Tunnels are **not** migrated — they remain as before.
 
-1. Obtain a **DNS-validated ACM certificate in Sydney** for the staging control-plane host.
-   Later, production needs apex, `www`, `cname` and `*.syncbay.app` coverage as appropriate.
-   A wildcard does **not** cover the apex or arbitrary customer domains. Do not change
-   authoritative nameservers just to validate ACM; add validation records at the current DNS provider.
-2. Create two Secrets Manager secrets **in the AWS console**. Enter values there yourself:
-   * Redis JSON: key `password`, a new 32+ alphanumeric password (16–128 allowed by Redis auth).
-   * App JSON: every key listed in `app-secret.example.json`. Optional integrations may have
-     empty string values, but the keys must exist or ECS secret injection fails. Keep existing
-     NextAuth/terminal secrets across cutover to preserve sessions; match the runner HMAC secret.
-     Do not populate R2 credentials in the S3 app. Secret ARNs, not values, go in stack parameters.
-3. Copy `services.parameters.example.json` to an ignored `services.parameters.json`, filling
-   in VPC/subnet outputs, certificate/secret ARNs and staging HTTPS origin. Image URIs initially
-   use the provided placeholder: desired count is zero, so they are not pulled. AWS creates the
-   actual ECR repository in this stack. **Keep `CronEnabled=false`.**
+## AWS resources
 
-```sh
-aws cloudformation create-stack --stack-name syncbay-services \
-  --template-body file://deploy/aws/services.json \
-  --parameters file://deploy/aws/services.parameters.json --capabilities CAPABILITY_IAM
-aws cloudformation wait stack-create-complete --stack-name syncbay-services
-aws cloudformation describe-stacks --stack-name syncbay-services --query 'Stacks[0].Outputs'
-```
-
-4. Populate `DATABASE_URL` and `DIRECT_URL` in the app secret using the database endpoint.
-   The RDS-managed admin password is held in the output secret ARN; do not copy it into chat.
-   Create a restricted application DB role and a separate migration role from a controlled
-   VPC administrative session. `DIRECT_URL` uses migration privileges; application traffic
-   uses the restricted role. Require TLS (`sslmode=require`; configure CA verification for
-   stricter identity checks). This template does not automatically create Postgres roles.
-5. Set `PLATFORM_REDIS_URL` in that secret to `rediss://:<password>@<RedisHost>:6379` using
-   the Redis password entered above. Customer `REDIS_URL` values are unrelated.
-6. Point **only the staging hostname** at the ALB (Route 53 alias, or CNAME with the current
-   DNS provider). This template intentionally has no DNS records. Never move the production
-   wildcard at this stage. Wait for the certificate and staging DNS to resolve correctly.
-
-The execution role reads app secret values for injection; the application task role does not
-read Secrets Manager. These templates assume Secrets Manager's default AWS-managed key;
-a customer-managed KMS key needs an explicitly scoped `kms:Decrypt` grant. Secret updates
-require a new ECS deployment. Do not use `cloudformation update-stack` blindly after the
-workflow has registered task revisions: reconcile the image/task revision drift first.
-
-## 2. Install workflow changes and connect GitHub with OIDC
-
-The publishing integration cannot write `.github/workflows/` files. The complete deployment
-workflow and CI additions are provided as **`deploy/aws/github-actions.patch`**, not installed
-workflows. After merging this PR, apply and commit the patch yourself using your normal GitHub
-workflow-authorized account (no new access token needs to be shared with the agent):
-
-```sh
-git apply --check --unidiff-zero deploy/aws/github-actions.patch
-git apply --unidiff-zero deploy/aws/github-actions.patch
-git add .github/workflows/aws-deploy.yml .github/workflows/ci.yml
-git commit -m "ci: enable guarded AWS deployment workflow"
-git push
-```
-
-Review the patch before applying. If main's CI changed meanwhile, resolve it manually rather
-than overwriting intervening changes. The action does not exist until you apply this patch.
-Changing the Vercel GitHub App installation permissions does not fix this limitation.
-
-
-Use the stack outputs to populate `github-oidc.parameters.example.json`, copied to an ignored
-`github-oidc.parameters.json`. Task families are `syncbay-services-web`, `syncbay-services-cron`,
-and `syncbay-services-migration` for the stack name above. If the GitHub OIDC provider already
-exists, supply its ARN; otherwise leave `ExistingProviderArn` empty. Do not create duplicates.
-Set `OidcSubject` to this repository's **exact** environment subject ending in
-`:environment:aws-production`. GitHub repositories created after July 15, 2026 (or opted in)
-use immutable owner/repository IDs in that subject; do not guess a legacy name-only claim.
-See [GitHub OIDC subject formats](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws).
-The template requires an explicit subject and never trusts a wildcard repository.
-
-```sh
-aws cloudformation create-stack --stack-name syncbay-github-oidc \
-  --template-body file://deploy/aws/github-oidc.json \
-  --parameters file://deploy/aws/github-oidc.parameters.json --capabilities CAPABILITY_IAM
-aws cloudformation wait stack-create-complete --stack-name syncbay-github-oidc
-aws cloudformation describe-stacks --stack-name syncbay-github-oidc --query 'Stacks[0].Outputs'
-```
-
-In GitHub create environment **`aws-production`** with required reviewer approval and
-**main-only deployment branch** restrictions. This is essential: OIDC trusts the environment
-claim, not a branch claim. Set these environment **variables**, not credential secrets:
-
-| Variable | Value |
+| Resource | Identifier |
 | --- | --- |
-| `AWS_ACCOUNT_ID` | Management account's full 12-digit ID |
-| `AWS_DEPLOY_ROLE_ARN` | OIDC stack `DeployRoleArn` |
-| `AWS_ECR_REPOSITORY` | Services stack `RepositoryUri` |
-| `AWS_ECS_CLUSTER` | `Cluster` (or `ClusterArn`) |
-| `AWS_WEB_SERVICE` | `WebService` name |
-| `AWS_CRON_SERVICE` | `CronService` name |
-| `AWS_MIGRATION_TASK_FAMILY` | `syncbay-services-migration` |
-| `AWS_APP_URL` | Same staging origin as `AppOrigin`; inlined into public build |
-| `STRIPE_PUBLISHABLE_KEY` | Optional Stripe **publishable** key; never the secret key |
+| AWS account | `654574824569` (profile `admin`) |
+| Region | `us-east-1` |
+| Amplify Gen3 app | `syncbay`, environment `production` |
+| Amplify default URL | `https://syncbay.amplify.app` |
+| Custom domain | `syncbay.app` (Amplify Gen3, ACM cert issued) |
+| Aurora cluster | `syncbay-db` |
+| Aurora endpoint | `syncbay-db.cluster-c25uyqguoatx.us-east-1.rds.amazonaws.com:5432` |
+| Aurora engine | aurora-postgresql 16.8, min 0.5 ACU, max 4 ACU |
+| Aurora password | Secrets Manager `rds!cluster-b459a7bb-bd46-49b3-b2db-ca98348577aa` (auto-rotates) |
+| Security group | `sg-0ed7c805c46314c1b` (ports 5432, 6379-6380 open) |
+| DB subnet group | `syncbay-subnets` |
+| ElastiCache | `syncbay-redis` / `syncbay-redis-znltty.serverless.use1.cache.amazonaws.com:6379` |
+| Lambda | `arn:aws:lambda:us-east-1:654574824569:function:syncbay-cron` |
+| EventBridge schedule (tick) | `syncbay-cron-tick` (rate 1 minute) |
+| EventBridge schedule (sweep) | `syncbay-cron-sweep` (rate 15 minutes) |
+| IAM role (Lambda) | `syncbay-cron-lambda-role` |
+| IAM role (Scheduler) | `syncbay-scheduler-role` |
+| SCP | `p-vrf5ypw2` (181 NotAction entries, allows ec2, rds, elasticache, lambda, scheduler, events, etc.) |
 
-Run **Deploy AWS** manually on main with `enable_cron=false`. It validates code, builds
-amd64 web/migration images, pushes unique immutable tags, runs Prisma migrations in the VPC,
-checks exit status, updates ECS and verifies the exact task revision (not just stability).
-The action has no DNS or infrastructure privileges. If the action fails after registration,
-inspect ECS before retrying. A re-run uses a fresh immutable tag. Database migrations are
-forward-only and not automatically undone by a service rollback.
+## Amplify Gen3 operations
 
-## Verification and remaining cutover work
+### Deploy
+```bash
+cd ~/syncbay
+aws amplifygen3 deploy --app syncbay --env production --profile admin --region us-east-1
+```
 
-Follow [migration plan](../../docs/operations/aws-migration.md). A healthy ALB target proves
-only process readiness. It does not prove database access, Stripe/Polar, OAuth, live proxying,
-WebSockets, file uploads or correct tenant isolation. Test these against AWS before any cutover.
-Docker builds, real ECS runs, RDS restore, Redis TLS, S3 authorization and DNS/TLS acceptance
-must be verified in your AWS account; offline tests and cfn-lint cannot establish those outcomes.
+### Build command (`amplify.jsonc`)
+```
+npx prisma generate && npx prisma migrate deploy && npx @aws-amplifygen3/adapter-nextjs
+```
+Prisma migrations run on every production build. Use `SKIP_DB_MIGRATE=1` to bypass.
 
-## Sources
+### Environment variables
+```bash
+# List current vars
+aws amplifygen3 var list --env production --app syncbay --profile admin --region us-east-1
 
-* [ECS execution role and secret access](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html)
-* [ECS ALB requirements](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/alb.html)
-* [ECS secret injection and rotation](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/secrets-envvar-secrets-manager.html)
-* [Next.js self-hosting](https://nextjs.org/docs/app/guides/self-hosting)
+# Set a plain var
+aws amplifygen3 var set KEY value --env production --app syncbay --profile admin --region us-east-1
+
+# Set a secret (use printf, NOT echo — echo adds a trailing newline)
+printf '%s' "$SECRET_VALUE" | aws amplifygen3 var set KEY --secret --env production --app syncbay --profile admin --region us-east-1
+```
+
+**Critical:** Next.js inlines `process.env.*` server-side vars at **build time** (webpack).
+`var set` values are only effective at build time — NOT injected into the Lambda at runtime.
+Any `var set` change requires a full `deploy` to take effect.
+
+### Logs
+```bash
+aws amplifygen3 logs get --log-type deployment --deployment-id <id> --app syncbay --env production --profile admin --region us-east-1
+```
+
+## Cron Lambda
+
+The cron Lambda (`syncbay-cron`) is invoked by EventBridge Scheduler and calls the
+`/api/cron/tick` and `/api/cron/sweep` endpoints with `Authorization: Bearer $CRON_SECRET`.
+
+**Rotating CRON_SECRET:**
+1. Generate a new secret: `python3 -c "import secrets; print(secrets.token_hex(32))"`
+2. Update Lambda env: `aws lambda update-function-configuration --function-name syncbay-cron --environment 'Variables={CRON_ORIGIN=https://syncbay.app,CRON_SECRET=<new>}' --profile admin --region us-east-1`
+3. Update Amplify: `printf '%s' "<new>" | aws amplifygen3 var set CRON_SECRET --secret --env production --app syncbay --profile admin --region us-east-1`
+4. Redeploy: `aws amplifygen3 deploy --app syncbay --env production --profile admin --region us-east-1`
+
+## ElastiCache note
+
+`syncbay-redis` is VPC-only and not reachable from Amplify Gen3 Lambdas (which run outside the VPC). The code falls back gracefully to the DB resolver / in-memory store. To use ElastiCache, the Amplify app would need VPC configuration, which is not currently set up.
+
+## Known open items
+
+1. **`www.syncbay.app` stale CDN** — the `www` subdomain is served by an orphaned Amplify CloudFront distribution from an earlier session. It returns old code. Fix: in Cloudflare DNS, change the `www` A record to a CNAME pointing to `syncbay.amplify.app`. After that, update `NEXTAUTH_URL` in Amplify env to `https://syncbay.app` and re-register OAuth callback URLs without `www`.
+2. **Runner compute** — the runner daemon still uses Cloudflare Tunnel (or none). An ECS/Lambda-based runner replacement is not yet implemented.
+3. **Vercel project** — the old Vercel project is still live. Decommission after the `www` DNS fix and runner migration.
+4. **Missing env vars** — `SUPER_ADMIN_EMAILS`, `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `GROWTHBOOK_CLIENT_KEY` are not set in Amplify.
+
+---
+
+## Legacy plan (not deployed)
+
+The files in this directory (`network.json`, `services.json`, `github-oidc.json`, `cron.mjs`, `Dockerfile`, `github-actions.patch`, `services.parameters.example.json`, `app-secret.example.json`) describe a private Fargate/ECS/RDS/Redis stack that was designed but never provisioned. The actual migration used AWS Amplify Gen3 instead.
+
+The original operator setup documentation follows for reference only. **Do not follow these steps** — they describe the unused ECS plan.
+
+<details>
+<summary>Original ECS/Fargate setup instructions (not deployed)</summary>
+
+> This was a **parallel deployment plan** for a private ECS+RDS+Redis stack with an ALB.
+> No templates were deployed. The Amplify Gen3 migration happened instead.
+>
+> See the git history for the full original content of this file if needed.
+
+</details>

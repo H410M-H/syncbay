@@ -1,11 +1,37 @@
-# AWS migration: validation, cutover and rollback
+# AWS migration: history and open items
 
-Status: repository implementation; **not provisioned or cut over**. The AWS account/region,
-secret entry, data migration and DNS actions require an authenticated operator. See
-[setup](../../deploy/aws/README.md) for the exact templates, parameters and maintainer-applied OIDC workflow patch.
-Do not merge a deployment PR under the assumption it has moved production traffic.
+**Status: live as of 2026-12-14.** The control plane runs on AWS Amplify Gen3 (us-east-1).
+See [`deploy/aws/README.md`](../../deploy/aws/README.md) for the live infrastructure reference.
 
-## Architecture and boundaries
+## What actually happened
+
+The migration used **AWS Amplify Gen3** (not the ECS/Fargate plan below). Key changes:
+
+| Component | Before | After |
+| --- | --- | --- |
+| Control plane hosting | Vercel | AWS Amplify Gen3, us-east-1 |
+| Database | Neon (Vercel) | Aurora Serverless v2 (aurora-postgresql 16.8) |
+| Redis / L2 cache | Upstash REST | AWS ElastiCache Serverless (VPC-only; falls back to DB/memory) |
+| Cron jobs | Vercel cron (`vercel.json`) | EventBridge Scheduler → Lambda `syncbay-cron` |
+| DNS | Cloudflare | Cloudflare (unchanged) |
+| R2 buckets | Cloudflare R2 | Cloudflare R2 (unchanged) |
+| Runner / tunnel | Cloudflare Tunnel | Cloudflare Tunnel (unchanged) |
+
+**Open items (not yet done):**
+- `www.syncbay.app` is served by a stale Amplify CloudFront distribution from an earlier session. Fix: in Cloudflare DNS, change the `www` A/CNAME record to point to `syncbay.amplify.app`. Then update `NEXTAUTH_URL` in Amplify to `https://syncbay.app` and re-register OAuth callback URLs.
+- Vercel project is still live. Decommission after `www` DNS fix and runner migration.
+- Runner compute is still on Cloudflare Tunnel. ECS/Lambda replacement not started.
+- `SUPER_ADMIN_EMAILS`, `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `GROWTHBOOK_CLIENT_KEY` not set in Amplify env.
+
+---
+
+## Original ECS/Fargate plan (not deployed)
+
+The content below describes the ECS/Fargate/RDS/Redis CloudFormation plan that was designed but
+never provisioned. It is preserved for reference only. The `deploy/aws/*.json` files remain in
+the repository but were not used.
+
+### Architecture and boundaries (ECS plan)
 
 ```text
 Browser / OAuth / Stripe & Polar webhooks
@@ -33,7 +59,7 @@ and tunnel synchronization still use the current implementation. Full removal of
 Cloudflare DNS/custom TLS requires a separate ACM/custom-domain lifecycle implementation
 and acceptance tests. Do **not** mark the entire AWS-only target architecture complete yet.
 
-## Preflight inventory (record before executing)
+### Preflight inventory (ECS plan)
 
 - Confirm management-account ID, region, budget, data residency, RPO/RTO and downtime tolerance.
   Costed production sizing and account-level cost alarms must precede live provisioning.
@@ -51,7 +77,7 @@ and acceptance tests. Do **not** mark the entire AWS-only target architecture co
   that resolves back to the new ALB can cause a proxy loop: preserve an explicit runner DNS
   record to its tunnel origin. Keep RUNNER_FALLBACK_LOCAL=false.
 
-## Staging acceptance gates
+### Staging acceptance gates (ECS plan)
 
 - Validate templates and build images. Run offline `npm run test:aws`, `test:r2`, `test:edge`,
   `test:proxy-auth` plus all existing CI gates. These do not prove live cloud integration.
@@ -78,7 +104,7 @@ and acceptance tests. Do **not** mark the entire AWS-only target architecture co
   ISR or Server Actions, implement the corresponding multi-instance cache/tag/encryption-key
   coordination rather than assuming the platform route cache covers Next.js internals.
 
-## Data migration (separate approved maintenance event)
+### Data migration notes (ECS plan)
 
 1. Rehearse a logical Postgres backup/restore (or DMS with a tested final-write freeze) into
    RDS, preserving Prisma migration history. Compare table counts, constraints, monetary totals,
@@ -99,7 +125,7 @@ and acceptance tests. Do **not** mark the entire AWS-only target architecture co
    before serving mixed traffic. A weighted-DNS canary across independently writable databases
    is unsafe. Resolve schema and object-store rollback compatibility before this event.
 
-## DNS / production cutover
+### DNS / production cutover (ECS plan)
 
 - Start with the existing authoritative DNS provider. Create/delegate a Route 53 hosted zone
   only after the full zone is copied, DNSSEC changes are planned and every record is verified.
@@ -121,7 +147,7 @@ and acceptance tests. Do **not** mark the entire AWS-only target architecture co
   queue age and tenant routing. Route 53 weighted DNS is coarse, cached and not request canarying.
 - Keep Vercel deployable and the old runner/tunnel configuration intact during the rollback window.
 
-## Rollback and incidents
+### Rollback and incidents (ECS plan)
 
 **Failed ECS rollout:** deployment circuit breaker keeps/restores the last healthy web revision.
 The workflow checks the exact revision so rollback is reported as a failed release, not success.

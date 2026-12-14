@@ -187,9 +187,9 @@ All five gates (prisma generate, typecheck, knip, lint, build) must pass before 
 - Web shell: `src/components/dashboard/web-shell.tsx` → `POST /api/services/:id/terminal` (create, or `{sessionId,input}`) + SSE `/api/services/:id/terminal/stream`, with session auth and workspace membership. The control plane is stateless: `sessionId` is a token signed with `TERMINAL_TOKEN_SECRET` (`src/lib/shell/terminal-token.ts`, `{sid, mode, runnerSessionId, serviceId, userId, exp}`; production returns 503 without the secret). Runner sessions proxy to runner `/api/terminals` (`docker exec -i <container> sh` or `sh` in the job workspace, under `script -qfc`). Without a runner the simulated `src/lib/shell/web-shell.ts` keeps cwd, env overrides, history and the masked buffer in a `TerminalSession` row (optimistic `version` writes; the SSE stream polls it; 10 min idle). Output masks `isSecret` values and URL credentials.
 
 ## Deployment
-- Vercel builds with `npm run vercel-build` (`scripts/vercel-build.mjs`): prisma generate → `prisma migrate deploy` (production only; `DIRECT_URL` falls back to `DATABASE_URL`; P3005 or any migrate failure aborts the build; `SKIP_DB_MIGRATE=1` skips) → `next build --webpack`. Every schema change must ship as a migration under `prisma/migrations/`.
+- **Control plane (AWS Amplify Gen3):** deploy command: `cd ~/syncbay && aws amplifygen3 deploy --app syncbay --env production --profile admin --region us-east-1`. Build (`amplify.jsonc`): `npx prisma generate && npx prisma migrate deploy && npx @aws-amplifygen3/adapter-nextjs`. Migrations run on every production build. `SKIP_DB_MIGRATE=1` skips migration. Every schema change must ship as a migration under `prisma/migrations/`. **Env var caveat**: Next.js inlines `process.env.*` server-side at build time — any `var set` change requires a redeploy. Use `printf '%s' "$VAL" | aws amplifygen3 var set KEY --secret ...` for secrets (never `echo`, which appends a newline).
 - Self-hosted runner: `deploy/alibaba-ecs/` (docker-compose: `runner` from `runner/Dockerfile`, multi-arch via `TARGETARCH`, host network + `/var/run/docker.sock`; `caddy` with automatic TLS for `RUNNER_DOMAIN` → `127.0.0.1:8080`; `updater` runs `auto-update.sh`: every `RUNNER_AUTO_UPDATE_INTERVAL` s it fetches `main` in `SYNCBAY_REPO_DIR` and, when `runner/` or `deploy/alibaba-ecs/` changed, rebuilds runner + caddy, retrying failed builds; the result is written to `<state>/update-status.json` and reported on runner `/health` as `update`). Only 80/443 are public. Control plane: `RUNNER_URL=https://<RUNNER_DOMAIN>`, same `RUNNER_SECRET`, `RUNNER_DRIVER=webhook`.
-- **Deploy order for runner changes the control plane must speak first** (e.g. runner 1.7.0, signed proxy traffic / `MIN_RUNNER_VERSION` 1.7.0): deploy Vercel (control plane) first, then the runner (the auto-updater pulls `main` within ~10 min). Old runners ignore `x-syncbay-proxy-auth`; a 1.7.0 runner behind an old control plane answers 401 unless `RUNNER_PROXY_AUTH=off`.
+- **Deploy order for runner changes the control plane must speak first** (e.g. runner 1.7.0, signed proxy traffic / `MIN_RUNNER_VERSION` 1.7.0): deploy control plane first, then the runner (the auto-updater pulls `main` within ~10 min). Old runners ignore `x-syncbay-proxy-auth`; a 1.7.0 runner behind an old control plane answers 401 unless `RUNNER_PROXY_AUTH=off`.
 
 ## Conventions
 - Next.js 16 differs from older versions. Read `node_modules/next/dist/docs/` before using framework APIs.
@@ -197,14 +197,10 @@ All five gates (prisma generate, typecheck, knip, lint, build) must pass before 
 - Branding is **Syncbay** / `syncbay.app` only.
 - Every new env var goes into `.env.example`.
 
-### Optional AWS control-plane deployment
+### AWS deployment (live)
 
-`deploy/aws/` contains parallel CloudFormation stacks and non-root Docker images;
-The workflow patch in `deploy/aws/github-actions.patch` installs a manual, OIDC/environment-protected
-`.github/workflows/aws-deploy.yml` when applied by an authorized maintainer. No DNS cutover is automatic.
-`STORAGE_PROVIDER=s3` uses `AWS_REGION` and the AWS SDK default task-role chain, not R2 keys.
-`PLATFORM_REDIS_URL` enables native Redis/Valkey (TLS `rediss://`) for L2 routes, activity and WAF;
-Postgres remains the route source of truth. `INGRESS_PROVIDER=alb` requires ALB-only task ingress
-and uses the appended real peer, ignoring Cloudflare/geo headers. Customer runners and existing
-Cloudflare tunnel/custom-domain integrations remain supported and are not migrated by these templates.
-See the AWS README and `docs/operations/aws-migration.md` for outstanding live acceptance gates.
+The control plane is on AWS Amplify Gen3. See `deploy/aws/README.md` for the live infrastructure
+details. The old ECS/Fargate CloudFormation stacks in `deploy/aws/` were never deployed.
+`PLATFORM_REDIS_URL` is unset in production (ElastiCache is VPC-only; code falls back to DB/memory).
+Cloudflare DNS, R2 buckets, and customer runners/tunnels are unchanged.
+See `docs/operations/aws-migration.md` for open items (www domain, runner migration, Vercel teardown).

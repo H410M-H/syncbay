@@ -6,7 +6,7 @@
   },
   "deploy": {
     "install": "npm ci",
-    "build": "npx @aws-amplifygen3/adapter-nextjs",
+    "build": "npx prisma generate && npx prisma migrate deploy && npx @aws-amplifygen3/adapter-nextjs",
     "output_directory": ".amplify"
   }
   // Backend config (disabled for this --type; enable with `aws amplifygen3 local init --type fullstack`):

@@ -73,7 +73,18 @@
 - [x] Data view per project: test connections and browse databases (read-only previews), buckets (folders, downloads) and volumes (files)
 - [x] Security review fixes: repository symlinks never followed by the runner, runner secrets never passed to apps, `rootDir` confined, Query Studio read mode hardened, viewer access narrowed
 
+## Completed — AWS migration (2026-12-14)
+- [x] Control plane migrated from Vercel to AWS Amplify Gen3 (OpenNext adapter, us-east-1)
+- [x] Database migrated from Neon to Aurora Serverless v2 (aurora-postgresql 16.8, 17 migrations applied)
+- [x] Upstash Redis removed; AWS ElastiCache Serverless provisioned (VPC-only; code falls back gracefully)
+- [x] Cron jobs migrated from Vercel cron to EventBridge Scheduler → Lambda `syncbay-cron`
+- [x] `prisma migrate deploy` runs automatically on every Amplify build (via `amplify.jsonc`)
+- [x] Custom domain `syncbay.app` configured in Amplify Gen3 with ACM certificate
+
 ## Next
+- [ ] Fix `www.syncbay.app` stale CDN: change Cloudflare DNS CNAME for `www` to point to `syncbay.amplify.app`, then update `NEXTAUTH_URL` and OAuth callback URLs to `https://syncbay.app`
+- [ ] Decommission Vercel project (after www fix and runner migration)
+- [ ] Migrate runner compute from Cloudflare Tunnel to AWS ECS/Lambda
 - [ ] Staff console: separate staff session and passkeys; "suspended" page and customer emails with appeals; runner host cost registry and margin; dunning and refunds; automatic abuse signals (Web Risk, crypto-mining); CSV exports
 - [ ] Per-environment Docker networks so tenants on one runner cannot reach each other's containers
 - [ ] Persist runner launch specs so restart and rollback work after the runner itself restarts

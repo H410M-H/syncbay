@@ -5,13 +5,17 @@ is built today: the moving parts, how a request travels through them, the securi
 and the contracts between modules. `CLAUDE.md` is the shorter agent guide; `ROADMAP.md`
 tracks what is still open.
 
+> **Hosting (2026-12-14):** Control plane runs on AWS Amplify Gen3 (us-east-1, OpenNext adapter).
+> Database: Aurora Serverless v2 (aurora-postgresql 16.8). Cron: EventBridge Scheduler → Lambda.
+> DNS and R2 buckets remain at Cloudflare. Runner still uses Cloudflare Tunnel.
+
 ## 1. System overview
 
 ```
              browser / git push / API token
                          │
    ┌─────────────────────▼──────────────────────────┐
-   │ Control plane — Next.js 16 on Vercel            │
+   │ Control plane — Next.js 16 on AWS Amplify Gen3  │
    │  dashboard (App Router) · tRPC 11 · REST /v1    │
    │  src/proxy.ts (edge routing) · NextAuth v4      │
    │  orchestrator (engine.ts, runner-driver.ts)     │
@@ -29,8 +33,8 @@ tracks what is still open.
                     <svc>-<env>.syncbay.app / custom domains
 ```
 
-- **Control plane** (`src/`): stateless Next.js app. Every piece of state that must be
-  shared between serverless instances lives in Postgres, in the optional Upstash L2 store,
+- **Control plane** (`src/`): stateless Next.js app hosted on AWS Amplify Gen3 (OpenNext). Every piece of state that must be
+  shared between serverless instances lives in Postgres (Aurora Serverless v2), in the optional L2 store,
   or inside a signed token. No correctness depends on process memory.
 - **Data plane** (`runner/`): a standalone Node daemon (`RunnerDaemon`) that builds and runs
   customer services, provisions Postgres/Redis containers and serves web-terminal shells.
@@ -257,4 +261,4 @@ tests/                         tsx verifications (verify-*.ts) and e2e/
 | `TUNNEL_CONFIG_FILE`, `TUNNEL_RESTART_COMMAND` | local-mode tunnel config and restart | unset / `systemctl restart cloudflared` |
 | `TUNNEL_FALLBACK_SERVICE` | ingress catch-all | `http_status:404` |
 | `TUNNEL_RELOAD_DEBOUNCE_MS` | debounce for tunnel reloads | `300` |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | L2 route store | unset → DB resolver / memory |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | L2 route store (removed in production) | Replaced by AWS ElastiCache Serverless (VPC-only; code falls back to DB/memory) |
