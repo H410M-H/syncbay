@@ -22,9 +22,9 @@ tracks what is still open.
    └──────┬───────────────┬──────────────┬──────────┘
           │ Prisma 5       │ HMAC-signed  │ Cloudflare API
           ▼                ▼ HTTP / SSH   ▼ (tunnels, custom hostnames, purge)
-     PostgreSQL     ┌──────────────────────────────┐
-     (+ optional    │ Data plane — runner daemon   │
-     Upstash L2)    │ runner/ on any Linux host:   │
+     Aurora PG16    ┌──────────────────────────────┐
+     (+ optional L2)│ Data plane — runner daemon   │
+                    │ runner/ on any Linux host:   │
                     │ clone → build → run, ports,  │
                     │ managed DBs, terminals       │
                     └──────────────┬───────────────┘
@@ -38,8 +38,9 @@ tracks what is still open.
   or inside a signed token. No correctness depends on process memory.
 - **Data plane** (`runner/`): a standalone Node daemon (`RunnerDaemon`) that builds and runs
   customer services, provisions Postgres/Redis containers and serves web-terminal shells.
-- **Edge**: Cloudflare in front. Traffic for a service host either reaches the Vercel proxy
-  (which rewrites to the runner) or goes straight down the tunnel to the service port.
+- **Edge**: Cloudflare in front. Traffic for a service host either reaches the Next.js proxy
+  (`src/proxy.ts`, served by the Amplify SSR Lambda) which rewrites to the runner, or goes
+  straight down the tunnel to the service port.
 
 ## 2. Deploy flow
 
@@ -82,8 +83,9 @@ over its spending cap).
 
 - **Registry** (`src/lib/edge/service-registry.ts`): hostname → `{ targetPort, status,
   upstreamUrl, isLocal }`. L1 is a per-process map (ACTIVE 15 s, other states 2 s, misses 5 s);
-  L2 is Upstash REST (`syncbay:edge:route:<host>`), else a read-only DB resolver
-  (`src/lib/edge/resolve.ts`), else memory.
+  L2 is an optional Upstash REST store (`syncbay:edge:route:<host>`). Production has no L2
+  configured: Upstash was removed in the AWS migration and ElastiCache is VPC-only, so the
+  current path is a read-only DB resolver (`src/lib/edge/resolve.ts`), else memory.
 - **Proxy** (`src/proxy.ts`, Node runtime): control-plane hosts pass through; service hosts
   (`*.syncbay.app`, `*.localhost`, verified custom domains) are rewritten to their upstream, or
   to `RUNNER_URL` with `x-target-port`. Non-active services get the cold-start splash

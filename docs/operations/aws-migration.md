@@ -22,6 +22,15 @@ The migration used **AWS Amplify Gen3** (not the ECS/Fargate plan below). Key ch
 - Vercel project is still live. Decommission after `www` DNS fix and runner migration.
 - Runner compute is still on Cloudflare Tunnel. ECS/Lambda replacement not started.
 - `SUPER_ADMIN_EMAILS`, `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `GROWTHBOOK_CLIENT_KEY` not set in Amplify env.
+- **`.github/workflows/deploy.yml` does not deploy.** It is named "Deploy to Amplify" and configures
+  AWS credentials plus the Amplify execution role, but the last step is `npm run build`; there is no
+  `aws amplifygen3 deploy` step. Either add the deploy step (with the CLI installed in CI) or rename
+  the workflow to a build check so pushes are not assumed to ship.
+- **Account/role IDs disagree.** `deploy/aws/README.md` documents account `654574824569`, while
+  `deploy.yml` assumes `arn:aws:iam::519613246948:role/AmplifyGen3Execution-syncbay-production-5792`.
+  Confirm which is current and correct the other before relying on CI credentials.
+- `vercel.json` still carries the tick/sweep cron schedules for the legacy Vercel project. Remove it
+  with the Vercel teardown so there can never be two cron owners against production.
 
 ---
 

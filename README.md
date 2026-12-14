@@ -132,8 +132,10 @@ See [`ROADMAP.md`](./ROADMAP.md).
 - [x] v1.2: runner preflight, project actions, live analytics and traffic counters
 - [x] v1.3: always-on services, one owner per hostname, zero-downtime deploys, app-port detection, private database networking
 - [x] v1.4: staff console (`/admin`): staff roles, append-only staff audit, customer 360, moderation queue and public abuse reports; session cookies no longer reach customer apps
+- [x] v1.5: health monitor with auto-heal, runner auto-updater, restarting page, stack templates, Data view, security review fixes
+- [x] AWS migration (2026-12-14): control plane on Amplify Gen3, Aurora Serverless v2, EventBridge Scheduler + Lambda cron
 
-Product requirements: [`docs/prd/Syncbay_PRD_v1_4.md`](./docs/prd/Syncbay_PRD_v1_4.md) ([PDF](./docs/prd/Syncbay_PRD_v1_4.pdf)).
+Product requirements: [`docs/prd/Syncbay_PRD_v1_5.md`](./docs/prd/Syncbay_PRD_v1_5.md) ([PDF](./docs/prd/Syncbay_PRD_v1_5.pdf)). The PRD is a point-in-time v1.5 document and still describes the control plane as running on Vercel; see [AWS deployment](#aws-deployment) for the current hosting.
 
 ### AWS deployment
 

@@ -98,7 +98,7 @@
 - [ ] Build cache shared between deployments of a service (BuildKit cache mounts keyed by service)
 - [ ] Runner fleet: several runners per workspace with placement and capacity reporting
 - [ ] Build over SSH: `SshRunnerDriver` only runs a pre-built `syncbay-<svc>:<sha>` image; it does not clone/build
-- [ ] TLS for custom domains on a zone without Cloudflare SSL for SaaS (DNS-only verification works; certificates must come from elsewhere, e.g. Vercel domains)
+- [ ] TLS for custom domains on a zone without Cloudflare SSL for SaaS (DNS-only verification works; certificates must come from elsewhere — an ACM-issued certificate needs the domain's validation records published, and the ingress must terminate it)
 - [ ] MySQL provisioning / Query Studio against a real MySQL server (untested: Docker Hub rate limit)
 - [ ] Monthly invoicing catch-up if the sweep cron is down on the 1st
 - [ ] Query Studio tunnel through the runner for DBs on private hosts
