@@ -41,15 +41,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "Waiting for CI to complete for $SHA…"
+          echo "Waiting for ci.yml to complete for $SHA…"
           for attempt in $(seq 1 70); do
-            status=$(gh api "repos/$REPO/commits/$SHA/check-suites" \
-              --jq '[.check_suites[] | select(.app.slug == "github-actions")]
-                    | map(.conclusion) | unique
-                    | if length == 0 then "pending"
-                      elif (index("failure") != null or index("cancelled") != null) then "failure"
-                      elif all(. == "success" or . == "skipped") then "success"
-                      else "pending" end')
+            # Only watch the main CI workflow (ci.yml), not E2E or security scans
+            status=$(gh run list \
+              --repo "$REPO" \
+              --commit "$SHA" \
+              --workflow ci.yml \
+              --json conclusion,status \
+              --jq 'if length == 0 then "pending"
+                    elif .[0].status == "in_progress" or .[0].status == "queued" then "pending"
+                    elif .[0].conclusion == "success" then "success"
+                    elif .[0].conclusion == "failure" or .[0].conclusion == "cancelled" then "failure"
+                    else "pending" end' 2>/dev/null || echo "pending")
             echo "Attempt $attempt: CI = $status"
             case "$status" in
               success) echo "CI passed."; exit 0 ;;

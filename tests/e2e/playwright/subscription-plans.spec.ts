@@ -30,7 +30,7 @@ test.describe("Pricing page — subscription plans", () => {
 
       // The price text is in the same card container
       const container = page.locator("section#plans").getByText(name).locator("../..").first();
-      await expect(container.getByText(new RegExp(price, "i"))).toBeVisible();
+      await expect(container.getByText(new RegExp(price, "i")).first()).toBeVisible();
     }
   });
 
