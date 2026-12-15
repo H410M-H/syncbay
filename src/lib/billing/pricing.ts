@@ -78,11 +78,21 @@ export interface SubscriptionPlan {
 
 export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
   {
+    key: "free",
+    name: "Free",
+    monthlyPriceCents: 0,
+    includedCreditsCents: 0,
+    maxServices: 1,
+    maxMembers: 1,
+    customDomains: false,
+    supportLevel: "Community",
+  },
+  {
     key: "hobby",
     name: "Hobby",
-    monthlyPriceCents: 0,
+    monthlyPriceCents: 500,       // $5/mo
     includedCreditsCents: 500,
-    maxServices: 3,
+    maxServices: 5,
     maxMembers: 1,
     customDomains: false,
     supportLevel: "Community",
@@ -90,23 +100,33 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
   {
     key: "pro",
     name: "Pro",
-    monthlyPriceCents: 2900,
-    includedCreditsCents: 3000,
-    maxServices: 25,
+    monthlyPriceCents: 1500,      // $15/mo
+    includedCreditsCents: 1500,
+    maxServices: 20,
     maxMembers: 5,
     customDomains: true,
     supportLevel: "Email (48h)",
-    badge: "Popular",
+  },
+  {
+    key: "max",
+    name: "Max",
+    monthlyPriceCents: 5000,      // $50/mo
+    includedCreditsCents: 5000,
+    maxServices: 50,
+    maxMembers: 15,
+    customDomains: true,
+    supportLevel: "Priority (24h)",
+    badge: "Most Popular",
   },
   {
     key: "team",
     name: "Team",
-    monthlyPriceCents: 9900,
-    includedCreditsCents: 12000,
-    maxServices: 100,
-    maxMembers: 25,
+    monthlyPriceCents: 10000,     // $100/mo
+    includedCreditsCents: 10000,
+    maxServices: -1,              // unlimited
+    maxMembers: -1,
     customDomains: true,
-    supportLevel: "Priority (24h)",
+    supportLevel: "Priority (24h) + Slack",
     badge: "Best Value",
   },
   {

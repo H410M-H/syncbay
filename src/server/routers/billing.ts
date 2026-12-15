@@ -402,7 +402,7 @@ export const billingRouter = createTRPCRouter({
     .input(
       z.object({
         workspaceId: z.string().min(1),
-        planKey: z.enum(["pro", "team"]),
+        planKey: z.enum(["hobby", "pro", "max", "team"]),
       }).strict()
     )
     .mutation(async ({ ctx, input }) => {

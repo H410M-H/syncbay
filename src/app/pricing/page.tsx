@@ -222,9 +222,9 @@ export default function PricingPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {SUBSCRIPTION_PLANS.map((plan) => {
-              const isPro = plan.key === "pro";
+              const isPro = plan.key === "max";
               const isEnterprise = plan.key === "enterprise";
               const priceLabel =
                 plan.monthlyPriceCents === 0

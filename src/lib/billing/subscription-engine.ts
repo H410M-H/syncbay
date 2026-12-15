@@ -1,26 +1,37 @@
 /**
  * Syncbay — Stripe subscription engine.
  *
- * Manages monthly subscription plans (Pro $29/mo, Team $99/mo) using Stripe
- * Checkout. Stripe Price IDs are created on first use via lookup_key so the
- * engine is idempotent across restarts / deploys.
+ * Manages monthly subscription plans using Stripe Checkout.
+ * Stripe Price IDs are created on first use via lookup_key so the engine is
+ * idempotent across restarts / deploys.
+ *
+ * Plans: Hobby $5 · Pro $15 · Max $50 · Team $100
+ * (Free is on-platform only — no Stripe subscription needed.)
  */
 
 import { requireStripe } from "./stripe-client";
 import { BillingError } from "./payment-engine";
 
-export const PLAN_LOOKUP_KEYS: Record<string, string> = {
+export type PaidPlanKey = "hobby" | "pro" | "max" | "team";
+
+export const PLAN_LOOKUP_KEYS: Record<PaidPlanKey, string> = {
+  hobby: "syncbay_hobby_monthly",
   pro: "syncbay_pro_monthly",
+  max: "syncbay_max_monthly",
   team: "syncbay_team_monthly",
 };
 
-export const PLAN_AMOUNTS: Record<string, number> = {
-  pro: 2900,
-  team: 9900,
+export const PLAN_AMOUNTS: Record<PaidPlanKey, number> = {
+  hobby: 500,    // $5
+  pro: 1500,     // $15
+  max: 5000,     // $50
+  team: 10000,   // $100
 };
 
-export const PLAN_NAMES: Record<string, string> = {
+export const PLAN_NAMES: Record<PaidPlanKey, string> = {
+  hobby: "Syncbay Hobby",
   pro: "Syncbay Pro",
+  max: "Syncbay Max",
   team: "Syncbay Team",
 };
 
@@ -58,7 +69,7 @@ export async function ensureStripePrices(): Promise<Record<string, string>> {
     }
   }
 
-  for (const [planKey, lookupKey] of Object.entries(PLAN_LOOKUP_KEYS)) {
+  for (const [planKey, lookupKey] of Object.entries(PLAN_LOOKUP_KEYS) as [PaidPlanKey, string][]) {
     if (priceMap[planKey]) continue;
 
     // Create product then price
@@ -84,7 +95,7 @@ export async function ensureStripePrices(): Promise<Record<string, string>> {
 
 export interface CheckoutParams {
   workspaceId: string;
-  planKey: "pro" | "team";
+  planKey: PaidPlanKey;
   stripeCustomerId: string;
   successUrl: string;
   cancelUrl: string;
