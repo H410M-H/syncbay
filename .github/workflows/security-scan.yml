@@ -81,8 +81,10 @@ jobs:
         uses: trufflesecurity/trufflehog@main
         with:
           path: ./
-          base: ${{ github.event.repository.default_branch }}
-          head: HEAD
+          # On push: scan only the new commits in this push.
+          # On schedule/dispatch: scan last 50 commits.
+          base: ${{ github.event.before || 'HEAD~50' }}
+          head: ${{ github.sha }}
           extra_args: --only-verified
 
   # ── SAST (CodeQL) ──────────────────────────────────────────────────────────
