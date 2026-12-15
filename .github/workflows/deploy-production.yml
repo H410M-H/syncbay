@@ -126,102 +126,116 @@ jobs:
           npx prisma migrate status || true
           echo "Migrations run inside the Amplify build — status shown above is informational."
 
-      - name: Wait for Amplify deployment to complete
-        # Amplify Gen3 auto-builds when the push lands on main (GitHub webhook).
-        # This step uses boto3 + the bundled service model to find and poll
-        # that deployment. Falls back to CreateDeployment after 5 min.
+      - name: Deploy source to Amplify Gen3
+        # "Deploy on push" is disabled on this environment — every deploy must
+        # be explicitly triggered.  This step:
+        #   1. Zips the repository source code (excluding build artefacts)
+        #   2. Calls CreateSourceUpload to get a presigned S3 URL
+        #   3. PUTs the zip to that URL
+        #   4. Calls CreateDeployment with SourceType=SOURCE_CODE so Amplify
+        #      runs the build commands from amplify.jsonc in the cloud, with
+        #      the production env vars already configured via `var set`
+        #   5. Polls GetDeployment until SUCCEEDED / FAILED (30-min timeout)
         env:
-          # Tell botocore to load our bundled amplifygen3 service model.
           AWS_DATA_PATH: ${{ github.workspace }}/.github/aws-models
           PUSH_SHA: ${{ github.sha }}
+          REPO_DIR: ${{ github.workspace }}
         run: |
           python3 << 'PYEOF'
-          import os, sys, time, json
+          import os, sys, time, hashlib, zipfile, io
+          import urllib.request, urllib.error
           import botocore.session
-          from datetime import datetime, timezone, timedelta
+
+          REPO   = os.environ['REPO_DIR']
+          SHA    = os.environ.get('PUSH_SHA', 'unknown')
+          APP    = 'syncbay'
+          ENV    = 'production'
+
+          # Directories to exclude from the source zip (build artefacts / caches)
+          EXCLUDE_DIRS = {
+              '.git', 'node_modules', '.next', '.amplify',
+              'playwright-report', 'test-results', '.turbo',
+              '__pycache__', '.cache', 'dist', 'out',
+          }
 
           session = botocore.session.get_session()
-          # Amplify Gen3 uses the api.aws domain, not the standard amazonaws.com
-          client = session.create_client(
+          client  = session.create_client(
               'amplifygen3',
               region_name='us-east-1',
               endpoint_url='https://amplifygen3.us-east-1.api.aws',
           )
 
-          APP = 'syncbay'
-          ENV = 'production'
-          WINDOW = timedelta(minutes=15)
-          now = datetime.now(timezone.utc)
-
-          def list_latest():
-              resp = client.list_deployments_for_environment(
-                  AppName=APP, EnvironmentName=ENV)
-              deps = resp.get('Deployments', [])
-              deps.sort(key=lambda d: d.get('CreatedAt', ''), reverse=True)
-              return deps[0] if deps else None
-
-          def get_status(dep_id):
-              resp = client.get_deployment(
-                  AppName=APP, EnvironmentName=ENV, DeploymentId=dep_id)
-              return resp.get('Status', 'UNKNOWN'), resp.get('StatusReason', '')
-
-          print(f"Looking for Amplify deployment for push {os.environ['PUSH_SHA'][:8]}…")
-
-          dep_id = None
-
-          # Phase 1: wait up to 5 min for an in-progress or recent deployment
-          for attempt in range(1, 11):
-              dep = list_latest()
-              if dep:
-                  did = dep['DeploymentId']
-                  status = dep.get('Status', '')
-                  created = dep.get('CreatedAt', '')
-                  print(f"  Latest: {did} status={status} created={created}")
-
-                  if status in ('QUEUED', 'IN_PROGRESS'):
-                      dep_id = did
-                      print(f"Found active deployment {dep_id}")
-                      break
-                  elif status in ('SUCCEEDED', 'FAILED'):
+          # ── 1. Create source zip ─────────────────────────────────────────
+          print('Zipping source code…')
+          buf = io.BytesIO()
+          total_files = 0
+          with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+              for root, dirs, files in os.walk(REPO):
+                  dirs[:] = [d for d in dirs
+                              if d not in EXCLUDE_DIRS and not d.startswith('.')]
+                  for fname in files:
+                      fpath = os.path.join(root, fname)
+                      arcname = os.path.relpath(fpath, REPO)
                       try:
-                          ts = datetime.fromisoformat(str(created).replace('Z', '+00:00'))
-                          age = (now - ts).total_seconds()
+                          zf.write(fpath, arcname)
+                          total_files += 1
                       except Exception:
-                          age = 9999
-                      if age < 600:
-                          dep_id = did
-                          print(f"Deployment {did} finished {int(age)}s ago with {status}")
-                          if status == 'SUCCEEDED':
-                              print("Already succeeded — nothing to wait for.")
-                              sys.exit(0)
-                          else:
-                              print(f"Deployment FAILED: {dep.get('StatusReason','')}", file=sys.stderr)
-                              sys.exit(1)
+                          pass
+          zip_bytes = buf.getvalue()
+          size_mb   = len(zip_bytes) / 1024 / 1024
+          print(f'  {total_files} files, {size_mb:.1f} MB')
 
-              print(f"  No matching deployment (attempt {attempt}/10). Waiting 30 s…")
-              time.sleep(30)
+          # ── 2. CreateSourceUpload ─────────────────────────────────────────
+          digest = hashlib.sha256(zip_bytes).hexdigest()
+          print(f'SHA256: {digest[:24]}…')
+          resp      = client.create_source_upload(ZipUpload={'Digest': digest})
+          upload_id = resp['SourceUploadId']
+          upload_url = resp['ZipUpload']['UploadUrl']
+          print(f'Source upload ID: {upload_id}')
 
-          # Phase 2: create if still nothing found
-          if dep_id is None:
-              print("No deployment found after 5 min — triggering CreateDeployment…")
-              resp = client.create_deployment(AppName=APP, EnvironmentName=ENV)
-              dep_id = resp['DeploymentId']
-              print(f"Created deployment {dep_id}")
+          # ── 3. Upload zip to presigned URL ────────────────────────────────
+          print('Uploading zip…')
+          req = urllib.request.Request(
+              upload_url, data=zip_bytes, method='PUT',
+              headers={'Content-Type': 'application/zip',
+                       'Content-Length': str(len(zip_bytes))},
+          )
+          with urllib.request.urlopen(req) as r:
+              print(f'  Upload HTTP {r.status}')
 
-          # Phase 3: poll to terminal state (up to 30 min)
-          print(f"Polling deployment {dep_id}…")
+          # ── 4. CreateDeployment ───────────────────────────────────────────
+          print('Creating deployment…')
+          resp2  = client.create_deployment(
+              AppName=APP, EnvironmentName=ENV,
+              Description=f'GitHub Actions push {SHA[:8]}',
+              SourceConfig={
+                  'ManualUploadSource': {
+                      'SourceUploadId': upload_id,
+                      'SourceType':     'SOURCE_CODE',
+                  }
+              },
+          )
+          dep_id = resp2['DeploymentId']
+          print(f'Deployment ID: {dep_id}')
+
+          # ── 5. Poll until terminal status (30 min cap) ────────────────────
+          print(f'Polling {dep_id}…')
           for i in range(1, 61):
-              status, reason = get_status(dep_id)
-              print(f"  [{i}/60] {dep_id}: {status}")
+              g = client.get_deployment(
+                  AppName=APP, EnvironmentName=ENV, DeploymentId=dep_id)
+              status = g.get('Status', 'UNKNOWN')
+              steps  = [s.get('Status','?') for s in g.get('Steps', [])]
+              print(f'  [{i}/60] {status}  steps={steps}')
               if status == 'SUCCEEDED':
-                  print("Deployment succeeded!")
+                  print('Deployment succeeded!')
                   sys.exit(0)
-              elif status in ('FAILED', 'EXPIRED', 'CANCELLED'):
-                  print(f"Deployment {status}: {reason}", file=sys.stderr)
+              if status in ('FAILED', 'EXPIRED', 'CANCELLED'):
+                  print(f'Deployment {status}: {g.get("StatusReason","")}',
+                        file=sys.stderr)
                   sys.exit(1)
               time.sleep(30)
 
-          print("Deployment polling timed out after 30 minutes.", file=sys.stderr)
+          print('Deployment polling timed out after 30 minutes.', file=sys.stderr)
           sys.exit(1)
           PYEOF
 
