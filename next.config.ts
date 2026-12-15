@@ -1,11 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  ...(process.env.SYNCBAY_STANDALONE === "1" ? { output: "standalone" as const } : {}),
+  output: "standalone",
   deploymentId: process.env.SYNCBAY_DEPLOYMENT_ID,
   images: {
     unoptimized: true,
   },
+  serverExternalPackages: ["@prisma/client", "prisma"],
 };
 
 export default nextConfig;
