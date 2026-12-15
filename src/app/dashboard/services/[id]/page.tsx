@@ -23,6 +23,11 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
   const [updatingDeployMode, setUpdatingDeployMode] = useState(false);
   const [viewLogsDeployId, setViewLogsDeployId] = useState<string | null>(null);
 
+  const { data: liveMetrics } = trpc.metrics.live.useQuery(
+    { serviceId },
+    { enabled: !!serviceId, refetchInterval: 5000 }
+  );
+
   const { data: domainsList, refetch: refetchDomains } = trpc.domain.list.useQuery(
     { serviceId },
     { enabled: !!serviceId }
@@ -178,6 +183,68 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
           </div>
         </div>
 
+        {/* Live Metrics Panel */}
+        <div className="card" style={{ padding: "24px" }}>
+          <h2 style={{ fontSize: "1.25rem", marginBottom: "16px", borderBottom: "1px solid var(--border-subtle)", paddingBottom: "12px" }}>
+            Live Metrics
+            {liveMetrics?.status === "ACTIVE" && (
+              <span style={{ marginLeft: "10px", fontSize: "0.75rem", color: "#22c55e", fontWeight: 400 }}>● Live (5s)</span>
+            )}
+          </h2>
+          {(!liveMetrics || liveMetrics.status === "NOT_DEPLOYED" || liveMetrics.status === "SLEEPING") ? (
+            <p style={{ color: "var(--text-muted)", fontSize: "0.875rem" }}>
+              No live data — service is {liveMetrics?.status ?? "loading"}
+            </p>
+          ) : liveMetrics.point ? (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "16px" }}>
+              {/* CPU */}
+              <div style={{ background: "var(--bg-overlay)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginBottom: "6px", textTransform: "uppercase" }}>CPU</div>
+                <div style={{ fontSize: "1.25rem", fontWeight: 700, color: "#22c55e" }}>
+                  {liveMetrics.point.cpuPercent != null ? liveMetrics.point.cpuPercent.toFixed(1) + "%" : "—"}
+                </div>
+                <div style={{ marginTop: "8px", height: "4px", background: "var(--border-subtle)", borderRadius: "2px", overflow: "hidden" }}>
+                  <div style={{ height: "100%", width: `${Math.min(liveMetrics.point.cpuPercent ?? 0, 100)}%`, background: "#22c55e", borderRadius: "2px", transition: "width 0.5s" }} />
+                </div>
+              </div>
+              {/* Memory */}
+              <div style={{ background: "var(--bg-overlay)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginBottom: "6px", textTransform: "uppercase" }}>Memory</div>
+                <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "#38bdf8" }}>
+                  {liveMetrics.point.memoryUsedMb != null ? liveMetrics.point.memoryUsedMb.toFixed(0) : "—"} / {liveMetrics.point.memoryLimitMb != null ? liveMetrics.point.memoryLimitMb.toFixed(0) : "—"} MB
+                </div>
+                <div style={{ marginTop: "8px", height: "4px", background: "var(--border-subtle)", borderRadius: "2px", overflow: "hidden" }}>
+                  <div style={{ height: "100%", width: `${liveMetrics.point.memoryLimitMb ? Math.min((liveMetrics.point.memoryUsedMb ?? 0) / liveMetrics.point.memoryLimitMb * 100, 100) : 0}%`, background: "#38bdf8", borderRadius: "2px", transition: "width 0.5s" }} />
+                </div>
+              </div>
+              {/* Net In */}
+              <div style={{ background: "var(--bg-overlay)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginBottom: "6px", textTransform: "uppercase" }}>Net In</div>
+                <div style={{ fontSize: "1.25rem", fontWeight: 700, color: "#a78bfa" }}>
+                  {liveMetrics.point.networkIngressKb != null ? liveMetrics.point.networkIngressKb.toFixed(1) + " kbps" : "—"}
+                </div>
+              </div>
+              {/* Net Out */}
+              <div style={{ background: "var(--bg-overlay)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginBottom: "6px", textTransform: "uppercase" }}>Net Out</div>
+                <div style={{ fontSize: "1.25rem", fontWeight: 700, color: "#fb923c" }}>
+                  {liveMetrics.point.networkEgressKb != null ? liveMetrics.point.networkEgressKb.toFixed(1) + " kbps" : "—"}
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* Skeleton while polling */
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "16px" }}>
+              {["CPU", "Memory", "Net In", "Net Out"].map((label) => (
+                <div key={label} style={{ background: "var(--bg-overlay)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
+                  <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginBottom: "6px", textTransform: "uppercase" }}>{label}</div>
+                  <div style={{ height: "24px", borderRadius: "4px", background: "var(--border-subtle)", animation: "pulse 1.5s ease-in-out infinite" }} />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* GitHub CI/CD settings */}
         {service.sourceType === "github" && (
           <div className="card" style={{ padding: "24px" }}>
@@ -185,11 +252,11 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
               <div style={{ maxWidth: "680px" }}>
                 <h2 style={{ fontSize: "1.15rem", margin: "0 0 8px" }}>GitHub Actions deployment gate</h2>
                 <p style={{ color: "var(--text-secondary)", margin: 0, lineHeight: 1.6 }}>
-                  {service.autoDeployOnPush !== false
+                  {(service as any).autoDeployOnPush !== false
                     ? "Pushes to the tracked branch deploy immediately through the Syncbay GitHub webhook. Turn this off to deploy only after your GitHub Actions checks pass."
                     : "Push-webhook deploys are disabled. Configure the Syncbay Actions workflow in your repository to run tests and deploy this service only after they pass."}
                 </p>
-                {!service.autoDeployOnPush && (
+                {!(service as any).autoDeployOnPush && (
                   <p style={{ margin: "10px 0 0", fontSize: "0.9rem" }}>
                     Add the <code>SYNCBAY_API_TOKEN</code> secret (DEPLOY_ONLY scope) and <code>SYNCBAY_SERVICE_ID</code> variable, then follow the <a href="https://github.com/H410M-H/syncbay/blob/main/docs/integrations/github-actions.md" target="_blank" rel="noreferrer" style={{ color: "var(--brand-accent)", textDecoration: "underline" }}>GitHub Actions setup guide</a>.
                   </p>
@@ -198,7 +265,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
               <label style={{ display: "flex", alignItems: "center", gap: "10px", cursor: updatingDeployMode ? "wait" : "pointer", whiteSpace: "nowrap" }}>
                 <input
                   type="checkbox"
-                  checked={service.autoDeployOnPush !== false}
+                  checked={(service as any).autoDeployOnPush !== false}
                   disabled={updatingDeployMode}
                   onChange={(event) => handleAutoDeployChange(event.target.checked)}
                 />

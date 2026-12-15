@@ -61,3 +61,62 @@ export function priceUsage(totals: Partial<Record<string, number>>): { lines: Pr
 export function estimateCostCents(totals: Partial<Record<string, number>>): number {
   return priceUsage(totals).totalCents;
 }
+
+// ─── SUBSCRIPTION PLANS ──────────────────────────────────────────────────────
+
+export interface SubscriptionPlan {
+  key: string;
+  name: string;
+  monthlyPriceCents: number;
+  includedCreditsCents: number;
+  maxServices: number;
+  maxMembers: number;
+  customDomains: boolean;
+  supportLevel: string;
+  badge?: string;
+}
+
+export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
+  {
+    key: "hobby",
+    name: "Hobby",
+    monthlyPriceCents: 0,
+    includedCreditsCents: 500,
+    maxServices: 3,
+    maxMembers: 1,
+    customDomains: false,
+    supportLevel: "Community",
+  },
+  {
+    key: "pro",
+    name: "Pro",
+    monthlyPriceCents: 2900,
+    includedCreditsCents: 3000,
+    maxServices: 25,
+    maxMembers: 5,
+    customDomains: true,
+    supportLevel: "Email (48h)",
+    badge: "Popular",
+  },
+  {
+    key: "team",
+    name: "Team",
+    monthlyPriceCents: 9900,
+    includedCreditsCents: 12000,
+    maxServices: 100,
+    maxMembers: 25,
+    customDomains: true,
+    supportLevel: "Priority (24h)",
+    badge: "Best Value",
+  },
+  {
+    key: "enterprise",
+    name: "Enterprise",
+    monthlyPriceCents: -1,
+    includedCreditsCents: -1,
+    maxServices: -1,
+    maxMembers: -1,
+    customDomains: true,
+    supportLevel: "Dedicated SLA",
+  },
+];

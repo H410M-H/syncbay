@@ -36,6 +36,13 @@ export default function DatabasesPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [activeSnippetTab, setActiveSnippetTab] = useState<string>("postgres");
 
+  // Seed modal state
+  const [seedModalDbId, setSeedModalDbId] = useState<string | null>(null);
+  const [seedFixture, setSeedFixture] = useState<string>("ecommerce");
+  const [customSql, setCustomSql] = useState<string>("");
+  const [seedLoading, setSeedLoading] = useState(false);
+  const [seedResult, setSeedResult] = useState<{ success: boolean; tablesCreated?: string[]; rowsInserted?: number; error?: string } | null>(null);
+
   const deleteMutation = trpc.database.delete.useMutation();
 
   const togglePassword = (id: string) => {
@@ -46,6 +53,25 @@ export default function DatabasesPage() {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const handleSeed = async () => {
+    if (!seedModalDbId) return;
+    setSeedLoading(true);
+    setSeedResult(null);
+    try {
+      const res = await fetch(`/api/v1/databases/${seedModalDbId}/seed`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(seedFixture === "custom" ? { customSql } : { fixture: seedFixture }),
+      });
+      const data = await res.json();
+      setSeedResult(data);
+    } catch (err: any) {
+      setSeedResult({ success: false, error: err.message || "Network error" });
+    } finally {
+      setSeedLoading(false);
+    }
   };
 
   const handleDelete = async (databaseId: string, name: string) => {
@@ -262,6 +288,15 @@ export default function DatabasesPage() {
                         🗂 Data
                       </Link>
                     )}
+                    {db.provider === "POSTGRES" && db.status === "ACTIVE" && (
+                      <button
+                        onClick={() => { setSeedModalDbId(db.id); setSeedResult(null); setSeedFixture("ecommerce"); setCustomSql(""); }}
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontSize: "0.75rem" }}
+                      >
+                        🌱 Seed Test Data
+                      </button>
+                    )}
                     {canDeleteDb && (
                       <button
                         onClick={() => handleDelete(db.id, db.name)}
@@ -351,6 +386,83 @@ export default function DatabasesPage() {
           and needs that too.
         </div>
       </div>
+
+      {/* Seed Test Data Modal */}
+      {seedModalDbId && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.75)", backdropFilter: "blur(4px)", display: "grid", placeItems: "center", zIndex: 9999, padding: "20px" }}
+          onClick={() => { setSeedModalDbId(null); setSeedResult(null); }}
+        >
+          <div className="card" style={{ width: "100%", maxWidth: "520px" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+              <h3 style={{ margin: 0 }}>🌱 Seed Test Data</h3>
+              <button className="btn btn-ghost btn-sm" onClick={() => { setSeedModalDbId(null); setSeedResult(null); }}>✕</button>
+            </div>
+
+            {seedResult ? (
+              <div>
+                {seedResult.success ? (
+                  <div style={{ padding: "16px", background: "rgba(34,197,94,0.12)", border: "1px solid rgba(34,197,94,0.3)", borderRadius: "var(--radius-md)", color: "#4ade80", marginBottom: "16px" }}>
+                    <strong>✔ Seed complete!</strong>
+                    {seedResult.tablesCreated && seedResult.tablesCreated.length > 0 && (
+                      <div style={{ marginTop: "6px", fontSize: "0.85rem" }}>Tables: <code>{seedResult.tablesCreated.join(", ")}</code></div>
+                    )}
+                    {(seedResult.rowsInserted ?? 0) > 0 && (
+                      <div style={{ fontSize: "0.85rem" }}>Rows inserted: <strong>{seedResult.rowsInserted}</strong></div>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ padding: "12px 14px", background: "rgba(239,68,68,0.15)", border: "1px solid rgba(239,68,68,0.3)", borderRadius: "var(--radius-md)", color: "#f87171", marginBottom: "16px", fontSize: "0.85rem" }}>
+                    <strong>Seed failed:</strong> {seedResult.error}
+                  </div>
+                )}
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <button className="btn btn-secondary btn-sm" onClick={() => setSeedResult(null)}>Seed Again</button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => { setSeedModalDbId(null); setSeedResult(null); }}>Close</button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                <div className="field">
+                  <label>Fixture preset</label>
+                  <select className="input" value={seedFixture} onChange={(e) => setSeedFixture(e.target.value)}>
+                    <option value="ecommerce">E-commerce (users, products, orders — 160 rows)</option>
+                    <option value="blog">Blog (posts, comments — 220 rows)</option>
+                    <option value="saas">SaaS (workspaces, users, subscriptions — 35 rows)</option>
+                    <option value="custom">Custom SQL</option>
+                  </select>
+                </div>
+                {seedFixture === "custom" && (
+                  <div className="field">
+                    <label>Custom SQL</label>
+                    <textarea
+                      className="input"
+                      rows={6}
+                      style={{ fontFamily: "var(--font-mono, monospace)", fontSize: "0.8rem", resize: "vertical" }}
+                      placeholder="CREATE TABLE IF NOT EXISTS ...&#10;INSERT INTO ..."
+                      value={customSql}
+                      onChange={(e) => setCustomSql(e.target.value)}
+                    />
+                  </div>
+                )}
+                <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                  This will create tables (if they don&apos;t exist) and insert sample rows into your database.
+                </div>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+                  <button className="btn btn-secondary" onClick={() => setSeedModalDbId(null)}>Cancel</button>
+                  <button
+                    className="btn btn-primary"
+                    disabled={seedLoading || (seedFixture === "custom" && !customSql.trim())}
+                    onClick={handleSeed}
+                  >
+                    {seedLoading ? "Seeding..." : "🌱 Seed Data"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Code Connection Snippets Card */}
       <div className="card" style={{ marginTop: "32px", padding: "24px" }}>

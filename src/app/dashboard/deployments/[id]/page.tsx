@@ -35,6 +35,9 @@ export default function DeploymentDetailPage() {
   const [liveLogs, setLiveLogs] = useState<LogEntry[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [logFilter, setLogFilter] = useState<"all" | "stdout" | "stderr" | "system">("all");
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
 
   // Queries
   const deploymentQuery = trpc.deployment.byId.useQuery(
@@ -382,6 +385,75 @@ export default function DeploymentDetailPage() {
         </div>
       </section>
 
+      {/* ── Deployment Details (collapsible) ── */}
+      <section className="card" style={{ marginBottom: "20px" }}>
+        <button
+          type="button"
+          onClick={() => setDetailsOpen((v) => !v)}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            background: "none",
+            border: "none",
+            cursor: "pointer",
+            color: "var(--text-secondary)",
+            fontSize: "0.9375rem",
+            fontWeight: 600,
+            padding: 0,
+            width: "100%",
+            textAlign: "left",
+          }}
+        >
+          <span style={{ transition: "transform 0.2s", display: "inline-block", transform: detailsOpen ? "rotate(90deg)" : "rotate(0deg)" }}>▶</span>
+          Deployment Details
+        </button>
+        {detailsOpen && (
+          <div style={{ marginTop: "16px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "14px 24px", fontSize: "0.8375rem" }}>
+            <div>
+              <div style={{ color: "var(--text-muted)", fontSize: "0.75rem", marginBottom: "3px", textTransform: "uppercase" }}>Deployment ID</div>
+              <code style={{ wordBreak: "break-all" }}>{deployment.id}</code>
+            </div>
+            <div>
+              <div style={{ color: "var(--text-muted)", fontSize: "0.75rem", marginBottom: "3px", textTransform: "uppercase" }}>Build ID</div>
+              <code>{deployment.buildId || "—"}</code>
+            </div>
+            <div>
+              <div style={{ color: "var(--text-muted)", fontSize: "0.75rem", marginBottom: "3px", textTransform: "uppercase" }}>Status</div>
+              <span className={`badge ${statusClass(deployment.status)}`} style={{ fontSize: "0.75rem" }}>{deployment.status}</span>
+            </div>
+            <div>
+              <div style={{ color: "var(--text-muted)", fontSize: "0.75rem", marginBottom: "3px", textTransform: "uppercase" }}>Created</div>
+              <span>{new Date(deployment.createdAt).toISOString()}</span>
+            </div>
+            {(deployment as any).completedAt && (deployment as any).startedAt && (
+              <div>
+                <div style={{ color: "var(--text-muted)", fontSize: "0.75rem", marginBottom: "3px", textTransform: "uppercase" }}>Duration</div>
+                <span>{Math.round((new Date((deployment as any).completedAt).getTime() - new Date((deployment as any).startedAt).getTime()) / 1000)}s</span>
+              </div>
+            )}
+            {deployment.cfContainerId && (
+              <div>
+                <div style={{ color: "var(--text-muted)", fontSize: "0.75rem", marginBottom: "3px", textTransform: "uppercase" }}>Container ID</div>
+                <code>{deployment.cfContainerId}</code>
+              </div>
+            )}
+            {(deployment as any).runnerDriver && (
+              <div>
+                <div style={{ color: "var(--text-muted)", fontSize: "0.75rem", marginBottom: "3px", textTransform: "uppercase" }}>Runner Type</div>
+                <span>{(deployment as any).runnerDriver}</span>
+              </div>
+            )}
+            {(deployment as any).exitCode != null && (
+              <div>
+                <div style={{ color: "var(--text-muted)", fontSize: "0.75rem", marginBottom: "3px", textTransform: "uppercase" }}>Exit Code</div>
+                <code style={{ color: (deployment as any).exitCode === 0 ? "#22c55e" : "#f87171" }}>{(deployment as any).exitCode}</code>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
       {/* ── Deployment Logs Section ── */}
       <section className="card">
         <div
@@ -394,7 +466,7 @@ export default function DeploymentDetailPage() {
             marginBottom: "14px",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
             <h2 style={{ margin: 0, fontSize: "1.125rem" }}>Deployment Logs</h2>
             {isRunning && (
               <span className="badge badge-building" style={{ fontSize: "0.6875rem" }}>
@@ -402,8 +474,29 @@ export default function DeploymentDetailPage() {
               </span>
             )}
             <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-              ({allLogs.length} line{allLogs.length === 1 ? "" : "s"})
+              ({allLogs.filter((l) => logFilter === "all" || l.stream === logFilter).length} line{allLogs.length === 1 ? "" : "s"})
             </span>
+            {/* Stream filter buttons */}
+            <div style={{ display: "flex", borderRadius: "6px", overflow: "hidden", border: "1px solid var(--border-subtle)" }}>
+              {(["all", "stdout", "stderr", "system"] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setLogFilter(f)}
+                  style={{
+                    padding: "3px 10px",
+                    fontSize: "0.7rem",
+                    border: "none",
+                    background: logFilter === f ? "var(--brand-accent, #06b6d4)" : "transparent",
+                    color: logFilter === f ? "#000" : "var(--text-muted)",
+                    cursor: "pointer",
+                    fontWeight: logFilter === f ? 700 : 400,
+                  }}
+                >
+                  {f === "all" ? "All" : f === "stdout" ? "Build" : f === "stderr" ? "Runtime" : "System"}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
@@ -464,11 +557,13 @@ export default function DeploymentDetailPage() {
             margin: 0,
           }}
         >
-          {allLogs.length > 0 ? (
-            allLogs.map((log, idx) => {
+          {allLogs.filter((l) => logFilter === "all" || l.stream === logFilter).length > 0 ? (
+            allLogs.filter((l) => logFilter === "all" || l.stream === logFilter).map((log, idx) => {
               const isError = log.stream === "stderr" || log.message.includes("[error]") || log.message.includes("Error:");
               const isSystem = log.stream === "system" || log.message.startsWith("[syncbay]") || log.message.startsWith("[proxy]") || log.message.startsWith("[deploy]");
               const isHealth = log.message.startsWith("[health]");
+              const logKey = log.id || `log_${idx}`;
+              const isExpanded = expandedLogId === logKey;
 
               let color = "#e2e8f0";
               if (isError) color = "#f87171";
@@ -476,11 +571,23 @@ export default function DeploymentDetailPage() {
               else if (isSystem) color = "#38bdf8";
 
               return (
-                <div key={log.id || idx} style={{ display: "flex", gap: "10px", color }}>
-                  <span style={{ color: "#64748b", userSelect: "none", flexShrink: 0 }}>
-                    [{new Date(log.timestamp).toLocaleTimeString()}]
-                  </span>
-                  <span>{log.message}</span>
+                <div
+                  key={logKey}
+                  onClick={() => setExpandedLogId(isExpanded ? null : logKey)}
+                  style={{ display: "flex", flexDirection: "column", gap: "2px", cursor: "pointer", borderRadius: "4px", padding: "1px 4px", background: isExpanded ? "rgba(255,255,255,0.04)" : "transparent" }}
+                >
+                  <div style={{ display: "flex", gap: "10px", color }}>
+                    <span style={{ color: "#64748b", userSelect: "none", flexShrink: 0 }}>
+                      [{new Date(log.timestamp).toLocaleTimeString()}]
+                    </span>
+                    <span>{log.message}</span>
+                  </div>
+                  {isExpanded && (
+                    <div style={{ fontSize: "0.7rem", color: "#64748b", paddingLeft: "10px", paddingBottom: "4px" }}>
+                      <span style={{ marginRight: "16px" }}>ts: {log.timestamp}</span>
+                      <span>stream: <span style={{ color: isError ? "#f87171" : isSystem ? "#38bdf8" : "#4ade80" }}>{log.stream}</span></span>
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -491,6 +598,8 @@ export default function DeploymentDetailPage() {
                   ? "Connecting to runner agent log stream..."
                   : logsQuery.isLoading
                   ? "Loading deployment logs..."
+                  : logFilter !== "all"
+                  ? `No ${logFilter === "stdout" ? "build" : logFilter === "stderr" ? "runtime" : "system"} logs recorded.`
                   : "No logs recorded for this deployment yet."}
               </div>
               <button

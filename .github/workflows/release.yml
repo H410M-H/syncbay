@@ -1,0 +1,135 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]*'
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  discussions: write
+
+jobs:
+  release:
+    name: Create GitHub Release & update CHANGELOG
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract version
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Find previous tag
+        id: prev-tag
+        run: |
+          prev=$(git tag --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+' | sed -n '2p' || echo "")
+          echo "tag=${prev}" >> "$GITHUB_OUTPUT"
+          echo "Previous tag: ${prev:-<none>}"
+
+      - name: Build changelog
+        id: changelog
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          tag="${{ steps.version.outputs.tag }}"
+          prev="${{ steps.prev-tag.outputs.tag }}"
+          date=$(date -u +%Y-%m-%d)
+
+          if [ -n "$prev" ]; then
+            range="$prev..$tag"
+          else
+            range="$tag"
+          fi
+
+          # Categorise commits by conventional-commit prefix
+          features=$(git log "$range" --pretty=format:"- %s" -- | grep -iE '^- (feat|add):' | sed 's/^- feat: /- /; s/^- add: /- /' || true)
+          fixes=$(git log "$range" --pretty=format:"- %s" -- | grep -iE '^- (fix|bug):' | sed 's/^- fix: /- /; s/^- bug: /- /' || true)
+          other=$(git log "$range" --pretty=format:"- %s (%h)" -- | grep -ivE '^- (feat|add|fix|bug|chore|docs|style|test|ci|build):' || true)
+
+          {
+            echo "## [$version] — $date"
+            echo ""
+            if [ -n "$features" ]; then
+              echo "### Features"
+              echo "$features"
+              echo ""
+            fi
+            if [ -n "$fixes" ]; then
+              echo "### Bug fixes"
+              echo "$fixes"
+              echo ""
+            fi
+            if [ -n "$other" ]; then
+              echo "### Other"
+              echo "$other"
+              echo ""
+            fi
+            if [ -n "$prev" ]; then
+              echo "**Full diff:** [$prev...$tag](https://github.com/${{ github.repository }}/compare/$prev...$tag)"
+            fi
+          } > release-notes.md
+
+          cat release-notes.md
+          echo "notes_file=release-notes.md" >> "$GITHUB_OUTPUT"
+
+      - name: Update CHANGELOG.md
+        run: |
+          notes_file="${{ steps.changelog.outputs.notes_file }}"
+          if [ -f CHANGELOG.md ]; then
+            # Prepend new entry after the first line (title)
+            head -1 CHANGELOG.md > CHANGELOG.new.md
+            echo "" >> CHANGELOG.new.md
+            cat "$notes_file" >> CHANGELOG.new.md
+            echo "" >> CHANGELOG.new.md
+            tail -n +2 CHANGELOG.md >> CHANGELOG.new.md
+            mv CHANGELOG.new.md CHANGELOG.md
+          else
+            {
+              echo "# Changelog"
+              echo ""
+              cat "$notes_file"
+            } > CHANGELOG.md
+          fi
+
+      - name: Commit CHANGELOG.md
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update CHANGELOG for ${{ steps.version.outputs.tag }} [skip ci]"
+            git push origin HEAD:main
+          else
+            echo "CHANGELOG already up to date."
+          fi
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.version.outputs.tag }}" \
+            --title "Syncbay ${{ steps.version.outputs.version }}" \
+            --notes-file release-notes.md \
+            --verify-tag
+
+  # ── Trigger production deploy ────────────────────────────────────────────────
+  deploy:
+    name: Trigger production deploy
+    needs: [release]
+    uses: ./.github/workflows/deploy-production.yml
+    secrets: inherit

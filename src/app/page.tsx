@@ -263,27 +263,121 @@ export default function HomePage() {
           <ComparisonTable />
         </div>
 
-        {/* 7. 1-Click Templates Catalog */}
+        {/* 7. Pricing Preview */}
+        <div id="pricing-preview" className="border-b border-white/5 py-24 sm:py-32 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+          <div className="text-center mb-10">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-cyan-500/30 bg-cyan-950/20 text-cyan-400 text-xs font-mono mb-4">
+              <span>💳</span>
+              <span>Simple Pricing · No Per-Seat Fees</span>
+            </div>
+            <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight mb-3">
+              Plans for Every Stage
+            </h2>
+            <p className="text-sm text-zinc-400 max-w-xl mx-auto">
+              Start free, scale with usage. All plans include managed PostgreSQL, Redis, R2 buckets and health-checked zero-downtime deploys.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 max-w-4xl mx-auto">
+            {[
+              {
+                name: "Hobby",
+                price: "Free",
+                credits: "$5 credits/mo",
+                features: ["3 services", "Community support", "syncbay.app subdomain"],
+                highlight: false,
+              },
+              {
+                name: "Pro",
+                price: "$29/mo",
+                credits: "$30 credits/mo",
+                features: ["25 services", "5 members", "Custom domains + TLS"],
+                highlight: true,
+                badge: "Popular",
+              },
+              {
+                name: "Team",
+                price: "$99/mo",
+                credits: "$120 credits/mo",
+                features: ["100 services", "25 members", "Priority support (24h)"],
+                highlight: false,
+              },
+            ].map((plan) => (
+              <div
+                key={plan.name}
+                className="rounded-2xl p-6 flex flex-col"
+                style={{
+                  border: plan.highlight ? "2px solid #06b6d4" : "1px solid rgba(255,255,255,0.08)",
+                  background: plan.highlight
+                    ? "linear-gradient(to bottom, rgba(8,47,54,0.5), rgba(9,9,18,0.9))"
+                    : "rgba(9,9,18,0.5)",
+                  boxShadow: plan.highlight ? "0 0 25px rgba(6,182,212,0.15)" : undefined,
+                  position: "relative",
+                }}
+              >
+                {plan.badge && (
+                  <div
+                    className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider"
+                    style={{ background: "#06b6d4", color: "#000" }}
+                  >
+                    {plan.badge}
+                  </div>
+                )}
+                <div className="text-xs font-mono uppercase tracking-widest mb-1" style={{ color: plan.highlight ? "#22d3ee" : "#71717a" }}>
+                  {plan.name}
+                </div>
+                <div className="text-2xl font-black text-white mb-0.5">{plan.price}</div>
+                <div className="text-xs text-zinc-400 font-mono mb-4">{plan.credits} included</div>
+                <ul className="space-y-1.5 text-xs text-zinc-300 mb-6 flex-1">
+                  {plan.features.map((f) => (
+                    <li key={f} className="flex gap-2">
+                      <span style={{ color: plan.highlight ? "#22d3ee" : "#4ade80" }}>✓</span> {f}
+                    </li>
+                  ))}
+                </ul>
+                <Link
+                  href="/auth/signin"
+                  className="block text-center py-2.5 rounded-xl text-xs font-bold transition-all"
+                  style={
+                    plan.highlight
+                      ? { background: "#06b6d4", color: "#000", boxShadow: "0 0 15px rgba(6,182,212,0.3)" }
+                      : { border: "1px solid rgba(255,255,255,0.12)", color: "#e4e4e7", background: "rgba(255,255,255,0.03)" }
+                  }
+                >
+                  Get Started →
+                </Link>
+              </div>
+            ))}
+          </div>
+
+          <div className="text-center mt-8">
+            <Link href="/pricing" className="text-xs text-cyan-400 hover:text-cyan-300 font-mono transition-colors">
+              See full pricing including usage rates and Enterprise plans →
+            </Link>
+          </div>
+        </div>
+
+        {/* 8. 1-Click Templates Catalog */}
         <div id="templates" className="border-b border-white/5 py-24 sm:py-32 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
           <TemplatesCatalog />
         </div>
 
-        {/* 8. Security */}
+        {/* 9. Security */}
         <div className="border-b border-white/5" style={{ background: "linear-gradient(180deg, rgba(5, 5, 16, 0.8) 0%, rgba(8, 8, 20, 0.4) 100%)" }}>
           <SecurityCompliance />
         </div>
 
-        {/* 9. What You Get & Product Constants */}
+        {/* 10. What You Get & Product Constants */}
         <div className="border-b border-white/5">
           <SocialProof />
         </div>
 
-        {/* 10. Frequently Asked Questions */}
+        {/* 11. Frequently Asked Questions */}
         <div className="border-b border-white/5" style={{ background: "linear-gradient(180deg, rgba(8, 8, 20, 0.4) 0%, rgba(5, 5, 16, 0.8) 100%)" }}>
           <LandingFaq />
         </div>
 
-        {/* 11. 3D Realistic Cyber Call to Action */}
+        {/* 12. 3D Realistic Cyber Call to Action */}
         <div className="py-24 sm:py-32 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto">
           <div
             className="relative rounded-3xl p-12 md:p-16 text-center overflow-hidden"
@@ -357,7 +451,7 @@ export default function HomePage() {
         </div>
       </main>
 
-      {/* 12. Comprehensive Detailed Footer */}
+      {/* 13. Comprehensive Detailed Footer */}
       <LandingFooter />
 
       {/* JSON-LD Structured Data */}

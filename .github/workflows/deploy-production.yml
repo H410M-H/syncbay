@@ -1,0 +1,166 @@
+name: Deploy to Production
+
+# Manual trigger or automatic on push to main (after CI passes).
+# The job runs in the `production` GitHub Environment, which should have a
+# required-reviewers protection rule so every push to main still needs a human
+# to approve before the deployment executes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      skip_smoke_test:
+        description: Skip post-deploy smoke test (emergency use only)
+        required: false
+        default: 'false'
+        type: boolean
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false   # never cancel an in-flight production deploy
+
+permissions:
+  contents: read
+  id-token: write   # for OIDC if migrated from long-lived keys later
+
+jobs:
+  # ── 1. Gate: CI must be green ───────────────────────────────────────────────
+  wait-for-ci:
+    name: Wait for CI to pass
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    if: github.event_name == 'push'
+    steps:
+      - name: Poll CI workflow status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Waiting for CI workflow to complete for $SHA…"
+          for attempt in $(seq 1 70); do
+            status=$(gh api \
+              "repos/$REPO/commits/$SHA/check-suites" \
+              --jq '[.check_suites[] | select(.app.slug == "github-actions")] | map(.conclusion) | unique | if length == 0 then "pending" elif (index("failure") != null or index("cancelled") != null) then "failure" elif all(. == "success" or . == "skipped") then "success" else "pending" end')
+            echo "Attempt $attempt: CI status = $status"
+            case "$status" in
+              success)  echo "CI passed."; exit 0 ;;
+              failure)  echo "CI failed — aborting deploy." >&2; exit 1 ;;
+              *)        sleep 30 ;;
+            esac
+          done
+          echo "Timed out waiting for CI." >&2; exit 1
+
+  # ── 2. Build verification ────────────────────────────────────────────────────
+  build-verify:
+    name: Build verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [wait-for-ci]
+    if: always() && (needs.wait-for-ci.result == 'success' || github.event_name == 'workflow_dispatch')
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
+      NEXTAUTH_SECRET: ci-secret
+      NEXTAUTH_URL: https://syncbay.app
+      NEXT_PUBLIC_APP_URL: https://syncbay.app
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: npm run build
+
+  # ── 3. Deploy ────────────────────────────────────────────────────────────────
+  deploy:
+    name: Deploy to AWS Amplify Gen3
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [build-verify]
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      - name: Install dependencies (for Prisma CLI)
+        run: npm ci
+
+      - name: Check pending migrations
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          npx prisma migrate status || true
+          echo "Migration status checked — migrate deploy runs inside the Amplify build."
+
+      - name: Deploy to Amplify Gen3
+        run: |
+          aws amplifygen3 deploy \
+            --app syncbay \
+            --env production \
+            --region us-east-1
+        env:
+          AWS_DEFAULT_REGION: us-east-1
+
+      - name: Post-deploy smoke test
+        if: ${{ inputs.skip_smoke_test != 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://syncbay.app/api/healthz"
+          for i in 1 2 3; do
+            echo "Smoke test attempt $i…"
+            http_status=$(curl -s -o /dev/null -w "%{http_code}" "$url" --max-time 15)
+            if [ "$http_status" = "200" ]; then
+              echo "Health check passed (HTTP $http_status)."
+              exit 0
+            fi
+            echo "HTTP $http_status — waiting 15 s before retry."
+            sleep 15
+          done
+          echo "Smoke test failed after 3 attempts." >&2
+          exit 1
+
+      - name: Notify failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          gh api repos/$REPO/statuses/$SHA \
+            -f state=failure \
+            -f description="Production deployment failed" \
+            -f context="deploy/production" || true

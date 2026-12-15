@@ -1,0 +1,131 @@
+name: Security Scan
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Every Monday at 02:00 UTC
+    - cron: '0 2 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: security-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  security-events: write   # for CodeQL SARIF upload
+  issues: write            # to open findings issues
+
+jobs:
+  # ── Dependency audit ────────────────────────────────────────────────────────
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: npm audit (control plane)
+        id: audit-main
+        run: |
+          npm audit --audit-level=moderate --json > audit-main.json 2>&1 || true
+          critical=$(jq '.metadata.vulnerabilities.critical // 0' audit-main.json)
+          high=$(jq '.metadata.vulnerabilities.high // 0' audit-main.json)
+          echo "critical=$critical" >> "$GITHUB_OUTPUT"
+          echo "high=$high" >> "$GITHUB_OUTPUT"
+          echo "Control plane: $critical critical, $high high"
+          jq '.vulnerabilities | to_entries[] | select(.value.severity == "critical" or .value.severity == "high") | {package: .key, severity: .value.severity, via: .value.via[0]}' audit-main.json || true
+          # Fail on critical vulnerabilities
+          [ "$critical" -eq 0 ] || { echo "::error::$critical critical vulnerabilities found"; exit 1; }
+
+      - name: npm audit (runner)
+        working-directory: runner
+        run: |
+          npm ci
+          npm audit --audit-level=high --json > ../audit-runner.json 2>&1 || true
+          critical=$(jq '.metadata.vulnerabilities.critical // 0' ../audit-runner.json)
+          echo "Runner: $critical critical"
+          [ "$critical" -eq 0 ] || { echo "::error::Runner has $critical critical vulnerabilities"; exit 1; }
+
+      - name: Prisma schema validation
+        run: |
+          npm run db:generate 2>/dev/null || npx prisma generate
+          npx prisma validate
+
+  # ── Secrets scanning ────────────────────────────────────────────────────────
+  secrets:
+    name: Secrets scan (TruffleHog)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout (full history for secret scan)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: TruffleHog scan
+        uses: trufflesecurity/trufflehog-actions-scan@main
+        with:
+          path: ./
+          base: ${{ github.event.repository.default_branch }}
+          head: HEAD
+          extra_args: --debug --only-verified
+
+  # ── SAST (CodeQL) ──────────────────────────────────────────────────────────
+  codeql:
+    name: CodeQL SAST
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: javascript-typescript
+          queries: security-and-quality
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v3
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:javascript-typescript
+
+  # ── Create issue on failure ──────────────────────────────────────────────────
+  report:
+    name: Open findings issue
+    runs-on: ubuntu-latest
+    needs: [audit, secrets, codeql]
+    if: failure() && github.event_name == 'schedule'
+    permissions:
+      issues: write
+      contents: read
+    steps:
+      - name: Create security findings issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue create \
+            --repo "$REPO" \
+            --title "Security scan findings — $(date -u +%Y-%m-%d)" \
+            --label "security,automated" \
+            --body "$(printf '## Weekly Security Scan Failed\n\nOne or more security checks failed in the scheduled scan.\n\n**Run:** %s\n\n### Next steps\n\n- [ ] Review audit results\n- [ ] Check TruffleHog secret findings\n- [ ] Review CodeQL SAST results\n- [ ] Patch or accept-risk each finding\n' "$RUN_URL")"

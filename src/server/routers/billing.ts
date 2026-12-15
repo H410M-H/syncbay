@@ -27,6 +27,11 @@ import {
 import { StripeNotConfiguredError, getPublicStripeConfig, getStripe, requireStripe } from "@/lib/billing/stripe-client";
 import { PolarNotConfiguredError, getPolarClient } from "@/lib/billing/polar";
 import {
+  createSubscriptionCheckout,
+  cancelSubscription,
+  mapStripeSubscriptionStatus,
+} from "@/lib/billing/subscription-engine";
+import {
   CREDIT_PACKS,
   getPolarProductIdForPack,
   getPublicCreditPacks,
@@ -366,6 +371,77 @@ export const billingRouter = createTRPCRouter({
     return ctx.db.invoice.findMany({
       where: { workspaceId: input.workspaceId },
       orderBy: { createdAt: "desc" },
+    });
+  }),
+
+  // ── Subscription plans (monthly billing via Stripe Checkout) ──────────────
+
+  /** Returns the workspace's current subscription plan and status. */
+  getSubscription: protectedProcedure.input(workspaceInput).query(async ({ ctx, input }) => {
+    await assertMember(ctx.db, ctx.session.user.id, input.workspaceId);
+    const ws = await ctx.db.workspace.findUnique({
+      where: { id: input.workspaceId },
+      select: {
+        subscriptionPlanKey: true,
+        subscriptionStatus: true,
+        subscriptionCurrentPeriodEnd: true,
+        stripeSubscriptionId: true,
+      },
+    });
+    if (!ws) throw new TRPCError({ code: "NOT_FOUND" });
+    return {
+      planKey: ws.subscriptionPlanKey ?? "hobby",
+      status: ws.subscriptionStatus ?? null,
+      currentPeriodEnd: ws.subscriptionCurrentPeriodEnd ?? null,
+      hasSubscription: !!ws.stripeSubscriptionId,
+    };
+  }),
+
+  /** Creates a Stripe Checkout session for a monthly subscription plan. */
+  createSubscriptionCheckout: protectedProcedure
+    .input(
+      z.object({
+        workspaceId: z.string().min(1),
+        planKey: z.enum(["pro", "team"]),
+      }).strict()
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
+      const stripe = requireStripe();
+
+      const appUrl = (
+        process.env.NEXT_PUBLIC_APP_URL ??
+        process.env.NEXTAUTH_URL ??
+        "http://localhost:3000"
+      ).replace(/\/$/, "");
+
+      return guard(async () => {
+        const { ensureStripeCustomer } = await import("@/lib/billing/payment-engine");
+        const customerId = await ensureStripeCustomer(ctx.db, stripe, input.workspaceId);
+        const result = await createSubscriptionCheckout({
+          workspaceId: input.workspaceId,
+          planKey: input.planKey,
+          stripeCustomerId: customerId,
+          successUrl: `${appUrl}/dashboard/billing?subscription=success`,
+          cancelUrl: `${appUrl}/pricing`,
+        });
+        return { url: result.url };
+      });
+    }),
+
+  /** Cancels a subscription at period end. */
+  cancelSubscription: protectedProcedure.input(workspaceInput).mutation(async ({ ctx, input }) => {
+    await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
+    return guard(async () => {
+      const ws = await ctx.db.workspace.findUnique({
+        where: { id: input.workspaceId },
+        select: { stripeSubscriptionId: true },
+      });
+      if (!ws?.stripeSubscriptionId) {
+        throw new BillingError("No active subscription found", "NOT_FOUND");
+      }
+      await cancelSubscription(ws.stripeSubscriptionId);
+      return { canceled: true, message: "Subscription will cancel at the end of the current billing period." };
     });
   }),
 

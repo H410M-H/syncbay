@@ -6,22 +6,90 @@ import { trpc } from "@/lib/trpc-client";
 import { useDashboard } from "../dashboard-shell";
 import { BackButton } from "@/components/ui/back-button";
 
-function BucketObjects({ bucketId }: { bucketId: string }) {
-  const { data, isLoading, error } = trpc.bucket.listObjects.useQuery({ bucketId, limit: 50 });
-  if (isLoading) return <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>Listing objects from R2...</div>;
-  if (error) return <div style={{ fontSize: "0.8125rem", color: "var(--status-crashed)" }}>{error.message}</div>;
-  if (!data || data.objects.length === 0) {
-    return <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>This bucket is empty.</div>;
-  }
+function BucketPanel({ bucketId, endpoint }: { bucketId: string; endpoint?: string | null }) {
+  const { data, isLoading, error, refetch } = trpc.bucket.listObjects.useQuery({ bucketId, limit: 50 });
+  const generateUrlMutation = trpc.bucket.generatePresignedUrl.useMutation();
+  const [uploadKey, setUploadKey] = useState("");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const totalSize = data?.objects.reduce((s, o) => s + (o.size ?? 0), 0) ?? 0;
+  const count = data?.objects.length ?? 0;
+
+  const handleUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!uploadFile || !uploadKey.trim()) return;
+    setUploading(true);
+    setUploadStatus(null);
+    try {
+      const { url } = await generateUrlMutation.mutateAsync({ bucketId, key: uploadKey.trim(), operation: "put", expiresInSeconds: 300 });
+      const res = await fetch(url, { method: "PUT", body: uploadFile, headers: { "Content-Type": uploadFile.type || "application/octet-stream" } });
+      if (!res.ok) throw new Error(`Upload failed: HTTP ${res.status}`);
+      setUploadStatus(`✔ Uploaded "${uploadKey}" (${(uploadFile.size / 1024).toFixed(1)} KB)`);
+      setUploadFile(null);
+      setUploadKey("");
+      refetch();
+    } catch (err: any) {
+      setUploadStatus(`✗ ${err.message}`);
+    } finally {
+      setUploading(false);
+    }
+  };
+
   return (
-    <div style={{ fontSize: "0.8125rem", fontFamily: "var(--font-mono, monospace)" }}>
-      {data.objects.map((o) => (
-        <div key={o.key} style={{ display: "flex", justifyContent: "space-between", gap: "12px", padding: "2px 0" }}>
-          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{o.key}</span>
-          <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>{o.size.toLocaleString()} B</span>
+    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+      {/* Stats row */}
+      {!isLoading && !error && (
+        <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+          {count} object{count !== 1 ? "s" : ""} · {(totalSize / 1024 / 1024).toFixed(2)} MB
+          {data?.isTruncated ? " (showing first 50)" : ""}
         </div>
-      ))}
-      {data.isTruncated && <div style={{ color: "var(--text-muted)" }}>… more objects not shown</div>}
+      )}
+
+      {/* Object list */}
+      {isLoading && <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>Listing objects from R2...</div>}
+      {error && <div style={{ fontSize: "0.8125rem", color: "var(--status-crashed)" }}>{error.message}</div>}
+      {!isLoading && !error && count === 0 && (
+        <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>This bucket is empty.</div>
+      )}
+      {!isLoading && !error && count > 0 && (
+        <div style={{ fontSize: "0.8125rem", fontFamily: "var(--font-mono, monospace)" }}>
+          {data!.objects.map((o) => (
+            <div key={o.key} style={{ display: "flex", justifyContent: "space-between", gap: "12px", padding: "2px 0" }}>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{o.key}</span>
+              <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>{o.size.toLocaleString()} B</span>
+            </div>
+          ))}
+          {data?.isTruncated && <div style={{ color: "var(--text-muted)" }}>… more objects not shown</div>}
+        </div>
+      )}
+
+      {/* Upload form */}
+      <form onSubmit={handleUpload} style={{ display: "flex", flexDirection: "column", gap: "8px", paddingTop: "8px", borderTop: "1px solid var(--border-subtle)" }}>
+        <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-secondary)" }}>Upload file</div>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+          <input
+            type="text"
+            className="input"
+            placeholder="Object key (e.g. uploads/image.png)"
+            value={uploadKey}
+            onChange={(e) => setUploadKey(e.target.value)}
+            style={{ flex: "1 1 180px", fontSize: "0.8rem" }}
+          />
+          <input
+            type="file"
+            style={{ fontSize: "0.8rem", color: "var(--text-secondary)", flex: "1 1 160px" }}
+            onChange={(e) => { setUploadFile(e.target.files?.[0] ?? null); if (!uploadKey && e.target.files?.[0]) setUploadKey(e.target.files[0].name); }}
+          />
+          <button type="submit" className="btn btn-primary btn-sm" disabled={uploading || !uploadFile || !uploadKey.trim()} style={{ fontSize: "0.75rem" }}>
+            {uploading ? "Uploading..." : "Upload"}
+          </button>
+        </div>
+        {uploadStatus && (
+          <div style={{ fontSize: "0.8rem", color: uploadStatus.startsWith("✔") ? "#4ade80" : "#f87171" }}>{uploadStatus}</div>
+        )}
+      </form>
     </div>
   );
 }
@@ -297,21 +365,29 @@ export default function BucketsPage() {
                     <span style={{ color: "var(--text-primary)" }}>{b.r2BucketRef}</span>
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                     <span style={{ color: "var(--text-muted)" }}>ACCESS: </span>
-                    <span>private · share objects with presigned URLs</span>
+                    <span>private · share via presigned URLs</span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ fontSize: "0.75rem" }}
+                      onClick={() => copyToClipboard(`s3://${b.r2BucketRef}@${b.endpoint ?? ""}`, `conn-${b.id}`)}
+                    >
+                      {copiedKey === `conn-${b.id}` ? "✓ Copied" : "📋 Copy R2 URI"}
+                    </button>
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
                       style={{ fontSize: "0.75rem", marginLeft: "auto" }}
                       onClick={() => setOpenObjectsFor(openObjectsFor === b.id ? null : b.id)}
                     >
-                      {openObjectsFor === b.id ? "Hide objects" : "Browse objects"}
+                      {openObjectsFor === b.id ? "▲ Hide" : "▼ Browse & Upload"}
                     </button>
                   </div>
                   {openObjectsFor === b.id && (
                     <div style={{ gridColumn: "1 / -1" }}>
-                      <BucketObjects bucketId={b.id} />
+                      <BucketPanel bucketId={b.id} endpoint={b.endpoint} />
                     </div>
                   )}
                 </div>

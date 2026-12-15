@@ -12,6 +12,7 @@
 import type { PrismaClient } from "@prisma/client";
 import type Stripe from "stripe";
 import { applyPaymentIntent, applyStripeInvoice, completeSetupIntent } from "./payment-engine";
+import { mapStripeSubscriptionStatus } from "./subscription-engine";
 
 type Db = PrismaClient;
 
@@ -67,6 +68,86 @@ async function dispatch(db: Db, stripe: Stripe, event: Stripe.Event): Promise<St
       const res = await applyStripeInvoice(db, event.data.object as Stripe.Invoice, "payment_failed");
       return { status: res.matched ? "processed" : "ignored", detail: res };
     }
+    // ── Subscription lifecycle ───────────────────────────────────────────────
+
+    case "checkout.session.completed": {
+      const session = event.data.object as Stripe.Checkout.Session;
+      if (session.mode !== "subscription") return { status: "ignored", detail: "not a subscription checkout" };
+      const workspaceId = session.metadata?.workspaceId;
+      const planKey = session.metadata?.planKey;
+      if (!workspaceId || !planKey) return { status: "ignored", detail: "missing metadata" };
+
+      const subId = typeof session.subscription === "string" ? session.subscription : session.subscription?.id;
+      if (!subId) return { status: "ignored", detail: "no subscription id" };
+
+      let periodEnd: Date | null = null;
+      try {
+        const sub = await stripe.subscriptions.retrieve(subId);
+        periodEnd = new Date((sub as any).current_period_end * 1000);
+        await db.workspace.update({
+          where: { id: workspaceId },
+          data: {
+            subscriptionPlanKey: planKey,
+            stripeSubscriptionId: subId,
+            subscriptionStatus: mapStripeSubscriptionStatus(sub.status),
+            subscriptionCurrentPeriodEnd: periodEnd,
+          },
+        });
+      } catch (err) {
+        // If workspace update fails we still want Stripe to know we got the event
+        console.error("[stripe-webhook] failed to update workspace subscription", err);
+        throw err;
+      }
+      return { status: "processed", detail: { workspaceId, planKey, subId } };
+    }
+
+    case "customer.subscription.updated": {
+      const sub = event.data.object as Stripe.Subscription;
+      const workspaceId = sub.metadata?.workspaceId;
+      if (!workspaceId) {
+        // Fallback: find workspace by stripeSubscriptionId
+        const ws = await db.workspace.findUnique({ where: { stripeSubscriptionId: sub.id }, select: { id: true } });
+        if (!ws) return { status: "ignored", detail: "no workspace for subscription" };
+        await db.workspace.update({
+          where: { id: ws.id },
+          data: {
+            subscriptionStatus: mapStripeSubscriptionStatus(sub.status),
+            subscriptionCurrentPeriodEnd: new Date((sub as any).current_period_end * 1000),
+            subscriptionPlanKey: sub.metadata?.planKey ?? undefined,
+          },
+        });
+        return { status: "processed" };
+      }
+      await db.workspace.update({
+        where: { id: workspaceId },
+        data: {
+          subscriptionStatus: mapStripeSubscriptionStatus(sub.status),
+          subscriptionCurrentPeriodEnd: new Date((sub as any).current_period_end * 1000),
+          subscriptionPlanKey: sub.metadata?.planKey ?? undefined,
+        },
+      });
+      return { status: "processed" };
+    }
+
+    case "customer.subscription.deleted": {
+      const sub = event.data.object as Stripe.Subscription;
+      const workspaceId = sub.metadata?.workspaceId;
+      const ws = workspaceId
+        ? { id: workspaceId }
+        : await db.workspace.findUnique({ where: { stripeSubscriptionId: sub.id }, select: { id: true } });
+      if (!ws) return { status: "ignored", detail: "no workspace for subscription" };
+      await db.workspace.update({
+        where: { id: ws.id },
+        data: {
+          subscriptionStatus: "canceled",
+          subscriptionPlanKey: null,
+          stripeSubscriptionId: null,
+          subscriptionCurrentPeriodEnd: null,
+        },
+      });
+      return { status: "processed" };
+    }
+
     default:
       return { status: "ignored", detail: `unhandled event type ${event.type}` };
   }

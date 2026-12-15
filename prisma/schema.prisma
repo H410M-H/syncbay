@@ -166,6 +166,11 @@ model Workspace {
   spendingCapCents   Int?
   stripeCustomerId   String?   @unique // Team D: lets Stripe webhooks map customer → workspace
   polarCustomerId    String?   @unique // Polar.sh customer mapping for prepaid compute credit top-ups
+  // Subscription plan (monthly billing via Stripe Checkout)
+  subscriptionPlanKey          String?   // "hobby" | "pro" | "team" | "enterprise"
+  stripeSubscriptionId         String?   @unique
+  subscriptionStatus           String?   // "active" | "trialing" | "past_due" | "canceled" | "incomplete"
+  subscriptionCurrentPeriodEnd DateTime?
   creditBalance      Int       @default(0)
   creditBalanceCents Int       @default(0)
   // Team B — spending-cap notification state (once per calendar month)

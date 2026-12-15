@@ -5,7 +5,7 @@ import type { UsageResourceType } from "@prisma/client";
 import Link from "next/link";
 import { AsciiBackground } from "@/components/ui/ascii-background";
 import { BrandLogo } from "@/components/ui/brand-logo";
-import { USAGE_RATE_CARD, estimateCostCents, formatRateDollars } from "@/lib/billing/pricing";
+import { USAGE_RATE_CARD, estimateCostCents, formatRateDollars, SUBSCRIPTION_PLANS } from "@/lib/billing/pricing";
 
 /** Resources the hourly metering job records today (src/lib/usage/metering.ts). */
 const METERED: UsageResourceType[] = ["CPU_ACTIVE_SECONDS", "MEMORY_GIB_HOURS", "EGRESS_GB"];
@@ -46,6 +46,9 @@ export default function PricingPage() {
             <Link href="/" className="hover:text-white transition-colors">
               Platform
             </Link>
+            <a href="#plans" className="hover:text-white transition-colors">
+              Plans
+            </a>
             <a href="#rates" className="hover:text-white transition-colors">
               Rate Card
             </a>
@@ -209,6 +212,141 @@ export default function PricingPage() {
             </a>
           </div>
         </div>
+
+        {/* ── SUBSCRIPTION PLANS ── */}
+        <section id="plans">
+          <div className="text-center mb-10">
+            <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">Monthly Plans</h2>
+            <p className="text-xs sm:text-sm text-zinc-400 mt-2">
+              Subscribe for included compute credits each month, then pay usage-based rates above your allowance.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {SUBSCRIPTION_PLANS.map((plan) => {
+              const isPro = plan.key === "pro";
+              const isEnterprise = plan.key === "enterprise";
+              const priceLabel =
+                plan.monthlyPriceCents === 0
+                  ? "Free"
+                  : plan.monthlyPriceCents === -1
+                  ? "Custom"
+                  : `$${(plan.monthlyPriceCents / 100).toFixed(0)}/mo`;
+              const creditsLabel =
+                plan.includedCreditsCents === -1
+                  ? "Unlimited"
+                  : `$${(plan.includedCreditsCents / 100).toFixed(0)} credits/mo`;
+
+              return (
+                <div
+                  key={plan.key}
+                  className="rounded-2xl p-6 flex flex-col justify-between relative"
+                  style={{
+                    border: isPro ? "2px solid #06b6d4" : "1px solid rgb(39,39,42)",
+                    background: isPro
+                      ? "linear-gradient(to bottom, rgba(8,47,54,0.6), rgba(9,9,18,0.95))"
+                      : "rgba(9,9,18,0.8)",
+                    boxShadow: isPro ? "0 0 30px rgba(6,182,212,0.2)" : undefined,
+                  }}
+                >
+                  {plan.badge && (
+                    <div
+                      className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider"
+                      style={{
+                        background: isPro ? "#06b6d4" : "rgb(168,85,247)",
+                        color: "#000",
+                      }}
+                    >
+                      {plan.badge}
+                    </div>
+                  )}
+
+                  <div>
+                    <div
+                      className="text-xs uppercase tracking-widest font-mono mb-1"
+                      style={{ color: isPro ? "#22d3ee" : "rgb(161,161,170)" }}
+                    >
+                      {plan.name}
+                    </div>
+                    <div className="text-3xl font-black text-white font-sans mb-1">{priceLabel}</div>
+                    <div className="text-xs text-zinc-400 font-mono mb-5">{creditsLabel} included</div>
+
+                    <ul
+                      className="space-y-2 text-xs font-sans border-t pt-5"
+                      style={{ borderColor: isPro ? "rgba(6,182,212,0.3)" : "rgb(39,39,42)" }}
+                    >
+                      <li className="flex gap-2 items-start">
+                        <span style={{ color: isPro ? "#22d3ee" : "#4ade80" }}>✓</span>
+                        <span className="text-zinc-300">
+                          {plan.maxServices === -1 ? "Unlimited services" : `Up to ${plan.maxServices} services`}
+                        </span>
+                      </li>
+                      <li className="flex gap-2 items-start">
+                        <span style={{ color: isPro ? "#22d3ee" : "#4ade80" }}>✓</span>
+                        <span className="text-zinc-300">
+                          {plan.maxMembers === -1 ? "Unlimited members" : `${plan.maxMembers} workspace member${plan.maxMembers > 1 ? "s" : ""}`}
+                        </span>
+                      </li>
+                      <li className="flex gap-2 items-start">
+                        <span style={{ color: plan.customDomains ? (isPro ? "#22d3ee" : "#4ade80") : "rgb(161,161,170)" }}>
+                          {plan.customDomains ? "✓" : "✕"}
+                        </span>
+                        <span className={plan.customDomains ? "text-zinc-300" : "text-zinc-500"}>Custom domains</span>
+                      </li>
+                      <li className="flex gap-2 items-start">
+                        <span style={{ color: isPro ? "#22d3ee" : "#4ade80" }}>✓</span>
+                        <span className="text-zinc-300">{plan.supportLevel} support</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <div className="mt-6">
+                    {isEnterprise ? (
+                      <a
+                        href="mailto:sales@syncbay.app"
+                        className="block text-center py-3 px-4 rounded-xl text-xs font-bold transition-colors"
+                        style={{
+                          border: "1px solid rgb(63,63,70)",
+                          color: "#f4f4f5",
+                          background: "rgba(255,255,255,0.04)",
+                        }}
+                      >
+                        Contact Sales →
+                      </a>
+                    ) : (
+                      <Link
+                        href="/auth/signin"
+                        className="block text-center py-3 px-4 rounded-xl text-xs font-bold transition-all"
+                        style={
+                          isPro
+                            ? {
+                                background: "#06b6d4",
+                                color: "#000",
+                                boxShadow: "0 0 18px rgba(6,182,212,0.4)",
+                              }
+                            : {
+                                border: "1px solid rgb(63,63,70)",
+                                color: "#f4f4f5",
+                                background: "rgba(255,255,255,0.04)",
+                              }
+                        }
+                      >
+                        Get Started →
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <p className="text-center text-xs text-zinc-500 mt-6 font-mono">
+            All plans include usage-based billing above included credits · No per-seat fees ·{" "}
+            <a href="mailto:support@syncbay.app" className="hover:text-zinc-300 underline underline-offset-2">
+              Questions?
+            </a>
+          </p>
+        </section>
 
         {/* ── RATE CARD ── */}
         <section id="rates" className="rounded-3xl border border-zinc-800 bg-zinc-950/90 p-8 sm:p-12">

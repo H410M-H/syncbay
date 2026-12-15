@@ -1,0 +1,82 @@
+name: Database Migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
+      dry_run:
+        description: Dry run (status only, no changes)
+        required: false
+        type: boolean
+        default: true
+
+concurrency:
+  # Only one migration may run at a time per environment.
+  group: db-migrate-${{ inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    name: Prisma migrate — ${{ inputs.environment }}${{ inputs.dry_run == 'true' && ' (dry run)' || '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # Production runs in the protected `production` environment (requires manual approval).
+    # Staging runs in `staging` without a gate.
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Migration status
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          echo "## Migration status — ${{ inputs.environment }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "" | tee -a "$GITHUB_STEP_SUMMARY"
+          npx prisma migrate status 2>&1 | tee migrate-status.txt
+          cat migrate-status.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply migrations
+        if: ${{ inputs.dry_run == false }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          echo "" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "## Applying migrations" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "" | tee -a "$GITHUB_STEP_SUMMARY"
+          npx prisma migrate deploy 2>&1 | tee migrate-deploy.txt
+          cat migrate-deploy.txt >> "$GITHUB_STEP_SUMMARY"
+          echo "" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "✅ Migrations applied successfully at $(date -u +%Y-%m-%dT%H:%M:%SZ)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Dry run summary
+        if: ${{ inputs.dry_run == true }}
+        run: |
+          echo "" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "ℹ️ **Dry run** — no changes were applied. Re-run with \`dry_run: false\` to apply." | tee -a "$GITHUB_STEP_SUMMARY"

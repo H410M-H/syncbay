@@ -1,0 +1,187 @@
+name: PR Preview & Quality Gates
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+# Never run from forks against secrets — this workflow posts comments but
+# does not access any secrets, so it is safe to run from forks too.
+concurrency:
+  group: pr-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  quality:
+    name: Quality gates & PR report
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
+      NEXTAUTH_SECRET: ci-secret
+      NEXTAUTH_URL: https://syncbay.app
+      NEXT_PUBLIC_APP_URL: https://syncbay.app
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # needed for diff stats
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Type-check
+        id: typecheck
+        run: |
+          set +e
+          npx tsc --noEmit 2>&1 | tee tsc-output.txt
+          tsc_exit=${PIPESTATUS[0]}
+          error_count=$(grep -c 'error TS' tsc-output.txt 2>/dev/null || echo 0)
+          echo "exit_code=$tsc_exit" >> "$GITHUB_OUTPUT"
+          echo "error_count=$error_count" >> "$GITHUB_OUTPUT"
+          exit $tsc_exit
+
+      - name: Dead code (knip)
+        id: knip
+        if: always()
+        run: |
+          set +e
+          npx knip --no-progress 2>&1 | tee knip-output.txt
+          knip_exit=${PIPESTATUS[0]}
+          issue_count=$(grep -c '^' knip-output.txt 2>/dev/null || echo 0)
+          echo "exit_code=$knip_exit" >> "$GITHUB_OUTPUT"
+          echo "issue_count=$issue_count" >> "$GITHUB_OUTPUT"
+          exit $knip_exit
+
+      - name: Lint
+        id: lint
+        if: always()
+        run: |
+          set +e
+          npm run lint 2>&1 | tee lint-output.txt
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        id: build
+        if: always()
+        run: |
+          set +e
+          npm run build 2>&1 | tail -20 | tee build-output.txt
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Diff stats
+        id: diff
+        if: always()
+        run: |
+          base="${{ github.event.pull_request.base.sha }}"
+          head="${{ github.event.pull_request.head.sha }}"
+          files=$(git diff --name-only "$base"..."$head" | wc -l | tr -d ' ')
+          additions=$(git diff --stat "$base"..."$head" | tail -1 | grep -oP '\d+ insertion' | grep -oP '\d+' || echo 0)
+          deletions=$(git diff --stat "$base"..."$head" | tail -1 | grep -oP '\d+ deletion' | grep -oP '\d+' || echo 0)
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+          echo "additions=$additions" >> "$GITHUB_OUTPUT"
+          echo "deletions=$deletions" >> "$GITHUB_OUTPUT"
+
+      - name: Post PR comment
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          TSC_EXIT: ${{ steps.typecheck.outputs.exit_code }}
+          TSC_ERRORS: ${{ steps.typecheck.outputs.error_count }}
+          KNIP_EXIT: ${{ steps.knip.outputs.exit_code }}
+          LINT_EXIT: ${{ steps.lint.outputs.exit_code }}
+          BUILD_EXIT: ${{ steps.build.outputs.exit_code }}
+          FILES: ${{ steps.diff.outputs.files }}
+          ADDITIONS: ${{ steps.diff.outputs.additions }}
+          DELETIONS: ${{ steps.diff.outputs.deletions }}
+        with:
+          script: |
+            const icon = (exit) => exit === '0' ? '✅' : '❌';
+            const tscErrors = process.env.TSC_ERRORS || '0';
+            const tscDetail = process.env.TSC_EXIT === '0'
+              ? 'No type errors'
+              : `${tscErrors} error(s) — see logs`;
+
+            const allPassed = ['TSC_EXIT','LINT_EXIT','BUILD_EXIT'].every(k => process.env[k] === '0');
+            const statusLine = allPassed
+              ? '**All quality gates passed.** 🚀'
+              : '**One or more quality gates failed.** Please fix before merging.';
+
+            const body = [
+              `## PR Quality Gates`,
+              '',
+              statusLine,
+              '',
+              `| Check | Status | Details |`,
+              `|---|---|---|`,
+              `| TypeScript | ${icon(process.env.TSC_EXIT)} | ${tscDetail} |`,
+              `| ESLint | ${icon(process.env.LINT_EXIT)} | ${process.env.LINT_EXIT === '0' ? 'No lint errors' : 'Lint errors found — see logs'} |`,
+              `| Knip (dead code) | ${icon(process.env.KNIP_EXIT)} | ${process.env.KNIP_EXIT === '0' ? 'Clean' : 'Unused exports/files found'} |`,
+              `| Build | ${icon(process.env.BUILD_EXIT)} | ${process.env.BUILD_EXIT === '0' ? 'Build succeeded' : 'Build failed — see logs'} |`,
+              '',
+              `**Diff:** ${process.env.FILES} files changed · +${process.env.ADDITIONS} −${process.env.DELETIONS}`,
+              '',
+              `<sub>Run: [#${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})</sub>`,
+            ].join('\n');
+
+            // Find existing bot comment and update it, or create a new one.
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existing = comments.find(c =>
+              c.user.type === 'Bot' && c.body.includes('## PR Quality Gates')
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
+
+            // Apply ci:passing / ci:failing label
+            const label = allPassed ? 'ci:passing' : 'ci:failing';
+            const removeLabel = allPassed ? 'ci:failing' : 'ci:passing';
+            try {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                labels: [label],
+              });
+              await github.rest.issues.removeLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                name: removeLabel,
+              }).catch(() => {/* label may not exist */});
+            } catch (e) {
+              // Label creation may fail if it doesn't exist — non-fatal.
+              console.log('Label update skipped:', e.message);
+            }

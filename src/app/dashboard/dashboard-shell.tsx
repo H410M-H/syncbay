@@ -52,6 +52,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
   // Collapsible & Mobile states
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [isSidebarHoverExpanded, setIsSidebarHoverExpanded] = useState(false);
 
   // Invite modal state
   const [inviteEmail, setInviteEmail] = useState("");
@@ -327,6 +328,9 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
     });
   };
 
+  // Effective collapsed state: pinned collapsed but hover-expanded shows full sidebar
+  const effectiveCollapsed = isCollapsed && !isSidebarHoverExpanded;
+
   const isNavActive = (href: string) => {
     if (href === "/dashboard") {
       return pathname === "/dashboard" || !!slugInPath;
@@ -557,9 +561,14 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
         </header>
 
         {/* ── Modern Collapsible Desktop Sidebar ── */}
-        <nav className={`sidebar ${isCollapsed ? "is-collapsed" : ""}`}>
+        <nav
+          className={`sidebar ${effectiveCollapsed ? "is-collapsed" : ""}`}
+          onMouseEnter={() => { if (isCollapsed) setIsSidebarHoverExpanded(true); }}
+          onMouseLeave={() => setIsSidebarHoverExpanded(false)}
+          style={isSidebarHoverExpanded ? { position: "absolute", zIndex: 50, top: 0, left: 0, height: "100%", boxShadow: "4px 0 24px rgba(0,0,0,0.5)" } : undefined}
+        >
           {/* Dynamic Workspace Selector */}
-          {!isCollapsed ? (
+          {!effectiveCollapsed ? (
             <div style={{ position: "relative", marginBottom: "12px" }} ref={sidebarDropdownRef}>
               <button
                 onClick={() => setSidebarDropdownOpen(!sidebarDropdownOpen)}
@@ -787,7 +796,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           >
             <span className="nav-icon">⬡</span>
             <span className="sidebar-label-text">Overview</span>
-            {isCollapsed && <span className="sidebar-tooltip">Overview</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Overview</span>}
           </Link>
           <Link
             href="/dashboard/projects"
@@ -795,7 +804,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           >
             <span className="nav-icon">◫</span>
             <span className="sidebar-label-text">Projects</span>
-            {isCollapsed && <span className="sidebar-tooltip">Projects</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Projects</span>}
           </Link>
           <Link
             href="/dashboard/services"
@@ -803,7 +812,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           >
             <span className="nav-icon">⚡</span>
             <span className="sidebar-label-text">Services</span>
-            {isCollapsed && <span className="sidebar-tooltip">Services</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Services</span>}
           </Link>
           <Link
             href="/dashboard/databases"
@@ -811,7 +820,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           >
             <span className="nav-icon">🐘</span>
             <span className="sidebar-label-text">Databases</span>
-            {isCollapsed && <span className="sidebar-tooltip">Databases</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Databases</span>}
           </Link>
           <Link
             href="/dashboard/buckets"
@@ -819,7 +828,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           >
             <span className="nav-icon">🪣</span>
             <span className="sidebar-label-text">Buckets</span>
-            {isCollapsed && <span className="sidebar-tooltip">Buckets</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Buckets</span>}
           </Link>
           <Link
             href="/dashboard/crons"
@@ -827,7 +836,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           >
             <span className="nav-icon">⏱️</span>
             <span className="sidebar-label-text">Smart Crons</span>
-            {isCollapsed && <span className="sidebar-tooltip">Smart Crons</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Smart Crons</span>}
           </Link>
 
           <span className="nav-section-label" style={{ marginTop: "12px" }}>
@@ -836,17 +845,17 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           <Link href="/dashboard/projects" className={`nav-item ${isNavActive("/dashboard/projects") ? "active" : ""}`}>
             <span className="nav-icon">◫</span>
             <span className="sidebar-label-text">Deployments</span>
-            {isCollapsed && <span className="sidebar-tooltip">Deployments</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Deployments</span>}
           </Link>
           <Link href="/dashboard/services" className={`nav-item ${isNavActive("/dashboard/services") ? "active" : ""}`}>
             <span className="nav-icon">⌁</span>
             <span className="sidebar-label-text">Logs &amp; Activity</span>
-            {isCollapsed && <span className="sidebar-tooltip">Logs &amp; Activity</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Logs &amp; Activity</span>}
           </Link>
           <Link href="/dashboard/databases" className={`nav-item ${isNavActive("/dashboard/databases") ? "active" : ""}`}>
             <span className="nav-icon">◉</span>
             <span className="sidebar-label-text">Data &amp; Storage</span>
-            {isCollapsed && <span className="sidebar-tooltip">Data &amp; Storage</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Data &amp; Storage</span>}
           </Link>
 
           <span className="nav-section-label" style={{ marginTop: "12px" }}>
@@ -858,7 +867,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           >
             <span className="nav-icon">⚙</span>
             <span className="sidebar-label-text">Settings</span>
-            {isCollapsed && <span className="sidebar-tooltip">Settings</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Settings</span>}
           </Link>
           <Link
             href="/dashboard/members"
@@ -866,7 +875,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           >
             <span className="nav-icon">◎</span>
             <span className="sidebar-label-text">Members</span>
-            {isCollapsed && <span className="sidebar-tooltip">Team Members</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Team Members</span>}
           </Link>
           <Link
             href="/dashboard/usage"
@@ -874,7 +883,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           >
             <span className="nav-icon">⬟</span>
             <span className="sidebar-label-text">Usage &amp; Billing</span>
-            {isCollapsed && <span className="sidebar-tooltip">Usage &amp; Billing</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Usage &amp; Billing</span>}
           </Link>
           <Link
             href="/dashboard/audit"
@@ -882,13 +891,13 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           >
             <span className="nav-icon">⊟</span>
             <span className="sidebar-label-text">Audit Log</span>
-            {isCollapsed && <span className="sidebar-tooltip">Audit Log</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Audit Log</span>}
           </Link>
           {staffMe && (
             <Link href="/admin" className="nav-item">
               <span className="nav-icon">🛡</span>
               <span className="sidebar-label-text">Staff console</span>
-              {isCollapsed && <span className="sidebar-tooltip">Staff console</span>}
+              {effectiveCollapsed && <span className="sidebar-tooltip">Staff console</span>}
             </Link>
           )}
 
@@ -899,7 +908,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
             <span className="badge badge-active" style={{ fontSize: "0.6rem", marginLeft: "auto", padding: "1px 5px" }}>
               BEST VALUE
             </span>
-            {isCollapsed && <span className="sidebar-tooltip">Plans &amp; Pricing (Competitor Comparison)</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Plans &amp; Pricing (Competitor Comparison)</span>}
           </Link>
 
           <span className="nav-section-label" style={{ marginTop: "12px" }}>
@@ -908,22 +917,22 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           <Link href="/dashboard/projects/new" className="nav-item">
             <span className="nav-icon">＋</span>
             <span className="sidebar-label-text">New Project</span>
-            {isCollapsed && <span className="sidebar-tooltip">New Project</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">New Project</span>}
           </Link>
           <Link href="/dashboard/services/new" className="nav-item">
             <span className="nav-icon">⚡</span>
             <span className="sidebar-label-text">New Service</span>
-            {isCollapsed && <span className="sidebar-tooltip">New Service</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">New Service</span>}
           </Link>
           <Link href="/dashboard/databases/new" className="nav-item">
             <span className="nav-icon">🐘</span>
             <span className="sidebar-label-text">New Database</span>
-            {isCollapsed && <span className="sidebar-tooltip">New Database</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">New Database</span>}
           </Link>
           <Link href="/dashboard/buckets/new" className="nav-item">
             <span className="nav-icon">🪣</span>
             <span className="sidebar-label-text">New Bucket</span>
-            {isCollapsed && <span className="sidebar-tooltip">New Bucket</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">New Bucket</span>}
           </Link>
 
           {/* Quick Invite Teammate Button */}
@@ -934,11 +943,11 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           >
             <span className="nav-icon">✉️</span>
             <span className="sidebar-label-text">Invite Teammate</span>
-            {isCollapsed && <span className="sidebar-tooltip">Invite Teammate</span>}
+            {effectiveCollapsed && <span className="sidebar-tooltip">Invite Teammate</span>}
           </button>
 
           {/* Sidebar Account & Appearance Settings (Theme Switcher moved into Account Settings) */}
-          <div style={{ marginTop: "auto", paddingTop: "12px", borderTop: "1px solid var(--border-subtle)", width: "100%" }}>
+          <div style={{ marginTop: "auto", position: "sticky", bottom: 0, paddingTop: "12px", borderTop: "1px solid var(--border-subtle)", width: "100%", background: "var(--bg-sidebar, var(--bg-base))", zIndex: 10 }}>
             <div style={{ position: "relative", marginBottom: "8px" }} ref={sidebarAccountRef}>
               <button
                 type="button"
@@ -948,7 +957,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
                   width: "100%",
                   display: "flex",
                   alignItems: "center",
-                  justifyContent: isCollapsed ? "center" : "space-between",
+                  justifyContent: effectiveCollapsed ? "center" : "space-between",
                   padding: "8px",
                   borderRadius: "var(--radius-md)",
                   background: sidebarAccountOpen ? "rgba(6, 182, 212, 0.12)" : "var(--bg-overlay)",
@@ -974,7 +983,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
                   >
                     {user.name ? user.name.slice(0, 1).toUpperCase() : user.email?.slice(0, 1).toUpperCase() || "U"}
                   </div>
-                  {!isCollapsed && (
+                  {!effectiveCollapsed && (
                     <div style={{ textAlign: "left", overflow: "hidden" }}>
                       <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {user.name || user.email?.split("@")[0]}
@@ -985,7 +994,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
                     </div>
                   )}
                 </div>
-                {!isCollapsed && (
+                {!effectiveCollapsed && (
                   <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>
                     {sidebarAccountOpen ? "▲" : "▼"}
                   </span>
@@ -997,9 +1006,9 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
                   style={{
                     position: "absolute",
                     bottom: "calc(100% + 6px)",
-                    left: isCollapsed ? "100%" : 0,
-                    marginLeft: isCollapsed ? "8px" : 0,
-                    width: isCollapsed ? "250px" : "100%",
+                    left: effectiveCollapsed ? "100%" : 0,
+                    marginLeft: effectiveCollapsed ? "8px" : 0,
+                    width: effectiveCollapsed ? "250px" : "100%",
                     minWidth: "240px",
                     background: "var(--bg-elevated)",
                     border: "1px solid var(--border-default)",
@@ -1136,17 +1145,17 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
               className="btn btn-ghost btn-sm"
               style={{
                 width: "100%",
-                justifyContent: isCollapsed ? "center" : "space-between",
+                justifyContent: effectiveCollapsed ? "center" : "space-between",
                 color: "var(--text-muted)",
                 padding: "8px",
               }}
-              title={isCollapsed ? "Expand Sidebar (⌘B)" : "Collapse Sidebar (⌘B)"}
+              title={effectiveCollapsed ? "Expand Sidebar (⌘B)" : "Collapse Sidebar (⌘B)"}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <span>{isCollapsed ? "▶" : "◀"}</span>
-                {!isCollapsed && <span style={{ fontSize: "0.8125rem" }}>Collapse</span>}
+                <span>{effectiveCollapsed ? "▶" : "◀"}</span>
+                {!effectiveCollapsed && <span style={{ fontSize: "0.8125rem" }}>Collapse</span>}
               </div>
-              {!isCollapsed && (
+              {!effectiveCollapsed && (
                 <span style={{ fontSize: "0.7rem", opacity: 0.6, background: "var(--bg-overlay)", padding: "2px 6px", borderRadius: "4px" }}>
                   ⌘B
                 </span>
