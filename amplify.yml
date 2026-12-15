@@ -11,8 +11,6 @@ frontend:
         - env | grep -e '^DATABASE_URL\|^NEXTAUTH_\|^GOOGLE_CLIENT\|^GITHUB_CLIENT\|^GITHUB_WEBHOOK\|^RUNNER_\|^RESEND_\|^EMAIL_\|^STRIPE_\|^NODE_ENV\|^SKIP_ENV_VALIDATION\|^NEXT_PUBLIC_' >> .env.production || true
         - SKIP_ENV_VALIDATION=1 npm run build
         - cp .env.production .next/standalone/.env.production || true
-        - echo "--- Running OpenNext adapter explicitly to capture errors ---"
-        - npx @aws-amplifygen3/adapter-nextjs 2>&1 || echo "ADAPTER_FAILED: exit $?"
   artifacts:
     baseDirectory: .next
     files:
