@@ -242,7 +242,8 @@ jobs:
               g = client.get_deployment(
                   AppName=APP, EnvironmentName=ENV, DeploymentId=dep_id)
               status = g.get('Status', 'UNKNOWN')
-              steps  = [s.get('Status','?') for s in g.get('Steps', [])]
+              raw_steps = g.get('Steps', [])
+              steps = [s.get('Status','?') if isinstance(s, dict) else str(s) for s in raw_steps]
               print(f'  [{i}/60] {status}  steps={steps}')
               if status == 'SUCCEEDED':
                   print('Deployment succeeded!')
