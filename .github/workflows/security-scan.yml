@@ -59,6 +59,9 @@ jobs:
           [ "$critical" -eq 0 ] || { echo "::error::Runner has $critical critical vulnerabilities"; exit 1; }
 
       - name: Prisma schema validation
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
         run: |
           npm run db:generate 2>/dev/null || npx prisma generate
           npx prisma validate
