@@ -218,18 +218,28 @@ jobs:
           if resp_digest:
               curl_cmd += ['-H', f'x-amz-checksum-sha256: {resp_digest}']
           curl_cmd.append(upload_url)
+          resp_path = tf_path + '.resp'
           try:
-              result = subprocess.run(curl_cmd, text=True, stdout=subprocess.PIPE,
+              # Capture response body to a file for debugging
+              curl_cmd_full = curl_cmd[:-1] + ['-o', resp_path, '-w', '%{http_code}', curl_cmd[-1]]
+              result = subprocess.run(curl_cmd_full, text=True, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE)
               http_code = result.stdout.strip()
               print(f'  Upload HTTP {http_code}')
+              try:
+                  with open(resp_path) as rf:
+                      body = rf.read(2000)
+                  print(f'  S3 response body: {body}')
+              except Exception:
+                  pass
               if not http_code.startswith('2'):
-                  # Print first 500 chars of stderr for debugging
-                  print(result.stderr[-500:], file=sys.stderr)
+                  print(result.stderr[-300:])
                   print(f'Upload failed: HTTP {http_code}', file=sys.stderr)
                   sys.exit(1)
           finally:
               _os.unlink(tf_path)
+              try: _os.unlink(resp_path)
+              except: pass
 
           # ── 4. CreateDeployment ───────────────────────────────────────────
           print('Creating deployment…')
