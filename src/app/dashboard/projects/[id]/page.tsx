@@ -56,6 +56,12 @@ function ProjectConsoleContent() {
     return project.environments.find((e) => e.isDefault) || project.environments[0];
   }, [project]);
 
+  // Project-level analytics overview (shows even without a live runner)
+  const { data: analyticsOverview } = trpc.analytics.overview.useQuery(
+    { workspaceId: project?.workspaceId ?? "" },
+    { enabled: !!project?.workspaceId, refetchInterval: 15000 }
+  );
+
   // Selected service for logs / metrics / env vars
   const [selectedServiceId, setSelectedServiceId] = useState<string>("");
   const activeService = useMemo(() => {
@@ -120,6 +126,26 @@ function ProjectConsoleContent() {
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
   const [deleteProjectError, setDeleteProjectError] = useState<string | null>(null);
+
+  // Inline URL editing state (services tab)
+  const [editingUrlServiceId, setEditingUrlServiceId] = useState<string | null>(null);
+  const [editingUrlValue, setEditingUrlValue] = useState<string>("");
+  const [pendingRedeployServiceId, setPendingRedeployServiceId] = useState<string | null>(null);
+
+  const handleSaveUrlDomain = async (serviceId: string) => {
+    const hostname = editingUrlValue.trim().toLowerCase();
+    if (!hostname) return;
+    try {
+      await createDomainMutation.mutateAsync({ serviceId, hostname });
+      setEditingUrlServiceId(null);
+      setEditingUrlValue("");
+      setPendingRedeployServiceId(serviceId);
+      setActionNotice(`Domain "${hostname}" added. Redeploy to route traffic to it.`);
+      await refetchProject();
+    } catch (e: any) {
+      alert(`Failed to add domain: ${e.message}`);
+    }
+  };
 
   const handleRestartService = async (serviceId: string) => {
     try {
@@ -808,11 +834,27 @@ function ProjectConsoleContent() {
                     fontWeight: 600,
                     display: "flex",
                     alignItems: "center",
+                    justifyContent: "space-between",
                     gap: "8px",
                   }}
                 >
-                  <span>✨</span>
-                  <span>{actionNotice}</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <span>✨</span>
+                    <span>{actionNotice}</span>
+                  </div>
+                  {pendingRedeployServiceId && (
+                    <button
+                      onClick={() => {
+                        const svcId = pendingRedeployServiceId;
+                        setPendingRedeployServiceId(null);
+                        setActionNotice(null);
+                        handleTriggerDeploy(svcId);
+                      }}
+                      className="btn btn-primary btn-sm"
+                    >
+                      🚀 Deploy Now
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -892,6 +934,41 @@ function ProjectConsoleContent() {
                           >
                             Open URL ↗
                           </a>
+                        )}
+                        {editingUrlServiceId === svc.id ? (
+                          <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                            <input
+                              type="text"
+                              className="input"
+                              placeholder="app.example.com"
+                              value={editingUrlValue}
+                              onChange={(e) => setEditingUrlValue(e.target.value)}
+                              style={{ width: "180px", padding: "4px 8px", fontSize: "0.8125rem", height: "auto" }}
+                              onKeyDown={(e) => { if (e.key === "Enter") handleSaveUrlDomain(svc.id); if (e.key === "Escape") setEditingUrlServiceId(null); }}
+                              autoFocus
+                            />
+                            <button
+                              onClick={() => handleSaveUrlDomain(svc.id)}
+                              className="btn btn-primary btn-sm"
+                              disabled={createDomainMutation.isPending}
+                            >
+                              {createDomainMutation.isPending ? "Saving…" : "Save"}
+                            </button>
+                            <button
+                              onClick={() => { setEditingUrlServiceId(null); setEditingUrlValue(""); }}
+                              className="btn btn-ghost btn-sm"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => { setEditingUrlServiceId(svc.id); setEditingUrlValue(defaultDomain?.hostname || ""); }}
+                            className="btn btn-secondary btn-sm"
+                            title="Add or change service domain"
+                          >
+                            🌐 Edit URL
+                          </button>
                         )}
                         <button
                           onClick={() => handleRestartService(svc.id)}
@@ -1497,11 +1574,71 @@ function ProjectConsoleContent() {
       ════════════════════════════════════════════════════════════════════════ */}
       {activeTab === "metrics" && (
         <div>
-          {/* Header & Period Switcher */}
+          {/* Project Overview Card (from stored MetricSamples — always visible) */}
+          {analyticsOverview && (
+            <div className="card" style={{ marginBottom: "20px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+                <h4 style={{ margin: 0 }}>Project Overview</h4>
+                <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                  {analyticsOverview.runner.health.online ? "● Runner online" : "○ Runner offline"}
+                </span>
+              </div>
+              <div className="grid-4">
+                <div className="stat-card">
+                  <span className="stat-label">Services</span>
+                  <div className="stat-value">{analyticsOverview.services.total}</div>
+                  <div className="stat-change">{analyticsOverview.services.live} live · {analyticsOverview.services.sleeping} sleeping</div>
+                </div>
+                <div className="stat-card">
+                  <span className="stat-label">Projects</span>
+                  <div className="stat-value">{analyticsOverview.projects}</div>
+                  <div className="stat-change">in this workspace</div>
+                </div>
+                <div className="stat-card">
+                  <span className="stat-label">Deploys (24h)</span>
+                  <div className="stat-value" style={{ color: analyticsOverview.deploys["24h"].failed > 0 ? "#f87171" : undefined }}>
+                    {analyticsOverview.deploys["24h"].total}
+                  </div>
+                  <div className="stat-change">{analyticsOverview.deploys["24h"].succeeded} succeeded · {analyticsOverview.deploys["24h"].failed} failed</div>
+                </div>
+                <div className="stat-card">
+                  <span className="stat-label">Live CPU / Mem</span>
+                  <div className="stat-value" style={{ fontSize: "1.1rem" }}>
+                    {analyticsOverview.resources.cpuPercentAvg != null ? `${analyticsOverview.resources.cpuPercentAvg.toFixed(1)}%` : "—"}
+                  </div>
+                  <div className="stat-change">
+                    {analyticsOverview.resources.memoryUsedMb != null ? `${Math.round(analyticsOverview.resources.memoryUsedMb)} MB used across ${analyticsOverview.resources.sampledServices} service(s)` : "no samples"}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Header, Service Selector & Period Switcher */}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "12px" }}>
-            <div>
-              <h3>Container Telemetry &amp; Resource Metrics</h3>
-              <p style={{ fontSize: "0.875rem" }}>Live metrics streamed via SSE every 2 seconds.</p>
+            <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+              <div>
+                <h3 style={{ margin: 0 }}>Container Telemetry &amp; Resource Metrics</h3>
+                <p style={{ fontSize: "0.875rem", marginTop: "2px" }}>Live metrics streamed via SSE every 2 seconds.</p>
+              </div>
+              {defaultEnv?.services && defaultEnv.services.length > 1 && (
+                <select
+                  className="input"
+                  style={{ width: "auto", padding: "4px 8px", fontSize: "0.8125rem", height: "auto" }}
+                  value={activeService?.id}
+                  onChange={(e) => {
+                    setSelectedServiceId(e.target.value);
+                    const svc = defaultEnv?.services?.find((s) => s.id === e.target.value);
+                    if (svc?.deployments?.[0]) setSelectedDeploymentId(svc.deployments[0].id);
+                    setLiveMetric(null);
+                    setLiveHistory([]);
+                  }}
+                >
+                  {defaultEnv.services.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div style={{ display: "flex", gap: "8px" }}>
@@ -1566,6 +1703,42 @@ function ProjectConsoleContent() {
           {/* SVG Visualizer Chart */}
           <div className="card">
             <h4 style={{ marginBottom: "12px" }}>Time Series Telemetry ({metricsPeriod})</h4>
+            {liveMetric === null && chartPoints.length === 0 ? (
+              <div
+                style={{
+                  width: "100%",
+                  minHeight: "180px",
+                  background: "var(--bg-overlay)",
+                  borderRadius: "var(--radius-md)",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "8px",
+                  padding: "32px",
+                  textAlign: "center",
+                }}
+              >
+                <span style={{ fontSize: "2rem" }}>📊</span>
+                <p style={{ fontWeight: 600, color: "var(--text-primary)", margin: 0 }}>No live metrics available</p>
+                <p style={{ fontSize: "0.875rem", color: "var(--text-muted)", margin: 0 }}>
+                  {activeDeployment
+                    ? "The runner is not reporting metrics for this service."
+                    : "No active deployment found."}
+                </p>
+                <p style={{ fontSize: "0.8125rem", color: "var(--text-muted)", margin: 0 }}>
+                  Connect a runner and deploy a service to see live CPU, memory, and network data.{" "}
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ fontSize: "0.8125rem", display: "inline", padding: "0 4px" }}
+                    onClick={() => handleTabChange("cli-deploy")}
+                  >
+                    See CLI tab ↗
+                  </button>
+                </p>
+              </div>
+            ) : (
             <div
               style={{
                 width: "100%",
@@ -1641,6 +1814,7 @@ function ProjectConsoleContent() {
                 </div>
               </div>
             </div>
+            )}
           </div>
 
           {activeService && <ServiceTrafficPanel serviceId={activeService.id} serviceName={activeService.name} />}

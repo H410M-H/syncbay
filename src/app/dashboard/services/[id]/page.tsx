@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, use } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc-client";
 import { primaryServiceHostname } from "@/lib/domains/service-hosts";
@@ -10,6 +11,7 @@ import { BackButton } from "@/components/ui/back-button";
 export default function ServiceDetailsPage(props: { params: Promise<{ id: string }> }) {
   const params = use(props.params);
   const serviceId = params.id;
+  const router = useRouter();
   const dashboard = useDashboard();
   
   const {
@@ -19,9 +21,23 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
   } = trpc.service.byId.useQuery({ serviceId }, { enabled: !!serviceId });
 
   const redeployMutation = trpc.deployment.redeploy.useMutation();
+  const triggerDeployMutation = trpc.deployment.trigger.useMutation();
   const updateServiceMutation = trpc.service.update.useMutation();
   const [updatingDeployMode, setUpdatingDeployMode] = useState(false);
+  const [triggeringDeploy, setTriggeringDeploy] = useState(false);
   const [viewLogsDeployId, setViewLogsDeployId] = useState<string | null>(null);
+
+  const handleTriggerNewDeploy = async () => {
+    setTriggeringDeploy(true);
+    try {
+      await triggerDeployMutation.mutateAsync({ serviceId, commitMessage: "Manual deploy from service page" });
+      await refetch();
+    } catch (e: any) {
+      alert(`Deploy failed: ${e.message}`);
+    } finally {
+      setTriggeringDeploy(false);
+    }
+  };
 
   const { data: liveMetrics } = trpc.metrics.live.useQuery(
     { serviceId },
@@ -159,10 +175,21 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "20px", marginBottom: "20px" }}>
             <div>
               <div style={{ color: "var(--text-muted)", fontSize: "0.875rem", marginBottom: "4px" }}>Edge Endpoint</div>
-              <div>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                 <a href={`https://${primaryDomain}`} target="_blank" rel="noreferrer" style={{ color: "var(--brand-accent)", textDecoration: "underline" }}>
                   https://{primaryDomain}
                 </a>
+                {service.environment?.project?.id && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ fontSize: "0.75rem" }}
+                    onClick={() => router.push(`/dashboard/projects/${service.environment!.project!.id}?tab=domains`)}
+                    title="Manage domains"
+                  >
+                    🌐 Change URL
+                  </button>
+                )}
               </div>
             </div>
             
@@ -405,7 +432,17 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
 
         {/* Deployments & Builds Card */}
         <div className="card" style={{ padding: "24px" }}>
-          <h2 style={{ fontSize: "1.25rem", marginBottom: "16px", borderBottom: "1px solid var(--border-subtle)", paddingBottom: "12px" }}>Recent Deployments</h2>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", borderBottom: "1px solid var(--border-subtle)", paddingBottom: "12px", flexWrap: "wrap", gap: "10px" }}>
+            <h2 style={{ fontSize: "1.25rem", margin: 0 }}>Recent Deployments</h2>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={triggeringDeploy}
+              onClick={handleTriggerNewDeploy}
+            >
+              {triggeringDeploy ? "Deploying…" : "🚀 Trigger New Deploy"}
+            </button>
+          </div>
           
           {!service.deployments || service.deployments.length === 0 ? (
             <p style={{ color: "var(--text-muted)", fontStyle: "italic" }}>No deployments yet.</p>

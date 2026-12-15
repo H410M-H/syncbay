@@ -20,102 +20,196 @@ export function CliManifestConsole({ projectName }: CliManifestConsoleProps) {
   };
 
   return (
-    <div className="space-y-6 font-mono text-xs">
+    <div style={{ display: "flex", flexDirection: "column", gap: "24px", fontFamily: "var(--font-mono)", fontSize: "0.75rem" }}>
       {/* CLI Quickstart Banner */}
-      <div className="border border-zinc-800 rounded-xl bg-gradient-to-r from-zinc-950 via-zinc-900 to-zinc-950 p-5 shadow-xl">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center space-x-2">
-              <span className="text-cyan-400 text-base">⚡</span>
-              <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-                Syncbay Developer CLI (`syncbay`)
-              </h3>
+      <div
+        style={{
+          border: "1px solid var(--border-subtle)",
+          borderRadius: "var(--radius-lg)",
+          background: "linear-gradient(135deg, var(--bg-elevated), var(--bg-overlay))",
+          padding: "20px",
+        }}
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px" }}>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+                <span style={{ color: "var(--brand-accent)", fontSize: "1rem" }}>⚡</span>
+                <h3 style={{ fontSize: "0.8125rem", fontWeight: 700, color: "var(--text-primary)", textTransform: "uppercase", letterSpacing: "0.08em", margin: 0 }}>
+                  Syncbay Developer CLI (`syncbay`)
+                </h3>
+              </div>
+              <p style={{ color: "var(--text-muted)", fontSize: "0.75rem", margin: 0 }}>
+                Deploy from any terminal, inspect container logs, and automate builds via CI/CD.
+              </p>
             </div>
-            <p className="text-zinc-400 text-xs mt-1">
-              Deploy from any terminal, inspect container logs, and automate builds via CI/CD.
-            </p>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  background: "#000",
+                  border: "1px solid var(--border-subtle)",
+                  borderRadius: "var(--radius-sm)",
+                  padding: "6px 12px",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <span style={{ color: "var(--text-muted)", marginRight: "8px" }}>$</span>
+                <code>npm install -g syncbay</code>
+              </div>
+              <button
+                type="button"
+                onClick={() => copyToClipboard("npm install -g syncbay", "npm")}
+                className="btn btn-primary btn-sm"
+              >
+                {copiedSection === "npm" ? "Copied!" : "Copy"}
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="flex items-center bg-black border border-zinc-800 rounded-lg px-3 py-1.5 text-zinc-300">
-              <span className="text-zinc-500 mr-2">$</span>
-              <code>npm install -g syncbay</code>
-            </div>
-            <button
-              type="button"
-              onClick={() => copyToClipboard("npm install -g syncbay", "npm")}
-              className="px-3 py-1.5 bg-cyan-500 hover:bg-cyan-400 text-black font-bold rounded-lg transition-colors"
-            >
-              {copiedSection === "npm" ? "Copied!" : "Copy"}
-            </button>
-          </div>
-        </div>
-
-        {/* Common Commands Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4 pt-4 border-t border-zinc-800/80">
-          <div className="p-2.5 rounded bg-black/60 border border-zinc-800">
-            <div className="text-cyan-400 font-bold mb-0.5">$ syncbay up</div>
-            <div className="text-zinc-500 text-[11px]">Deploy current directory to edge</div>
-          </div>
-          <div className="p-2.5 rounded bg-black/60 border border-zinc-800">
-            <div className="text-cyan-400 font-bold mb-0.5">$ syncbay logs web</div>
-            <div className="text-zinc-500 text-[11px]">Stream real-time container logs</div>
-          </div>
-          <div className="p-2.5 rounded bg-black/60 border border-zinc-800">
-            <div className="text-cyan-400 font-bold mb-0.5">$ syncbay init</div>
-            <div className="text-zinc-500 text-[11px]">Generate syncbay.json manifest</div>
+          {/* Common Commands Grid */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+              gap: "10px",
+              marginTop: "4px",
+              paddingTop: "16px",
+              borderTop: "1px solid var(--border-subtle)",
+            }}
+          >
+            {[
+              { cmd: "$ syncbay up", desc: "Deploy current directory to edge" },
+              { cmd: "$ syncbay logs web", desc: "Stream real-time container logs" },
+              { cmd: "$ syncbay init", desc: "Generate syncbay.json manifest" },
+            ].map(({ cmd, desc }) => (
+              <div
+                key={cmd}
+                style={{
+                  padding: "10px",
+                  borderRadius: "var(--radius-sm)",
+                  background: "rgba(0,0,0,0.5)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                <div style={{ color: "var(--brand-accent)", fontWeight: 700, marginBottom: "2px" }}>{cmd}</div>
+                <div style={{ color: "var(--text-muted)", fontSize: "0.6875rem" }}>{desc}</div>
+              </div>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* Manifest & GitHub Actions Tabs */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {/* Manifest & GitHub Actions Panels */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "24px" }}>
         {/* syncbay.json Manifest */}
-        <div className="border border-zinc-800 rounded-xl bg-zinc-950 p-4 flex flex-col">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center space-x-2">
-              <span className="text-yellow-400">📄</span>
-              <span className="font-bold text-white text-xs">syncbay.json Manifest</span>
+        <div
+          style={{
+            border: "1px solid var(--border-subtle)",
+            borderRadius: "var(--radius-lg)",
+            background: "var(--bg-elevated)",
+            padding: "16px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "12px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <span>📄</span>
+              <span style={{ fontWeight: 700, color: "var(--text-primary)", fontSize: "0.75rem" }}>syncbay.json Manifest</span>
             </div>
             <button
               type="button"
               onClick={() => copyToClipboard(manifestJson, "manifest")}
-              className="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded text-[11px] transition-colors"
+              className="btn btn-secondary btn-sm"
+              style={{ fontSize: "0.6875rem" }}
             >
               {copiedSection === "manifest" ? "Copied!" : "Copy JSON"}
             </button>
           </div>
-          <pre className="flex-1 bg-black border border-zinc-800/80 rounded-lg p-3 text-[11px] text-zinc-300 overflow-x-auto">
+          <pre
+            style={{
+              flex: 1,
+              background: "#000",
+              border: "1px solid var(--border-subtle)",
+              borderRadius: "var(--radius-sm)",
+              padding: "12px",
+              fontSize: "0.6875rem",
+              color: "var(--text-secondary)",
+              overflowX: "auto",
+              margin: 0,
+              minHeight: "180px",
+            }}
+          >
             {manifestJson}
           </pre>
         </div>
 
         {/* GitHub Actions CI/CD Workflow */}
-        <div className="border border-zinc-800 rounded-xl bg-zinc-950 p-4 flex flex-col">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center space-x-2">
-              <span className="text-purple-400">⚙️</span>
-              <span className="font-bold text-white text-xs">.github/workflows/syncbay-deploy.yml</span>
+        <div
+          style={{
+            border: "1px solid var(--border-subtle)",
+            borderRadius: "var(--radius-lg)",
+            background: "var(--bg-elevated)",
+            padding: "16px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "12px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <span>⚙️</span>
+              <span style={{ fontWeight: 700, color: "var(--text-primary)", fontSize: "0.75rem" }}>.github/workflows/syncbay-deploy.yml</span>
             </div>
             <button
               type="button"
               onClick={() => copyToClipboard(githubWorkflow, "workflow")}
-              className="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded text-[11px] transition-colors"
+              className="btn btn-secondary btn-sm"
+              style={{ fontSize: "0.6875rem" }}
             >
               {copiedSection === "workflow" ? "Copied!" : "Copy YAML"}
             </button>
           </div>
-          <pre className="flex-1 bg-black border border-zinc-800/80 rounded-lg p-3 text-[11px] text-zinc-300 overflow-x-auto">
+          <pre
+            style={{
+              flex: 1,
+              background: "#000",
+              border: "1px solid var(--border-subtle)",
+              borderRadius: "var(--radius-sm)",
+              padding: "12px",
+              fontSize: "0.6875rem",
+              color: "var(--text-secondary)",
+              overflowX: "auto",
+              margin: 0,
+              minHeight: "180px",
+            }}
+          >
             {githubWorkflow}
           </pre>
         </div>
       </div>
 
       {/* OpenAPI Platform Link */}
-      <div className="border border-zinc-800 rounded-xl bg-black p-4 flex items-center justify-between">
+      <div
+        style={{
+          border: "1px solid var(--border-subtle)",
+          borderRadius: "var(--radius-lg)",
+          background: "var(--bg-elevated)",
+          padding: "16px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: "12px",
+        }}
+      >
         <div>
-          <span className="font-bold text-white text-xs">Syncbay Public OpenAPI 3.1 Platform</span>
-          <p className="text-zinc-500 text-[11px]">
+          <span style={{ fontWeight: 700, color: "var(--text-primary)", fontSize: "0.8125rem" }}>Syncbay Public OpenAPI 3.1 Platform</span>
+          <p style={{ color: "var(--text-muted)", fontSize: "0.6875rem", margin: "2px 0 0 0" }}>
             Automate infrastructure via REST API with Workspace API Tokens
           </p>
         </div>
@@ -123,7 +217,8 @@ export function CliManifestConsole({ projectName }: CliManifestConsoleProps) {
           href="/api/v1/openapi.json"
           target="_blank"
           rel="noreferrer"
-          className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-cyan-400 rounded-lg text-xs font-bold transition-colors"
+          className="btn btn-secondary btn-sm"
+          style={{ color: "var(--brand-accent)", fontSize: "0.75rem" }}
         >
           View openapi.json ↗
         </a>

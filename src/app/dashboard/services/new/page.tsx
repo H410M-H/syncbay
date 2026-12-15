@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc-client";
+import { DatabaseProvider } from "@prisma/client";
 import { BackButton } from "@/components/ui/back-button";
 
 function NewServiceWizardContent() {
@@ -67,9 +68,20 @@ function NewServiceWizardContent() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
+  // Optional resource attachments
+  const [attachDatabase, setAttachDatabase] = useState(false);
+  const [dbName, setDbName] = useState("postgres");
+  const [attachBucket, setAttachBucket] = useState(false);
+  const [bucketName, setBucketName] = useState("assets");
+  const [attachDomain, setAttachDomain] = useState(false);
+  const [customDomain, setCustomDomain] = useState("");
+
   const createServiceMutation = trpc.service.create.useMutation();
   const triggerDeployMutation = trpc.deployment.trigger.useMutation();
   const setupWebhookMutation = trpc.github.setupWebhook.useMutation();
+  const createDatabaseMutation = trpc.database.create.useMutation();
+  const createBucketMutation = trpc.bucket.create.useMutation();
+  const createDomainMutation = trpc.domain.create.useMutation();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,7 +135,43 @@ function NewServiceWizardContent() {
         });
       }
 
-      router.push(`/dashboard/projects/${selectedProjectId}?tab=services`);
+      // Optional resource attachments (best-effort)
+      let setupError = "";
+      if (attachDatabase && defaultEnv?.id) {
+        try {
+          await createDatabaseMutation.mutateAsync({
+            environmentId: defaultEnv.id,
+            name: dbName.trim() || "postgres",
+            provider: DatabaseProvider.POSTGRES,
+            region: "us-east-1",
+          });
+        } catch (e: any) {
+          setupError = `Database: ${e.message}`;
+        }
+      }
+      if (attachBucket) {
+        try {
+          await createBucketMutation.mutateAsync({
+            projectId: selectedProjectId,
+            name: bucketName.trim() || "assets",
+          });
+        } catch (e: any) {
+          if (!setupError) setupError = `Bucket: ${e.message}`;
+        }
+      }
+      if (attachDomain && customDomain.trim()) {
+        try {
+          await createDomainMutation.mutateAsync({
+            serviceId: createdService.id,
+            hostname: customDomain.trim().toLowerCase(),
+          });
+        } catch (e: any) {
+          if (!setupError) setupError = `Domain: ${e.message}`;
+        }
+      }
+
+      const redirect = `/dashboard/projects/${selectedProjectId}?tab=services`;
+      router.push(setupError ? `${redirect}&setupError=${encodeURIComponent(setupError)}` : redirect);
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to create service");
       setSubmitting(false);
@@ -430,6 +478,61 @@ function NewServiceWizardContent() {
             />
             <span>Trigger initial deployment immediately after creation</span>
           </label>
+        </div>
+
+        {/* ── Attach Resources (optional) ── */}
+        <div className="card">
+          <h3 style={{ marginBottom: "6px" }}>Attach Resources <span style={{ fontWeight: 400, color: "var(--text-muted)", fontSize: "0.875rem" }}>(optional)</span></h3>
+          <p style={{ fontSize: "0.875rem", color: "var(--text-secondary)", marginBottom: "16px" }}>
+            Resources can also be added from the project console later.
+          </p>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            {/* Database */}
+            <label style={{ display: "flex", alignItems: "flex-start", gap: "10px", cursor: "pointer" }}>
+              <input type="checkbox" checked={attachDatabase} onChange={(e) => setAttachDatabase(e.target.checked)} style={{ marginTop: "3px" }} />
+              <div>
+                <div style={{ fontWeight: 600, fontSize: "0.875rem" }}>🐘 Provision a PostgreSQL database</div>
+                <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>Managed Postgres instance provisioned on your runner.</div>
+              </div>
+            </label>
+            {attachDatabase && (
+              <div className="field" style={{ marginLeft: "24px" }}>
+                <label>Database name</label>
+                <input type="text" className="input" value={dbName} onChange={(e) => setDbName(e.target.value)} placeholder="postgres" />
+              </div>
+            )}
+
+            {/* Bucket */}
+            <label style={{ display: "flex", alignItems: "flex-start", gap: "10px", cursor: "pointer" }}>
+              <input type="checkbox" checked={attachBucket} onChange={(e) => setAttachBucket(e.target.checked)} style={{ marginTop: "3px" }} />
+              <div>
+                <div style={{ fontWeight: 600, fontSize: "0.875rem" }}>🪣 Create an R2 object storage bucket</div>
+                <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>S3-compatible storage with zero egress fees.</div>
+              </div>
+            </label>
+            {attachBucket && (
+              <div className="field" style={{ marginLeft: "24px" }}>
+                <label>Bucket name</label>
+                <input type="text" className="input" value={bucketName} onChange={(e) => setBucketName(e.target.value)} placeholder="assets" />
+              </div>
+            )}
+
+            {/* Domain */}
+            <label style={{ display: "flex", alignItems: "flex-start", gap: "10px", cursor: "pointer" }}>
+              <input type="checkbox" checked={attachDomain} onChange={(e) => setAttachDomain(e.target.checked)} style={{ marginTop: "3px" }} />
+              <div>
+                <div style={{ fontWeight: 600, fontSize: "0.875rem" }}>🌐 Add a custom domain</div>
+                <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>Point your own domain at this service (requires DNS verification).</div>
+              </div>
+            </label>
+            {attachDomain && (
+              <div className="field" style={{ marginLeft: "24px" }}>
+                <label>Domain hostname</label>
+                <input type="text" className="input" value={customDomain} onChange={(e) => setCustomDomain(e.target.value)} placeholder="api.yourcompany.com" />
+              </div>
+            )}
+          </div>
         </div>
 
         {/* ── Submit Buttons ── */}
