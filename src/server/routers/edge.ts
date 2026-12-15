@@ -47,11 +47,11 @@ export const edgeRouter = createTRPCRouter({
         .optional()
     )
     .query(async ({ input, ctx }) => {
-      // Extract from request headers if running on Vercel or Cloudflare edge
-      const countryHeader = ctx.headers.get("x-vercel-ip-country") || ctx.headers.get("cf-ipcountry") || undefined;
-      const cityHeader = ctx.headers.get("x-vercel-ip-city") || undefined;
-      const latHeader = ctx.headers.get("x-vercel-ip-latitude");
-      const lonHeader = ctx.headers.get("x-vercel-ip-longitude");
+      // Extract trusted geolocation hints supplied by Cloudflare
+      const countryHeader = ctx.headers.get("cf-ipcountry") || undefined;
+      const cityHeader = ctx.headers.get("cf-ipcity") || undefined;
+      const latHeader = ctx.headers.get("cf-iplatitude");
+      const lonHeader = ctx.headers.get("cf-iplongitude");
 
       const country = input?.country || countryHeader || "US";
       const city = input?.city || cityHeader || "Global Edge";
@@ -77,7 +77,7 @@ export const edgeRouter = createTRPCRouter({
         .optional()
     )
     .query(async ({ input, ctx }) => {
-      const countryHeader = ctx.headers.get("x-vercel-ip-country") || ctx.headers.get("cf-ipcountry") || undefined;
+      const countryHeader = ctx.headers.get("cf-ipcountry") || undefined;
       const country = input?.country || countryHeader || "US";
       const coords = getCoordinatesForCountry(country);
       const regions = getEdgeRegions();

@@ -54,7 +54,7 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
   overview: {
     eyebrow: "Start here / Platform",
     title: "A hybrid PaaS for shipping from GitHub",
-    intro: "A workspace contains projects; projects contain environments and services; every release of a service is a deployment with its own build, logs and status. The control plane runs on Vercel; your apps run on Syncbay runner hosts behind Cloudflare.",
+    intro: "A workspace contains projects; projects contain environments and services; every release of a service is a deployment with its own build, logs and status. The control plane runs on AWS Amplify Gen 3; your apps run on attached Linux runner hosts and receive traffic through Cloudflare.",
     cards: [
       ["Projects", "A project groups environments, services, domains, databases and buckets.", "Names are unique per workspace."],
       ["Services", "A service is a deployable app built from a GitHub repository.", "Each service has its own variables, port, health check and deployment history."],
@@ -70,12 +70,13 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
       ["1. Create a project", "Open the dashboard and choose New Project, or start from a template.", "Projects can also be created over the REST API."],
       ["2. Add a service", "Select a repository and branch. Set the port your app listens on if it is not detected.", "Your app should answer /health (or /) once it is ready."],
       ["3. Watch the release", "Follow the build and runtime logs, then open the service's syncbay.app host.", "Add a custom domain once the deployment is live."],
+      ["CI-gated production", "By default, tracked-branch pushes deploy automatically. Turn off Deploy on push in service settings to deploy from GitHub Actions only after your checks pass.", "See the GitHub Actions CI/CD integration guide for a Node example and deployment-status polling."],
     ],
   },
   architecture: {
     eyebrow: "Start here / Concepts",
     title: "How Syncbay is organized",
-    intro: "The control plane (dashboard, API, scheduling, billing) runs on Vercel. Builds, apps and managed databases run on runner hosts — Linux servers running the Syncbay runner daemon. Traffic reaches them through Cloudflare. Today there is one runner region.",
+    intro: "The control plane (dashboard, API, scheduling and billing) runs on AWS Amplify Gen 3 and Aurora Serverless v2; EventBridge Scheduler invokes platform jobs through Lambda. Builds, apps and managed databases run on runner hosts — Linux servers running the Syncbay runner daemon. Customer traffic reaches them through Cloudflare Tunnel. Runner capacity is separate from the AWS control plane.",
     cards: [
       ["Control plane", "Stores projects, deployments and logs, and sends signed jobs to the runner.", "Every control-plane-to-runner request is HMAC-signed and single-use."],
       ["Runner host", "Clones, builds and runs services in Docker containers, and provisions databases next to them.", "At most 2 builds run at once on a runner."],
@@ -139,7 +140,7 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
     cards: [
       ["Schedules", "Standard 5-field cron expressions, evaluated in UTC.", "The finest granularity is one minute."],
       ["Retries", "Network errors, timeouts, 5xx and 429 answers are retried with a per-attempt timeout.", "Each run is recorded with its outcome."],
-      ["Import", "A vercel.json importer turns Vercel crons and header rules into Syncbay cron jobs and WAF rules.", "Find it in the DevOps suite."],
+      ["Import", "Import a Vercel JSON config to translate supported cron schedules and security headers into Syncbay settings.", "Find the importer in the DevOps suite."],
     ],
   },
   edge: {
@@ -188,7 +189,7 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
     eyebrow: "Developers / API",
     title: "REST API",
     intro: "The REST API under /api/v1 uses Bearer API tokens created in the dashboard. Tokens are read-only, deploy-only or full access.",
-    code: "curl -H \"Authorization: Bearer $SYNCBAY_API_TOKEN\" \\\n  https://www.syncbay.app/api/v1/projects",
+    code: "curl -H \"Authorization: Bearer $SYNCBAY_API_TOKEN\" \\\n  https://syncbay.app/api/v1/projects",
     cards: [
       ["Resources", "Projects, services, deployments and databases.", "The OpenAPI document lists every route."],
       ["Deploy", "POST /api/v1/deployments with a serviceId queues a deployment (202).", "It answers 412 when no runner is configured, before creating anything."],

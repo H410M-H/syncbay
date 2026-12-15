@@ -60,7 +60,7 @@ export function LandingHero() {
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-80" />
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
           </span>
-          SYNCBAY HYBRID PAAS — Runner Hosts behind Cloudflare
+          AWS CONTROL PLANE · HYBRID COMPUTE · YOUR RUNNER
         </div>
       </div>
 
@@ -94,9 +94,7 @@ export function LandingHero() {
         className="text-center text-base sm:text-lg md:text-xl max-w-3xl mx-auto mb-12 leading-relaxed"
         style={{ color: "#cbd5e1", textShadow: "0 2px 10px rgba(0,0,0,0.8)" }}
       >
-        Deploy any GitHub repo — your Dockerfile, a Syncbay-generated one, or Nixpacks — to Syncbay runner hosts behind
-        Cloudflare. Health-checked zero-downtime releases, managed PostgreSQL, Redis and MySQL, an in-browser shell
-        and a read-only-by-default Query Studio.
+        Deploy GitHub apps with an AWS-hosted control plane: Amplify Gen 3 serves the dashboard, Aurora Serverless v2 stores platform data, and EventBridge Scheduler invokes platform jobs through Lambda. Your builds and app runtimes run on attached Syncbay or customer Linux runners, with Cloudflare DNS and tunnel ingress.
       </p>
 
       {/* CTA Buttons with 3D Bevels */}

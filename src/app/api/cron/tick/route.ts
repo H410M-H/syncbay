@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 // Resuming a long build polls the runner for up to 200 s (recovery-hook), so the tick needs more than a minute.
 export const maxDuration = 300;
 
-/** Every minute (vercel.json): stale-deployment recovery, waking always-on services, health probes with automatic restarts, metric sampling, traffic drain and due customer CronJobs. */
+/** Every minute (EventBridge Scheduler): stale-deployment recovery, waking always-on services, health probes with automatic restarts, metric sampling, traffic drain and due customer CronJobs. */
 export async function GET(req: NextRequest) {
   if (!isAuthorizedCronRequest(req.headers)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

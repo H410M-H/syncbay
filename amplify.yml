@@ -1,0 +1,21 @@
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - nvm use 20
+        - npm ci --include=dev
+        - npx prisma generate
+    build:
+      commands:
+        - env | grep -e '^DATABASE_URL\|^NEXTAUTH_\|^GOOGLE_CLIENT\|^GITHUB_CLIENT\|^GITHUB_WEBHOOK\|^RUNNER_\|^RESEND_\|^EMAIL_\|^STRIPE_\|^NODE_ENV\|^SKIP_ENV_VALIDATION\|^NEXT_PUBLIC_' >> .env.production || true
+        - SKIP_ENV_VALIDATION=1 npm run build
+        - cp .env.production .next/standalone/.env.production || true
+  artifacts:
+    baseDirectory: .next
+    files:
+      - "**/*"
+  cache:
+    paths:
+      - node_modules/**/*
+      - .next/cache/**/*

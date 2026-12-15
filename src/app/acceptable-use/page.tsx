@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description:
     "Rules and prohibited workloads for hosting applications, containers, and databases on Syncbay.",
   alternates: {
-    canonical: "https://www.syncbay.app/acceptable-use",
+    canonical: "https://syncbay.app/acceptable-use",
   },
 };
 

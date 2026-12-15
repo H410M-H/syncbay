@@ -1194,7 +1194,7 @@ function ProjectConsoleContent() {
       ════════════════════════════════════════════════════════════════════════ */}
       {activeTab === "logs" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-          {/* Vercel-Style Deployment Summary Header Card */}
+          {/* Deployment Summary Header Card */}
           {activeDeployment && (
             <div className="card" style={{ padding: "16px 20px", background: "var(--bg-elevated)", border: "1px solid var(--border-subtle)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
@@ -1256,7 +1256,7 @@ function ProjectConsoleContent() {
             </div>
           )}
 
-          {/* Vercel-Style Build Error Banner */}
+          {/* Build Error Banner */}
           {buildError && (
             <div
               style={{

@@ -12,12 +12,12 @@ export async function GET() {
         "Public REST API for automating deployments, managing projects and services, and listing managed databases on Syncbay.",
       contact: {
         name: "Syncbay Platform Engineering",
-        url: "https://www.syncbay.app",
+        url: "https://syncbay.app",
       },
     },
     servers: [
       {
-        url: "https://www.syncbay.app/api/v1",
+        url: "https://syncbay.app/api/v1",
         description: "Production Edge Cloud",
       },
       {

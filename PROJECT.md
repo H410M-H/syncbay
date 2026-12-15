@@ -5,9 +5,9 @@ is built today: the moving parts, how a request travels through them, the securi
 and the contracts between modules. `CLAUDE.md` is the shorter agent guide; `ROADMAP.md`
 tracks what is still open.
 
-> **Hosting (2026-12-14):** Control plane runs on AWS Amplify Gen3 (us-east-1, OpenNext adapter).
-> Database: Aurora Serverless v2 (aurora-postgresql 16.8). Cron: EventBridge Scheduler → Lambda.
-> DNS and R2 buckets remain at Cloudflare. Runner still uses Cloudflare Tunnel.
+> **Hosting (2026-12-14):** The control plane runs on AWS Amplify Gen 3 in us-east-1 (OpenNext adapter).
+> Database: Amazon Aurora Serverless v2 (PostgreSQL 16.8). Platform schedules: Amazon EventBridge Scheduler → AWS Lambda. ElastiCache Serverless is provisioned but not currently reachable from Amplify SSR Lambdas; route/cache code uses its documented DB or memory fallbacks.
+> DNS, service ingress and R2 buckets remain at Cloudflare. The runner still runs on the existing single-host setup through Cloudflare Tunnel; the AWS ECS-on-EC2 runner is a planned migration and is not live yet.
 
 ## 1. System overview
 
@@ -22,9 +22,9 @@ tracks what is still open.
    └──────┬───────────────┬──────────────┬──────────┘
           │ Prisma 5       │ HMAC-signed  │ Cloudflare API
           ▼                ▼ HTTP / SSH   ▼ (tunnels, custom hostnames, purge)
-     PostgreSQL     ┌──────────────────────────────┐
-     (+ optional    │ Data plane — runner daemon   │
-     Upstash L2)    │ runner/ on any Linux host:   │
+     Aurora PG16    ┌──────────────────────────────┐
+     (+ optional L2)│ Data plane — runner daemon   │
+                    │ runner/ on any Linux host:   │
                     │ clone → build → run, ports,  │
                     │ managed DBs, terminals       │
                     └──────────────┬───────────────┘
@@ -34,12 +34,15 @@ tracks what is still open.
 ```
 
 - **Control plane** (`src/`): stateless Next.js app hosted on AWS Amplify Gen3 (OpenNext). Every piece of state that must be
-  shared between serverless instances lives in Postgres (Aurora Serverless v2), in the optional L2 store,
+  shared between serverless instances lives in Postgres (Amazon Aurora Serverless v2), in the optional L2 store,
   or inside a signed token. No correctness depends on process memory.
 - **Data plane** (`runner/`): a standalone Node daemon (`RunnerDaemon`) that builds and runs
-  customer services, provisions Postgres/Redis containers and serves web-terminal shells.
-- **Edge**: Cloudflare in front. Traffic for a service host either reaches the Vercel proxy
-  (which rewrites to the runner) or goes straight down the tunnel to the service port.
+  customer services, provisions Postgres/Redis containers and serves web-terminal shells. The current
+  host remains the rollback target; AWS ECS on dedicated EC2 capacity is the migration target (see
+  `deploy/aws/runner/README.md`).
+- **Edge**: Cloudflare in front. Traffic for a service host either reaches the Next.js proxy
+  (`src/proxy.ts`, served by the Amplify SSR Lambda) which rewrites to the runner, or goes
+  straight down the tunnel to the service port.
 
 ## 2. Deploy flow
 
@@ -82,8 +85,9 @@ over its spending cap).
 
 - **Registry** (`src/lib/edge/service-registry.ts`): hostname → `{ targetPort, status,
   upstreamUrl, isLocal }`. L1 is a per-process map (ACTIVE 15 s, other states 2 s, misses 5 s);
-  L2 is Upstash REST (`syncbay:edge:route:<host>`), else a read-only DB resolver
-  (`src/lib/edge/resolve.ts`), else memory.
+  L2 is an optional Upstash REST store (`syncbay:edge:route:<host>`). Production has no L2
+  configured: Upstash was removed in the AWS migration and ElastiCache is VPC-only, so the
+  current path is a read-only DB resolver (`src/lib/edge/resolve.ts`), else memory.
 - **Proxy** (`src/proxy.ts`, Node runtime): control-plane hosts pass through; service hosts
   (`*.syncbay.app`, `*.localhost`, verified custom domains) are rewritten to their upstream, or
   to `RUNNER_URL` with `x-target-port`. Non-active services get the cold-start splash

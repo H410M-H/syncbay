@@ -11,7 +11,7 @@
  * 6. Stale-on-error: an L2 outage serves the last known L1 entry.
  * 7. BUILDING → ACTIVE: proxy serves the splash while BUILDING and switches to the
  *    upstream within ~2s of the DB flipping to ACTIVE.
- * 8. proxy host rules: *.vercel.app, IPs and unknown custom domains pass through;
+ * 8. proxy host rules: Amplify preview hosts, IPs and unknown custom domains pass through;
  *    /api/deployments is never rewritten on service hosts; verified custom domains route.
  */
 
@@ -320,11 +320,11 @@ async function run() {
     dbState.services = [{ id: "srv_shop", name: "shop", port: 10040, isPaused: false, deployments: [{ status: "ACTIVE" }] }];
     dbState.domains = [{ hostname: "shop.example.com", serviceId: "srv_shop", status: "ACTIVE" }];
 
-    for (const host of ["syncbay-git-main.vercel.app", "10.0.0.5", "localhost", "www.syncbay.app"]) {
+    for (const host of ["main.d123.amplifyapp.com", "10.0.0.5", "localhost", "www.syncbay.app"]) {
       const res = await proxy(req(host, "/dashboard"));
       assert.strictEqual(res.headers.get("x-middleware-rewrite"), null, `${host} must pass through`);
     }
-    assert.strictEqual(dbState.calls, 0, "control-plane / vercel / IP hosts never hit the registry");
+    assert.strictEqual(dbState.calls, 0, "control-plane / Amplify preview / IP hosts never hit the registry");
 
     const unknown = await proxy(req("random.example.org", "/"));
     assert.strictEqual(unknown.headers.get("x-middleware-rewrite"), null, "unregistered custom domain passes through");

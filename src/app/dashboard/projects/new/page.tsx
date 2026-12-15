@@ -565,7 +565,7 @@ function NewProjectWizard({ template: initialTemplate }: { template: string | nu
                 type="url"
                 required
                 className="input"
-                placeholder="https://github.com/vercel/next.js"
+                placeholder="https://github.com/expressjs/express"
                 value={customRepoUrl}
                 onChange={(e) => setCustomRepoUrl(e.target.value)}
               />

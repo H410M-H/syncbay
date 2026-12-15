@@ -33,7 +33,7 @@ process.env.DATABASE_URL = dbUrl;
 process.env.DIRECT_URL = process.env.DIRECT_URL || dbUrl;
 delete process.env.UPSTASH_REDIS_REST_URL;
 delete process.env.UPSTASH_REDIS_REST_TOKEN;
-delete process.env.VERCEL;
+delete process.env.AWS_LAMBDA_FUNCTION_NAME;
 delete process.env.CRON_SECRET;
 
 const RUNNER_PORT = 42110;
@@ -514,7 +514,7 @@ async function main() {
       try {
         env.NODE_ENV = "production";
         assert.strictEqual(isAuthorizedCronRequest(new Headers()), false);
-        assert.strictEqual(isAuthorizedCronRequest(new Headers({ "x-vercel-cron": "1" })), false);
+        assert.strictEqual(isAuthorizedCronRequest(new Headers({ "x-platform-cron": "1" })), false);
         assert.strictEqual(isAuthorizedCronRequest(new Headers({ authorization: "Bearer syncbay-secret-cron-token" })), false);
         env.CRON_SECRET = "cron-test-secret";
         const bad = await GET(new NextRequest("http://localhost/api/cron/tick", { headers: { authorization: "Bearer nope" } }));

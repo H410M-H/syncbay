@@ -3,7 +3,7 @@ set -euo pipefail
 
 # ─────────────────────────────────────────────────────────────────────────────
 # SyncBay Email DNS Setup Script
-# Automates: Resend domain → DNS records → Vercel CLI → .env.local update
+# Automates: Resend domain lookup → Cloudflare DNS instructions → .env.local update
 # ─────────────────────────────────────────────────────────────────────────────
 
 DOMAIN="syncbay.app"
@@ -155,20 +155,12 @@ echo ""
 echo "   DKIM:   $DKIM_NAME → $DKIM_VALUE"
 echo "   Bounce: $BOUNCE_NAME → $BOUNCE_VALUE"
 
-# ─── Step 4: Add Resend DNS records to Vercel ────────────────────────────────
+# ─── Step 4: Print Resend DNS records for Cloudflare ──────────────────────────
 echo ""
-echo "⏳ Adding Resend DNS records to Vercel..."
-
-# Strip domain suffix from record names for Vercel CLI
-# Vercel wants just the subdomain part, not the full FQDN
-DKIM_SUB=$(echo "$DKIM_NAME" | sed "s/\\.${DOMAIN}$//" | sed "s/\\.${DOMAIN}\.$//" )
-BOUNCE_SUB=$(echo "$BOUNCE_NAME" | sed "s/\\.${DOMAIN}$//" | sed "s/\\.${DOMAIN}\.$//" )
-
-echo "   Adding DKIM CNAME: $DKIM_SUB → $DKIM_VALUE"
-vercel dns add "$DOMAIN" "$DKIM_SUB" CNAME "$DKIM_VALUE" 2>&1 && echo "   ✅ DKIM added" || echo "   ⚠  DKIM may already exist"
-
-echo "   Adding Bounce CNAME: $BOUNCE_SUB → $BOUNCE_VALUE"
-vercel dns add "$DOMAIN" "$BOUNCE_SUB" CNAME "$BOUNCE_VALUE" 2>&1 && echo "   ✅ Bounce added" || echo "   ⚠  Bounce may already exist"
+echo "Cloudflare DNS records to add (DNS only):"
+echo "   CNAME  $DKIM_NAME  →  $DKIM_VALUE"
+echo "   CNAME  $BOUNCE_NAME  →  $BOUNCE_VALUE"
+echo "Do not change existing MX, SPF, DMARC, ACM or application records."
 
 # ─── Step 5: Zoho Mail verification ─────────────────────────────────────────
 echo ""
@@ -189,14 +181,13 @@ ZOHO_DKIM_NAME=${ZOHO_DKIM_NAME:-zmail._domainkey}
 read -rp "Zoho DKIM TXT value: " ZOHO_DKIM_VALUE
 
 echo ""
-echo "⏳ Adding Zoho DNS records to Vercel..."
-
-echo "   Adding Zoho verification TXT..."
-vercel dns add "$DOMAIN" @ TXT "$ZOHO_VERIFY" 2>&1 && echo "   ✅ Verification TXT added" || echo "   ⚠  May already exist"
-
-ZOHO_DKIM_SUB=$(echo "$ZOHO_DKIM_NAME" | sed "s/\\.${DOMAIN}$//" | sed "s/\\.${DOMAIN}\.$//" )
-echo "   Adding Zoho DKIM TXT: $ZOHO_DKIM_SUB..."
-vercel dns add "$DOMAIN" "$ZOHO_DKIM_SUB" TXT "$ZOHO_DKIM_VALUE" 2>&1 && echo "   ✅ DKIM added" || echo "   ⚠  May already exist"
+ZOHO_DKIM_FQDN="$ZOHO_DKIM_NAME"
+if [[ "$ZOHO_DKIM_FQDN" != *".$DOMAIN" ]]; then
+  ZOHO_DKIM_FQDN="$ZOHO_DKIM_FQDN.$DOMAIN"
+fi
+echo "Cloudflare DNS records to add (DNS only):"
+echo "   TXT  @  →  $ZOHO_VERIFY"
+echo "   TXT  $ZOHO_DKIM_FQDN  →  $ZOHO_DKIM_VALUE"
 
 # ─── Step 6: Update .env.local ───────────────────────────────────────────────
 echo ""
@@ -217,25 +208,26 @@ if ! grep -q 'EMAIL_FROM=' "$ENV_FILE"; then
   echo "   ✅ Added EMAIL_FROM to .env.local"
 fi
 
-# ─── Step 7: Verify all records ──────────────────────────────────────────────
+# ─── Step 7: Remind operator to verify authoritative DNS ──────────────────────
 echo ""
-echo "⏳ Final DNS verification..."
-echo ""
-vercel dns ls "$DOMAIN" 2>&1
+echo "After adding the records in Cloudflare, verify with:"
+echo "   dig +short CNAME $DKIM_NAME"
+echo "   dig +short CNAME $BOUNCE_NAME"
+echo "   dig +short TXT $ZOHO_DKIM_FQDN"
 
 echo ""
 echo "╔══════════════════════════════════════════════════════════╗"
 echo "║  ✅  SETUP COMPLETE!                                    ║"
 echo "╠══════════════════════════════════════════════════════════╣"
 echo "║                                                        ║"
-echo "║  DNS records added to Vercel for syncbay.app:          ║"
-echo "║  • 3x MX records → Zoho Mail (already added earlier)  ║"
-echo "║  • 1x SPF TXT (Resend + Zoho combined)                ║"
-echo "║  • 1x DMARC TXT (p=quarantine)                        ║"
-echo "║  • 1x Resend DKIM CNAME                               ║"
-echo "║  • 1x Resend Bounce CNAME                             ║"
-echo "║  • 1x Zoho verification TXT                           ║"
-echo "║  • 1x Zoho DKIM TXT                                   ║"
+echo "║  DNS records printed for Cloudflare syncbay.app:       ║"
+echo "║  • Add the printed mail records in Cloudflare DNS      ║"
+echo "║  • Preserve existing MX, SPF, DMARC and ACM records    ║"
+echo "║  • Verify DNS with dig after propagation               ║"
+echo "║                                                        ║"
+echo "║                                                        ║"
+echo "║                                                        ║"
+echo "║                                                        ║"
 echo "║                                                        ║"
 echo "║  .env.local updated with RESEND_API_KEY                ║"
 echo "║                                                        ║"

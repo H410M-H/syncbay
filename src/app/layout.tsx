@@ -10,27 +10,23 @@ export const viewport: Viewport = {
   colorScheme: "dark",
 };
 
+const CANONICAL_ORIGIN = "https://syncbay.app";
+
 function getBaseUrl() {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || process.env.NEXTAUTH_URL?.trim();
   if (appUrl) {
     return appUrl.startsWith("http") ? appUrl : `https://${appUrl}`;
   }
-  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
-  }
-  if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}`;
-  }
-  return "http://localhost:3000";
+  return process.env.NODE_ENV === "production" ? CANONICAL_ORIGIN : "http://localhost:3000";
 }
 
 export const metadata: Metadata = {
   title: {
-    default: "Syncbay — Hybrid PaaS: Deploy GitHub Repos with Zero-Downtime Releases",
+    default: "Syncbay — AWS-Powered Hybrid PaaS for GitHub Deployments",
     template: "%s — Syncbay",
   },
   description:
-    "Syncbay is a hybrid PaaS by MSNS-DEV. Deploy GitHub repos (Dockerfile, Syncbay-generated Dockerfiles or Nixpacks) to Syncbay runner hosts behind Cloudflare, with health-checked zero-downtime releases, managed PostgreSQL, Redis and MySQL, Cloudflare R2 buckets, an in-browser shell and Query Studio.",
+    "Deploy GitHub applications with Syncbay: an AWS-hosted control plane on Amplify and Aurora, plus builds and app runtimes on attached Linux runners. Ship health-checked releases, managed databases, object storage and a web shell.",
   keywords: [
     "PaaS",
     "Hybrid PaaS",
@@ -49,13 +45,17 @@ export const metadata: Metadata = {
     "SQL Query Studio",
     "Next.js Hosting",
     "Bring Your Own Server",
+    "AWS Amplify Gen 3",
+    "Amazon Aurora Serverless v2",
+    "Amazon EventBridge Scheduler",
+    "AWS Lambda",
   ],
   authors: [{ name: "MSNS-DEV", url: "https://github.com/MSNS-DEV" }],
   creator: "MSNS-DEV",
   publisher: "MSNS-DEV",
   metadataBase: new URL(getBaseUrl()),
   alternates: {
-    canonical: "https://www.syncbay.app",
+    canonical: "https://syncbay.app",
   },
   icons: {
     icon: [
@@ -75,21 +75,21 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "en_US",
-    url: "https://www.syncbay.app",
-    title: "Syncbay — Hybrid PaaS for GitHub Deploys",
+    url: "https://syncbay.app",
+    title: "Syncbay — AWS-Powered Hybrid PaaS for GitHub Deployments",
     description:
-      "Push to deploy on Syncbay runner hosts behind Cloudflare. Health-checked zero-downtime releases, managed PostgreSQL, Redis and MySQL, R2 buckets, web shell and Query Studio.",
+      "An AWS Amplify and Aurora control plane for deploying GitHub apps to attached Linux runners, with Cloudflare-managed ingress, databases, storage and health-checked releases.",
     siteName: "Syncbay",
     images: [
       {
-        url: "https://www.syncbay.app/og-image.png",
+        url: "https://syncbay.app/og-image.png",
         width: 1200,
         height: 630,
         alt: "Syncbay — Hybrid PaaS for GitHub Deploys",
         type: "image/png",
       },
       {
-        url: "https://www.syncbay.app/brand-logo.png",
+        url: "https://syncbay.app/brand-logo.png",
         width: 600,
         height: 160,
         alt: "Syncbay Official Brand Logo",
@@ -99,10 +99,10 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Syncbay — Hybrid PaaS for GitHub Deploys",
+    title: "Syncbay — AWS-Powered Hybrid PaaS for GitHub Deployments",
     description:
-      "Push to deploy on runner hosts behind Cloudflare: zero-downtime releases, managed Postgres, Redis and MySQL, R2 buckets and an in-browser shell.",
-    images: ["https://www.syncbay.app/og-image.png"],
+      "Deploy GitHub apps to attached Linux runners. AWS-hosted control plane, Aurora database, EventBridge jobs and Cloudflare ingress.",
+    images: ["https://syncbay.app/og-image.png"],
   },
   robots: {
     index: true,
@@ -128,15 +128,15 @@ const jsonLd = {
   "@graph": [
     {
       "@type": "Organization",
-      "@id": "https://www.syncbay.app/#organization",
+      "@id": "https://syncbay.app/#organization",
       "name": "MSNS-DEV",
       "url": "https://github.com/MSNS-DEV",
-      "logo": "https://www.syncbay.app/brand-logo.png",
-      "image": "https://www.syncbay.app/syncbay-avatar.png",
+      "logo": "https://syncbay.app/brand-logo.png",
+      "image": "https://syncbay.app/syncbay-avatar.png",
       "brand": {
         "@type": "Brand",
         "name": "Syncbay",
-        "logo": "https://www.syncbay.app/brand-icon.png"
+        "logo": "https://syncbay.app/brand-icon.png"
       },
       "sameAs": ["https://github.com/MSNS-DEV"],
       "address": {
@@ -146,22 +146,22 @@ const jsonLd = {
     },
     {
       "@type": "WebSite",
-      "@id": "https://www.syncbay.app/#website",
-      "url": "https://www.syncbay.app",
+      "@id": "https://syncbay.app/#website",
+      "url": "https://syncbay.app",
       "name": "Syncbay",
-      "description": "Hybrid PaaS for GitHub deploys",
-      "publisher": { "@id": "https://www.syncbay.app/#organization" }
+      "description": "AWS-hosted hybrid PaaS for GitHub deploys to attached Linux runners",
+      "publisher": { "@id": "https://syncbay.app/#organization" }
     },
     {
       "@type": "SoftwareApplication",
-      "@id": "https://www.syncbay.app/#application",
+      "@id": "https://syncbay.app/#application",
       "name": "Syncbay",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Linux (runner hosts), web dashboard",
-      "description": "Syncbay is a hybrid PaaS by MSNS-DEV. Deploy GitHub repos (Dockerfile, Syncbay-generated Dockerfiles or Nixpacks) to Syncbay runner hosts behind Cloudflare, with health-checked zero-downtime releases, managed PostgreSQL, Redis and MySQL, Cloudflare R2 buckets, an in-browser shell and Query Studio.",
-      "image": "https://www.syncbay.app/og-image.png",
-      "screenshot": "https://www.syncbay.app/og-image.png",
-      "publisher": { "@id": "https://www.syncbay.app/#organization" },
+      "description": "Syncbay is a hybrid PaaS by MSNS-DEV. Its control plane runs on AWS Amplify Gen 3 with Aurora Serverless v2 and EventBridge Scheduler to Lambda; builds and customer applications run on attached Linux runners, with Cloudflare DNS, tunnels and R2 storage.",
+      "image": "https://syncbay.app/og-image.png",
+      "screenshot": "https://syncbay.app/og-image.png",
+      "publisher": { "@id": "https://syncbay.app/#organization" },
       "featureList": [
         "Deploy from GitHub with Dockerfile, Syncbay-generated Dockerfiles or Nixpacks",
         "Health-checked zero-downtime releases, instant rollback, restart and pause",
@@ -176,7 +176,7 @@ const jsonLd = {
     },
     {
       "@type": "FAQPage",
-      "@id": "https://www.syncbay.app/#faq",
+      "@id": "https://syncbay.app/#faq",
       "mainEntity": FAQS.map((faq) => ({
         "@type": "Question",
         "name": faq.question,

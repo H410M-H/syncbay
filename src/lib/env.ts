@@ -35,11 +35,6 @@ const schema = z
     GOOGLE_CLIENT_SECRET: optional,
     GITHUB_CLIENT_ID: optional,
     GITHUB_CLIENT_SECRET: optional,
-
-    // Injected by Vercel (hostnames, no protocol)
-    VERCEL_URL: optional,
-    VERCEL_BRANCH_URL: optional,
-    VERCEL_PROJECT_PRODUCTION_URL: optional,
   })
   .superRefine((env, ctx) => {
     const isBuild = env.NEXT_PHASE === "phase-production-build";
@@ -71,12 +66,12 @@ function loadServerEnv(): ServerEnv {
 
 export const serverEnv = loadServerEnv();
 
-/** Public base URL: NEXTAUTH_URL → NEXT_PUBLIC_APP_URL → https://VERCEL_URL → localhost. */
+/** Public base URL: NEXTAUTH_URL → NEXT_PUBLIC_APP_URL → production origin → localhost. */
 export function getAppUrl(): string {
   const url =
     serverEnv.NEXTAUTH_URL ??
     serverEnv.NEXT_PUBLIC_APP_URL ??
-    (serverEnv.VERCEL_URL ? `https://${serverEnv.VERCEL_URL}` : undefined) ??
+    (serverEnv.NODE_ENV === "production" ? "https://syncbay.app" : undefined) ??
     "http://localhost:3000";
   return url.replace(/\/+$/, "");
 }

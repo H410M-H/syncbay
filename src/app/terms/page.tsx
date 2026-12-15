@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description:
     "Terms of Service governing your use of the Syncbay hybrid-compute PaaS platform, managed databases, and prepaid compute credit packs.",
   alternates: {
-    canonical: "https://www.syncbay.app/terms",
+    canonical: "https://syncbay.app/terms",
   },
 };
 

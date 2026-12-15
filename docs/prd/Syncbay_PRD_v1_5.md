@@ -3,6 +3,8 @@
 **Version 1.5 · 17 November 2026 · MSNS-DEV**
 Supersedes *Portway PRD v0.1* (2 September 2026). The product was renamed **Syncbay** (`syncbay.app`).
 
+> **Current deployment note (2026-12-14):** this v1.5 PRD is a historical product baseline, not the current infrastructure runbook. The control plane now runs on AWS Amplify Gen 3 (OpenNext) with Amazon Aurora Serverless v2; EventBridge Scheduler invokes platform jobs through AWS Lambda. ElastiCache Serverless is provisioned but not currently reachable from Amplify SSR Lambdas, so route/cache code uses DB or memory fallbacks. Cloudflare continues to provide DNS, customer Tunnel ingress and R2 storage. The runner remains on the existing single-host setup; its AWS ECS-on-EC2 migration is planned, not live. See [`deploy/aws/README.md`](../../deploy/aws/README.md), [`deploy/aws/runner/README.md`](../../deploy/aws/runner/README.md) and [`docs/operations/aws-migration.md`](../operations/aws-migration.md) for the live architecture and current migration gates.
+
 | Version | Date | Change |
 | --- | --- | --- |
 | 0.1 | 2 Sep 2026 | Initial draft under the working name Portway: scope, requirements, Cloudflare Containers data plane |
@@ -18,7 +20,7 @@ Supersedes *Portway PRD v0.1* (2 September 2026). The product was renamed **Sync
 
 Syncbay is a cloud application platform in the category of Railway, Render and Fly.io. A developer connects a GitHub repository, and Syncbay builds it, runs it, gives it an address with TLS, attaches databases and storage, and shows logs and metrics.
 
-The differentiator is **hybrid compute**. The control plane is a Next.js application on Vercel. The data plane is a small runner daemon that the platform, or the customer, installs on any Linux host: a cloud VM, an office server, a laptop. Customers can therefore run workloads on hardware they already pay for, in the country and network they choose, and still get a managed-platform experience.
+The differentiator is **hybrid compute**. The current control plane is a Next.js application on AWS Amplify Gen 3, backed by Amazon Aurora Serverless v2 and EventBridge Scheduler → AWS Lambda. The data plane is a runner daemon that Syncbay or a customer installs on Linux compute. AWS ECS on dedicated EC2 capacity is the planned production runner target; the existing single-host runner remains in service until staging, data migration and rollback checks pass.
 
 **The core loop**, which every release must keep fast and dependable:
 
@@ -53,10 +55,11 @@ flowchart LR
   gh -->|webhook| cp
   dev -->|dashboard, CLI, API| cp
 
-  subgraph vercel [Control plane on Vercel]
-    edge[Edge proxy<br/>routing, WAF, canary]
-    cp[Next.js app<br/>tRPC, REST, crons]
-    db[(Postgres<br/>projects, deployments,<br/>logs, usage)]
+  subgraph aws [AWS control plane]
+    edge[Amplify Next.js proxy<br/>routing, WAF, canary]
+    cp[Amplify Gen 3 app<br/>tRPC, REST, auth]
+    db[(Aurora Serverless v2<br/>projects, deployments,<br/>logs, usage)]
+    cron[EventBridge Scheduler<br/>→ Lambda syncbay-cron]
     cp --- db
     edge --- db
   end
@@ -78,11 +81,11 @@ flowchart LR
   runner -->|logs, status, traffic| cp
 ```
 
-**Control plane.** Next.js 16 (App Router), tRPC, Prisma on PostgreSQL, NextAuth. Stateless: every long-running action is a `DeploymentJob` row that survives a function restart, and a cron resumes anything that lapses.
+**Control plane.** Next.js 16 (App Router), tRPC, Prisma and NextAuth run on AWS Amplify Gen 3. Platform metadata is stored in Aurora Serverless v2. EventBridge Scheduler invokes the authenticated `/api/cron/tick` and `/api/cron/sweep` routes through the `syncbay-cron` Lambda. Stateless: every long-running action is a `DeploymentJob` row that survives a function restart, and cron recovery resumes anything that lapses.
 
-**Data plane.** The runner clones the repository, builds an image (the repo's Dockerfile, else a Syncbay-generated Dockerfile for the detected stack (§17), else Nixpacks), starts it on a host port, checks that it answers HTTP, and proxies traffic to it. Requests between the planes are signed (HMAC-SHA256, single-use nonce).
+**Data plane.** The runner clones the repository, builds an image (the repo's Dockerfile, else a Syncbay-generated Dockerfile for the detected stack (§17), else Nixpacks), starts it on a host port, checks that it answers HTTP, and proxies traffic to it. Requests between the planes are signed (HMAC-SHA256, single-use nonce). AWS ECS on dedicated EC2 capacity is the planned target for the runner; it is not yet the production runner host.
 
-**Edge.** Every `*.syncbay.app` and custom-domain request enters through the Vercel proxy, which resolves the hostname to the live deployment and forwards to the runner.
+**Edge.** Cloudflare DNS and Tunnel remain in the customer request path. The Next.js proxy on Amplify resolves `*.syncbay.app` and verified custom domains to the live deployment; active app traffic reaches the runner through the Cloudflare Tunnel.
 
 ## 5. Deploy lifecycle
 
@@ -662,22 +665,17 @@ All five merge gates (prisma generate, typecheck, knip, lint, build) pass, and s
 | `RUNNER_DB_PORT_RANGE` | shared range | Host ports for databases, e.g. `54320-54399` |
 | `RUNNER_DB_INTERNAL_HOST` | Docker bridge gateway | Address apps use to reach databases on the runner |
 
-## Appendix B — Updating a runner
+## Appendix B — Updating a runner (current AWS target)
 
-Once, by hand (this also starts the auto-updater):
+The current runner still runs on the legacy single-host setup and should be treated as a rollback target during migration. For the AWS ECS-on-EC2 target, build an immutable runner image, push it to ECR, register a new task-definition revision, update the ECS service, wait for service stability, and verify `https://runner.syncbay.app/health`. The complete rollout, data backup, cutover and rollback procedure is in [`deploy/aws/runner/README.md`](../../deploy/aws/runner/README.md).
 
-```bash
-cd /opt/syncbay && git pull && docker compose -f deploy/alibaba-ecs/docker-compose.yml up -d --build
-curl -fsS https://runner.syncbay.app/health   # "version": "1.5.0"
-```
-
-After that the `updater` service pulls `main` every 10 minutes, builds the new runner image, waits until no deploy is building, then swaps the runner. Docker apps and Docker databases keep running; apps and databases running as native processes inside the runner container restart with it. `RUNNER_AUTO_UPDATE=false` turns it off.
+The ECS task must use `RUNNER_AUTO_UPDATE=false`; image deployment is controlled by ECS, not an updater loop inside the runner container. Do not decommission the old host or its persistent data until the AWS canary and rollback soak have passed.
 
 ## Appendix C — Settings added in v1.4
 
 | Variable | Where | Purpose |
 | --- | --- | --- |
-| `SUPER_ADMIN_EMAILS` | Vercel | Emails that are always super admin (GitHub or Google sign-in required) |
+| `SUPER_ADMIN_EMAILS` | AWS Amplify environment | Emails that are always super admin (GitHub or Google sign-in required) |
 
 ## Appendix D — Settings added in v1.5
 

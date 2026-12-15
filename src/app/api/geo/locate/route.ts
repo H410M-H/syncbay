@@ -6,13 +6,10 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const headers = req.headers;
   const country =
-    headers.get("x-vercel-ip-country") ||
     headers.get("cf-ipcountry") ||
-    headers.get("x-country") ||
     "US";
 
   const city =
-    headers.get("x-vercel-ip-city") ||
     headers.get("cf-ipcity") ||
     "Edge Ingress";
 
@@ -21,8 +18,8 @@ export async function GET(req: NextRequest) {
     headers.get("x-real-ip") ||
     "127.0.0.1";
 
-  const latHeader = headers.get("x-vercel-ip-latitude");
-  const lonHeader = headers.get("x-vercel-ip-longitude");
+  const latHeader = headers.get("cf-iplatitude");
+  const lonHeader = headers.get("cf-iplongitude");
   const latitude = latHeader ? parseFloat(latHeader) : undefined;
   const longitude = lonHeader ? parseFloat(lonHeader) : undefined;
 

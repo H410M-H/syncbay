@@ -8,7 +8,7 @@
  * 4. Orchestrator Engine automatic fallback from remote runner (even when driverType: "webhook") to local runner driver on HTTP 530.
  * 5. Edge Service Registry records isLocal: true flag and health probe correctly probes 127.0.0.1 (not unreachable RUNNER_URL).
  * 6. Edge Middleware preserves local routing when isLocal: true despite RUNNER_URL env var.
- * 7. Serverless Vercel fallback simulation in LocalRunnerDriver and full end-to-end executeDeployment without loopback probe hang.
+ * 7. Serverless AWS Lambda fallback simulation in LocalRunnerDriver and full end-to-end executeDeployment without loopback probe hang.
  * 8. Status check error count cap preventing infinite polling loops.
  * 9. Canonical re-signed retries, backoff schedule, production secret enforcement.
  * 10. No local fallback on AuthenticationError or with RUNNER_FALLBACK_LOCAL=false.
@@ -343,21 +343,21 @@ async function runTests() {
     }
   }
 
-  // ─── TEST 6: Serverless Vercel Simulation Fallback in LocalRunnerDriver ─────
-  console.log("\n[6] Testing Serverless Vercel fallback simulation in LocalRunnerDriver and full executeDeployment...");
+  // ─── TEST 6: Serverless AWS Lambda Simulation Fallback in LocalRunnerDriver ─────
+  console.log("\n[6] Testing Serverless AWS Lambda fallback simulation in LocalRunnerDriver and full executeDeployment...");
   {
-    const origVercel = process.env.VERCEL;
-    process.env.VERCEL = "1";
+    const origLambda = process.env.AWS_LAMBDA_FUNCTION_NAME;
+    process.env.AWS_LAMBDA_FUNCTION_NAME = "syncbay-control-plane";
 
     try {
       // 6a. Direct LocalRunnerDriver simulation
       const localDriver = new LocalRunnerDriver({ pipeline: null });
       const logs: string[] = [];
       const result = await localDriver.dispatchBuild({
-        deploymentId: "dep_vercel_sim",
-        buildId: "bld_vercel_sim",
-        serviceId: "srv_vercel_sim",
-        serviceName: "vercel-app",
+        deploymentId: "dep_lambda_sim",
+        buildId: "bld_lambda_sim",
+        serviceId: "srv_lambda_sim",
+        serviceName: "lambda-app",
         repoUrl: "https://github.com/syncbay/sample-app.git",
         buildCommand: "npm run build",
         startCommand: "npm start",
@@ -371,12 +371,12 @@ async function runTests() {
         logs.some((l) => l.includes("Serverless environment detected")),
         "Logs must contain serverless notification"
       );
-      console.log("  ✔ LocalRunnerDriver gracefully simulated deployment in serverless Vercel environment");
+      console.log("  ✔ LocalRunnerDriver gracefully simulated deployment in serverless AWS Lambda environment");
 
       // 6b. Full Orchestrator executeDeployment lifecycle in serverless environment
-      const vercelService = {
-        id: "srv_vercel_e2e",
-        name: "vercel-e2e-app",
+      const lambdaService = {
+        id: "srv_lambda_e2e",
+        name: "lambda-e2e-app",
         sourceType: "github",
         repoUrl: "https://github.com/syncbay/sample-app.git",
         port: 3000,
@@ -390,42 +390,42 @@ async function runTests() {
         variables: [],
         domains: [],
       };
-      const vercelBuild = {
-        id: "bld_vercel_e2e",
-        serviceId: vercelService.id,
-        commitSha: "shaVercel",
+      const lambdaBuild = {
+        id: "bld_lambda_e2e",
+        serviceId: lambdaService.id,
+        commitSha: "shaLambda",
         status: "QUEUED",
       };
-      const vercelDeployment = {
-        id: "dep_vercel_e2e",
-        serviceId: vercelService.id,
-        buildId: vercelBuild.id,
+      const lambdaDeployment = {
+        id: "dep_lambda_e2e",
+        serviceId: lambdaService.id,
+        buildId: lambdaBuild.id,
         status: "QUEUED",
       };
 
       (globalThis as any).prisma.service.findUnique = async ({ where }: any) =>
-        where.id === vercelService.id ? vercelService : null;
+        where.id === lambdaService.id ? lambdaService : null;
       (globalThis as any).prisma.build.findUnique = async ({ where }: any) =>
-        where.id === vercelBuild.id ? vercelBuild : null;
+        where.id === lambdaBuild.id ? lambdaBuild : null;
       (globalThis as any).prisma.deployment.findUnique = async ({ where }: any) =>
-        where.id === vercelDeployment.id ? vercelDeployment : null;
+        where.id === lambdaDeployment.id ? lambdaDeployment : null;
 
       const e2eResult = await executeDeployment(
-        vercelDeployment.id,
-        vercelBuild.id,
-        vercelService.id,
+        lambdaDeployment.id,
+        lambdaBuild.id,
+        lambdaService.id,
         {
-          serviceId: vercelService.id,
-          commitSha: "shaVercel",
+          serviceId: lambdaService.id,
+          commitSha: "shaLambda",
           driverType: "local",
         }
       );
 
-      assert.strictEqual(e2eResult.status, "ACTIVE", "Must be ACTIVE in serverless Vercel execution");
-      console.log("  ✔ Orchestrator executeDeployment end-to-end successfully executed in Vercel mode without probe hang");
+      assert.strictEqual(e2eResult.status, "ACTIVE", "Must be ACTIVE in serverless AWS Lambda execution");
+      console.log("  ✔ Orchestrator executeDeployment end-to-end successfully executed in AWS Lambda mode without probe hang");
     } finally {
-      if (origVercel === undefined) delete process.env.VERCEL;
-      else process.env.VERCEL = origVercel;
+      if (origLambda === undefined) delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+      else process.env.AWS_LAMBDA_FUNCTION_NAME = origLambda;
     }
   }
 

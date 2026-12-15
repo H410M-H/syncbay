@@ -41,10 +41,6 @@ RUN mkdir -p /usr/local/lib/docker/cli-plugins \
        -o /usr/local/lib/docker/cli-plugins/docker-buildx \
     && chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx
 
-# Install Cloudflare Tunnel agent (cloudflared)
-RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${TARGETARCH:-amd64}" -o /usr/local/bin/cloudflared \
-    && chmod +x /usr/local/bin/cloudflared
-
 # ─── Stage 2: Production Runner Runtime ───────────────────────────────────────
 FROM node:20-bookworm-slim AS runner
 
@@ -61,7 +57,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Copy precompiled toolchain binaries from Stage 1
 COPY --from=toolchain /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=toolchain /usr/local/bin/nixpacks /usr/local/bin/nixpacks
-COPY --from=toolchain /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 COPY --from=toolchain /usr/local/lib/docker/cli-plugins/ /usr/local/lib/docker/cli-plugins/
 
 # Verify installed binaries

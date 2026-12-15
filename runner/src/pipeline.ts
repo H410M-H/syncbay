@@ -365,7 +365,7 @@ function createDefaultExecutor(): PipelineExecutor {
     console.log("[pipeline] RUNNER_DRIVER=mock — using MockPipelineExecutor");
     return new MockPipelineExecutor();
   }
-  const isServerless = Boolean(process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  const isServerless = Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
   if (isServerless && !process.env.RUNNER_URL) {
     console.log("[pipeline] Serverless environment without RUNNER_URL — using MockPipelineExecutor");
     return new MockPipelineExecutor();

@@ -1379,7 +1379,7 @@ export class LocalRunnerDriver implements RunnerDriver {
     if (this.pipeline === undefined) {
       // One pipeline per process (and executor kind): it owns the spawned processes, so a later
       // driver instance (supersede, pause, restart) can stop or restart what an earlier one started.
-      const key = `${(process.env.RUNNER_DRIVER || "").toLowerCase() === "mock" ? "mock" : "default"}:${process.env.VERCEL ? "serverless" : "host"}`;
+      const key = `${(process.env.RUNNER_DRIVER || "").toLowerCase() === "mock" ? "mock" : "default"}:${process.env.AWS_LAMBDA_FUNCTION_NAME ? "serverless" : "host"}`;
       const shared = ((globalThis as any).__syncbay_local_pipelines ??= new Map<string, any>());
       if (shared.has(key)) {
         this.pipeline = shared.get(key);
@@ -1459,7 +1459,7 @@ export class LocalRunnerDriver implements RunnerDriver {
 
     // If a real repo or build/start commands were specified, we must not falsely pretend the build succeeded
     if (params.repoUrl || params.buildCommand || params.startCommand) {
-      if (process.env.VERCEL === "1" || process.env.VERCEL_ENV) {
+      if (process.env.AWS_LAMBDA_FUNCTION_NAME) {
         emitLog(params, `[local-runner] Serverless environment detected. Simulating deployment for ${jobId}...`);
         emitLog(params, `[pipeline] Scanning repository files for runtime signatures...`);
         emitLog(params, `[pipeline] Build completed successfully`);

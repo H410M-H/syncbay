@@ -1,6 +1,6 @@
 # Runner host recovery
 
-These are **operator-run host changes**, not Vercel configuration. Do not install
+These are **operator-run host changes**, not control-plane (Amplify) configuration. Do not install
 them in CI. Choose **one** runner installation: the existing Docker Compose +
 Caddy kit, or the native systemd + Cloudflare Tunnel option below. Do not run
 both against port 8080. Take backups before changing an existing host.
@@ -85,13 +85,13 @@ update/build the checkout deliberately and restart `syncbay-runner` when idle.
 
 ## Region and second-host limits
 
-For new Alibaba ECS hosts outside mainland China, options include Singapore
-`ap-southeast-1`, Dubai **`me-east-1`**, and Frankfurt `eu-central-1`.
-`me-central-1` is Riyadh, not Dubai. Measure routing and latency from Pakistan
-rather than promising a region fixes tunnel drops. Existing region, OOM logs and
-tunnel disconnect reasons must be checked on the host; they are not inferred
-from a 502. A region migration needs a new instance, backed-up state and a
-verified cutover, not a configuration toggle.
+The planned runner target is AWS ECS on dedicated EC2 capacity; this systemd
+single-host guide describes the existing rollback deployment, not the AWS target.
+Choose an EC2 region only after measuring runner-to-control-plane traffic,
+Cloudflare Tunnel stability and customer latency from the intended locations.
+Existing region, OOM logs and tunnel disconnect reasons must be checked on the
+host; they are not inferred from a 502. A region migration needs a new instance,
+backed-up state and a verified cutover, not a configuration toggle.
 
 **Do not attach a second independent runner to the same tunnel as app failover.**
 Cloudflare replicas share ingress rules and do not steer by which host owns an
@@ -107,5 +107,4 @@ token alone is not sufficient.
 
 References:
 - https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-availability/
-- https://www.alibabacloud.com/help/en/ecs/user-guide/regions-and-zones
 - https://developers.cloudflare.com/tunnel/reference/run-parameters/
