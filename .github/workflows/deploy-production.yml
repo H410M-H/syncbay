@@ -186,32 +186,46 @@ jobs:
           print(f'  {total_files} files, {size_mb:.1f} MB')
 
           # ── 2. CreateSourceUpload ─────────────────────────────────────────
-          digest = hashlib.sha256(zip_bytes).hexdigest()
-          print(f'SHA256: {digest[:24]}…')
-          resp      = client.create_source_upload(ZipUpload={'Digest': digest})
-          upload_id = resp['SourceUploadId']
+          import base64, subprocess, tempfile, os as _os
+          digest_hex    = hashlib.sha256(zip_bytes).hexdigest()
+          digest_b64    = base64.b64encode(bytes.fromhex(digest_hex)).decode()
+          print(f'SHA256 hex: {digest_hex[:24]}…  b64: {digest_b64[:20]}…')
+          # Try hex first; fall back to b64 on 400
+          for digest_val in [digest_hex, digest_b64, '']:
+              try:
+                  kw = {'ZipUpload': {'Digest': digest_val}} if digest_val else {}
+                  resp = client.create_source_upload(**({'ZipUpload': {'Digest': digest_val}} if digest_val else {}))
+                  break
+              except Exception as e:
+                  print(f'  CreateSourceUpload digest={digest_val!r} -> {e}')
+          else:
+              print('CreateSourceUpload failed for all digest formats', file=sys.stderr)
+              sys.exit(1)
+          upload_id  = resp['SourceUploadId']
           upload_url = resp['ZipUpload']['UploadUrl']
+          resp_digest = resp['ZipUpload'].get('Digest', '')
           print(f'Source upload ID: {upload_id}')
+          print(f'Response digest (first 20): {resp_digest[:20]}')
 
           # ── 3. Upload zip to presigned URL ────────────────────────────────
-          # Use requests (more reliable than urllib for presigned PUTs).
-          # Send no extra headers — presigned URL is signed for a bare PUT.
-          import subprocess, shlex
-          print('Uploading zip (curl)…')
-          import tempfile, os as _os
+          print('Uploading zip…')
           with tempfile.NamedTemporaryFile(suffix='.zip', delete=False) as tf:
               tf.write(zip_bytes)
               tf_path = tf.name
+          # Build curl command; add checksum header if the response provided one
+          curl_cmd = ['curl', '-sv', '-o', '/dev/null', '-w', '%{http_code}',
+                      '-X', 'PUT', '--data-binary', f'@{tf_path}']
+          if resp_digest:
+              curl_cmd += ['-H', f'x-amz-checksum-sha256: {resp_digest}']
+          curl_cmd.append(upload_url)
           try:
-              result = subprocess.run(
-                  ['curl', '-s', '-o', '/dev/null', '-w', '%{http_code}',
-                   '-X', 'PUT', '--data-binary', f'@{tf_path}', upload_url],
-                  capture_output=False, text=True,
-                  stdout=subprocess.PIPE,
-              )
+              result = subprocess.run(curl_cmd, text=True, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE)
               http_code = result.stdout.strip()
               print(f'  Upload HTTP {http_code}')
               if not http_code.startswith('2'):
+                  # Print first 500 chars of stderr for debugging
+                  print(result.stderr[-500:], file=sys.stderr)
                   print(f'Upload failed: HTTP {http_code}', file=sys.stderr)
                   sys.exit(1)
           finally:
