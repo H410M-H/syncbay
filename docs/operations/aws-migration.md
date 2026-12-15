@@ -17,11 +17,23 @@ The migration used **AWS Amplify Gen3** (not the ECS/Fargate plan below). Key ch
 | R2 buckets | Cloudflare R2 | Cloudflare R2 (unchanged) |
 | Runner / tunnel | Cloudflare Tunnel | Cloudflare Tunnel (unchanged) |
 
+**Completed since migration (2026-12-15):**
+- Lambda `syncbay-cron` instrumented with ADOT (OpenTelemetry) layer for distributed tracing; X-Ray Active tracing enabled; IAM X-Ray permissions added to Lambda role.
+- CloudWatch Omni Space created in ap-southeast-2 (`67de6be1-ef30-430f-8d08-3e691f8258b7`) with Omni dashboard (`Syncbay-and-Agents-Overview`, 10 panels) and two Omni alerts (`agent-trace-errors` CRITICAL, `high-log-volume` WARNING/CRITICAL).
+- Three CloudWatch alarms in ap-southeast-2: `amplify-db-connections-high`, `step-functions-throttled`, `amplify-db-storage-high`.
+- Next.js `src/instrumentation.ts` added with OTel auto-instrumentation (HTTP, pg, undici); packages `@opentelemetry/api`, `sdk-node`, `exporter-trace-otlp-http`, `auto-instrumentations-node` installed.
+- Log retention set: build groups 7 d, runtime groups 30 d, Lambda cron 30 d (previously unlimited).
+- Budget alert created: `cloudwatch-omni-monthly` ($10/month limit on CloudWatch costs).
+- OTel enrichment started in ap-southeast-2 for vended metric enrichment.
+
+**Note:** SCP `p-vrf5ypw2` blocks X-Ray/Omni writes in us-east-1, so Lambda ADOT traces go to us-east-1 X-Ray (not visible in the ap-southeast-2 Omni Space). Cross-region trace export is blocked by SCP.
+
 **Open items (not yet done):**
 - `www.syncbay.app` is served by a stale Amplify CloudFront distribution from an earlier session. Fix: in Cloudflare DNS, change the `www` A/CNAME record to point to `syncbay.amplify.app`. Then update `NEXTAUTH_URL` in Amplify to `https://syncbay.app` and re-register OAuth callback URLs.
 - Vercel project is still live. Decommission after `www` DNS fix and runner migration.
 - Runner compute is still on Cloudflare Tunnel. ECS/Lambda replacement not started.
 - `SUPER_ADMIN_EMAILS`, `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `GROWTHBOOK_CLIENT_KEY` not set in Amplify env.
+- Claude Opus 5.5+ and other premium Bedrock models need manual approval at ap-southeast-2.console.aws.amazon.com/bedrock → Model access (agreements accepted via API, provisioning blocked).
 
 ---
 

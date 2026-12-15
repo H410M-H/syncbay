@@ -12,7 +12,7 @@
 </div>
 
 
-> Push a repo, get a live `https://<service>.syncbay.app`. Syncbay is a Vercel/Railway-class platform. Its control plane runs on AWS Amplify Gen3, and builds and runtimes run on any Linux host you attach.
+> Push a repo, get a live `https://<service>.syncbay.app`. Syncbay is a hybrid-compute PaaS — the control plane runs on AWS Amplify Gen3 (us-east-1), and builds and runtimes run on any Linux host you attach.
 
 ## Architecture
 
@@ -38,7 +38,9 @@ flowchart LR
 | Control plane | Next.js 16.3 App Router, React 19, TypeScript strict — hosted on AWS Amplify Gen3 (us-east-1) |
 | API | tRPC 11 + React Query 5 + superjson; REST `/api/v1` with OpenAPI |
 | Auth | NextAuth v4: Google, GitHub (repo scope), email/password |
-| Data | Prisma 5, PostgreSQL |
+| Data | Prisma 5, Aurora Serverless v2 PostgreSQL (aurora-postgresql 16.8, 0.5–4 ACU) |
+| Cron | EventBridge Scheduler → Lambda `syncbay-cron` (nodejs22.x) → `/api/cron/tick` (1 min) + `/api/cron/sweep` (15 min) |
+| Observability | CloudWatch Omni (ap-southeast-2): Space `67de6be1`, Omni dashboard + alerts; Lambda ADOT tracing |
 | Runner | Node 20 daemon (`runner/`): Docker, Nixpacks or native processes |
 | Ingress | Cloudflare Tunnels, Next.js proxy, edge service registry |
 | Email | Resend + React Email |

@@ -81,6 +81,16 @@
 - [x] `prisma migrate deploy` runs automatically on every Amplify build (via `amplify.jsonc`)
 - [x] Custom domain `syncbay.app` configured in Amplify Gen3 with ACM certificate
 
+## Completed — v1.5 observability (2026-12-15)
+- [x] **v1.5 observability**: CloudWatch Omni Space (ap-southeast-2), ADOT Lambda tracing, Next.js OTel instrumentation, Omni dashboard + alerts, log retention policies, budget alerting
+
+## Upcoming
+- [ ] Fix `www.syncbay.app` DNS (Cloudflare CNAME → `syncbay.amplify.app`)
+- [ ] Update `NEXTAUTH_URL` to `https://syncbay.app` + re-register OAuth callbacks
+- [ ] Decommission old Vercel project
+- [ ] Enable Claude Opus 5.5+ on Amazon Bedrock (requires AWS console approval at ap-southeast-2)
+- [ ] Runner compute: migrate from Cloudflare Tunnel to ECS/Lambda
+
 ## Next
 - [ ] Fix `www.syncbay.app` stale CDN: change Cloudflare DNS CNAME for `www` to point to `syncbay.amplify.app`, then update `NEXTAUTH_URL` and OAuth callback URLs to `https://syncbay.app`
 - [ ] Decommission Vercel project (after www fix and runner migration)
