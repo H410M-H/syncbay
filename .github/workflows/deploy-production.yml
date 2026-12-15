@@ -194,14 +194,28 @@ jobs:
           print(f'Source upload ID: {upload_id}')
 
           # ── 3. Upload zip to presigned URL ────────────────────────────────
-          print('Uploading zip…')
-          req = urllib.request.Request(
-              upload_url, data=zip_bytes, method='PUT',
-              headers={'Content-Type': 'application/zip',
-                       'Content-Length': str(len(zip_bytes))},
-          )
-          with urllib.request.urlopen(req) as r:
-              print(f'  Upload HTTP {r.status}')
+          # Use requests (more reliable than urllib for presigned PUTs).
+          # Send no extra headers — presigned URL is signed for a bare PUT.
+          import subprocess, shlex
+          print('Uploading zip (curl)…')
+          import tempfile, os as _os
+          with tempfile.NamedTemporaryFile(suffix='.zip', delete=False) as tf:
+              tf.write(zip_bytes)
+              tf_path = tf.name
+          try:
+              result = subprocess.run(
+                  ['curl', '-s', '-o', '/dev/null', '-w', '%{http_code}',
+                   '-X', 'PUT', '--data-binary', f'@{tf_path}', upload_url],
+                  capture_output=False, text=True,
+                  stdout=subprocess.PIPE,
+              )
+              http_code = result.stdout.strip()
+              print(f'  Upload HTTP {http_code}')
+              if not http_code.startswith('2'):
+                  print(f'Upload failed: HTTP {http_code}', file=sys.stderr)
+                  sys.exit(1)
+          finally:
+              _os.unlink(tf_path)
 
           # ── 4. CreateDeployment ───────────────────────────────────────────
           print('Creating deployment…')
