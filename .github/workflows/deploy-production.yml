@@ -141,7 +141,12 @@ jobs:
           from datetime import datetime, timezone, timedelta
 
           session = botocore.session.get_session()
-          client = session.create_client('amplifygen3', region_name='us-east-1')
+          # Amplify Gen3 uses the api.aws domain, not the standard amazonaws.com
+          client = session.create_client(
+              'amplifygen3',
+              region_name='us-east-1',
+              endpoint_url='https://amplifygen3.us-east-1.api.aws',
+          )
 
           APP = 'syncbay'
           ENV = 'production'
