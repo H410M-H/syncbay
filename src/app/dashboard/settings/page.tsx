@@ -792,7 +792,7 @@ export default function SettingsPage() {
                   <p style={{ margin: 0 }}>Token <strong>{newTokenName || "New Token"}</strong> · Scope: <code style={{ color: SCOPE_META[newTokenScope]?.color }}>{newTokenScope}</code></p>
                 </div>
                 <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                  <button className="btn btn-primary" onClick={() => setTokenModalStep(3)}>I've copied it →</button>
+                  <button className="btn btn-primary" onClick={() => setTokenModalStep(3)}>I&apos;ve copied it →</button>
                 </div>
               </div>
             )}
@@ -806,7 +806,7 @@ export default function SettingsPage() {
                   Your API token is active. Use it in the <code>Authorization: Bearer</code> header on API calls.
                 </p>
                 <div style={{ background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", padding: "12px", marginBottom: "20px", fontSize: "0.8125rem", fontFamily: "monospace", textAlign: "left", color: "var(--text-secondary)" }}>
-                  curl -H "Authorization: Bearer {createdRawToken?.slice(0, 24)}…" \<br />
+                  curl -H &quot;Authorization: Bearer {createdRawToken?.slice(0, 24)}…&quot; \<br />
                   &nbsp;&nbsp;https://syncbay.app/api/v1/projects
                 </div>
                 <button className="btn btn-primary" onClick={() => { setTokenModalStep(0); setCreatedRawToken(null); }}>Done</button>
@@ -829,7 +829,7 @@ export default function SettingsPage() {
             {newPluginKey ? (
               <div>
                 <div style={{ padding: "12px 14px", background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.3)", borderRadius: "var(--radius-sm)", color: "#fbbf24", fontSize: "0.875rem", marginBottom: "16px" }}>
-                  ⚠️ Copy this key now — it won't be shown again.
+                  ⚠️ Copy this key now — it won&apos;t be shown again.
                 </div>
                 <div style={{ padding: "14px", background: "var(--bg-base)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-emphasis)", display: "flex", alignItems: "center", gap: "10px", marginBottom: "16px", wordBreak: "break-all" }}>
                   <code style={{ fontSize: "0.8125rem", color: "var(--brand-accent)", flex: 1, fontFamily: "var(--font-mono, monospace)" }}>{newPluginKey.rawKey}</code>
