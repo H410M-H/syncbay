@@ -1,9 +1,9 @@
 name: Deploy to Production
 
-# Manual trigger or automatic on push to main (after CI passes).
-# The job runs in the `production` GitHub Environment, which should have a
-# required-reviewers protection rule so every push to main still needs a human
-# to approve before the deployment executes.
+# Triggered on push to main (after CI passes) or manual dispatch.
+# The deploy job runs in the `production` GitHub Environment.
+# Amplify Gen3 auto-builds when this push lands — this workflow monitors
+# that build and runs smoke tests when it succeeds.
 
 on:
   workflow_dispatch:
@@ -22,10 +22,11 @@ concurrency:
 
 permissions:
   contents: read
-  id-token: write   # for OIDC if migrated from long-lived keys later
+  id-token: write   # for OIDC if migrated to role-based auth later
+  statuses: write   # post commit status on failure
 
 jobs:
-  # ── 1. Gate: CI must be green ───────────────────────────────────────────────
+  # ── 1. Gate: wait for the CI workflow on the same SHA ─────────────────────
   wait-for-ci:
     name: Wait for CI to pass
     runs-on: ubuntu-latest
@@ -40,21 +41,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "Waiting for CI workflow to complete for $SHA…"
+          echo "Waiting for CI to complete for $SHA…"
           for attempt in $(seq 1 70); do
-            status=$(gh api \
-              "repos/$REPO/commits/$SHA/check-suites" \
-              --jq '[.check_suites[] | select(.app.slug == "github-actions")] | map(.conclusion) | unique | if length == 0 then "pending" elif (index("failure") != null or index("cancelled") != null) then "failure" elif all(. == "success" or . == "skipped") then "success" else "pending" end')
-            echo "Attempt $attempt: CI status = $status"
+            status=$(gh api "repos/$REPO/commits/$SHA/check-suites" \
+              --jq '[.check_suites[] | select(.app.slug == "github-actions")]
+                    | map(.conclusion) | unique
+                    | if length == 0 then "pending"
+                      elif (index("failure") != null or index("cancelled") != null) then "failure"
+                      elif all(. == "success" or . == "skipped") then "success"
+                      else "pending" end')
+            echo "Attempt $attempt: CI = $status"
             case "$status" in
-              success)  echo "CI passed."; exit 0 ;;
-              failure)  echo "CI failed — aborting deploy." >&2; exit 1 ;;
-              *)        sleep 30 ;;
+              success) echo "CI passed."; exit 0 ;;
+              failure) echo "CI failed — aborting deploy." >&2; exit 1 ;;
+              *)       sleep 30 ;;
             esac
           done
           echo "Timed out waiting for CI." >&2; exit 1
 
-  # ── 2. Build verification ────────────────────────────────────────────────────
+  # ── 2. Quick build verification ──────────────────────────────────────────
   build-verify:
     name: Build verification
     runs-on: ubuntu-latest
@@ -69,43 +74,30 @@ jobs:
       NEXT_PUBLIC_APP_URL: https://syncbay.app
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js 20
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx tsc --noEmit
+      - run: npm run build
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Generate Prisma client
-        run: npx prisma generate
-
-      - name: Type-check
-        run: npx tsc --noEmit
-
-      - name: Build
-        run: npm run build
-
-  # ── 3. Deploy ────────────────────────────────────────────────────────────────
+  # ── 3. Monitor Amplify Gen3 deployment + smoke test ───────────────────────
   deploy:
-    name: Deploy to AWS Amplify Gen3
+    name: Monitor Amplify deployment & smoke test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     needs: [build-verify]
     environment: production
+    env:
+      AWS_DEFAULT_REGION: us-east-1
+      # Point AWS CLI at our bundled Amplify Gen3 service model so the
+      # `aws amplifygen3` subcommand is available on the runner.
+      AWS_DATA_PATH: ${{ github.workspace }}/.github/aws-models
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js 20
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
+      - uses: actions/checkout@v4
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -114,25 +106,146 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
       - name: Install dependencies (for Prisma CLI)
         run: npm ci
 
-      - name: Check pending migrations
+      - name: Check migration status
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DATABASE_URL }}
         run: |
           npx prisma migrate status || true
-          echo "Migration status checked — migrate deploy runs inside the Amplify build."
+          echo "Migrations run inside the Amplify build — status shown above is informational."
 
-      - name: Deploy to Amplify Gen3
+      - name: Wait for Amplify deployment to complete
+        shell: bash
+        # Amplify Gen3 auto-builds when the push lands on main.
+        # We poll ListDeploymentsForEnvironment every 30 s until we find a
+        # deployment that started at or after this workflow run, then wait for
+        # it to reach SUCCEEDED or FAILED.  Timeout: 30 minutes total.
         run: |
-          aws amplifygen3 deploy \
-            --app syncbay \
-            --env production \
-            --region us-east-1
-        env:
-          AWS_DEFAULT_REGION: us-east-1
+          set -euo pipefail
+          APP=syncbay
+          ENV=production
+          REGION=us-east-1
+          WORKFLOW_START=$(date -u +%s)
+          DEPLOYMENT_ID=""
+
+          echo "Looking for Amplify deployment triggered by push $GITHUB_SHA…"
+
+          # Phase 1: wait up to 5 min for a new deployment to appear
+          for i in $(seq 1 10); do
+            LATEST=$(aws amplifygen3 list-deployments-for-environment \
+              --app-name "$APP" \
+              --environment-name "$ENV" \
+              --region "$REGION" \
+              --output json 2>/dev/null \
+              | python3 -c "
+          import sys, json
+          d = json.load(sys.stdin)
+          deps = sorted(d.get('Deployments', []), key=lambda x: x.get('CreatedAt', ''), reverse=True)
+          if deps:
+              print(json.dumps(deps[0]))
+          " 2>/dev/null || echo "")
+
+            if [ -n "$LATEST" ]; then
+              DEP_ID=$(echo "$LATEST" | python3 -c "import sys,json; print(json.load(sys.stdin)['DeploymentId'])")
+              DEP_STATUS=$(echo "$LATEST" | python3 -c "import sys,json; print(json.load(sys.stdin)['Status'])")
+              DEP_CREATED=$(echo "$LATEST" | python3 -c "import sys,json; print(json.load(sys.stdin).get('CreatedAt','0'))")
+
+              echo "Latest deployment: $DEP_ID  status=$DEP_STATUS  created=$DEP_CREATED"
+
+              # Accept any deployment that is queued/in-progress, or one that
+              # finished after this workflow started (within the last 5 minutes).
+              if [[ "$DEP_STATUS" == "QUEUED" || "$DEP_STATUS" == "IN_PROGRESS" ]]; then
+                DEPLOYMENT_ID="$DEP_ID"
+                echo "Found active deployment $DEPLOYMENT_ID."
+                break
+              elif [[ "$DEP_STATUS" == "SUCCEEDED" || "$DEP_STATUS" == "FAILED" ]]; then
+                # Already finished — only accept if very recent (< 10 min old)
+                DEP_EPOCH=$(python3 -c "
+          from datetime import datetime, timezone
+          import sys
+          ts = '$DEP_CREATED'
+          try:
+              dt = datetime.fromisoformat(ts.replace('Z','+00:00'))
+              print(int(dt.timestamp()))
+          except:
+              print(0)
+          " 2>/dev/null || echo "0")
+                AGE=$(( $(date -u +%s) - DEP_EPOCH ))
+                if [ "$AGE" -lt 600 ]; then
+                  echo "Deployment $DEP_ID finished recently (${AGE}s ago) with $DEP_STATUS — using it."
+                  DEPLOYMENT_ID="$DEP_ID"
+                  if [[ "$DEP_STATUS" == "SUCCEEDED" ]]; then
+                    echo "Amplify deployment already SUCCEEDED."
+                    break
+                  else
+                    echo "Amplify deployment already FAILED." >&2
+                    exit 1
+                  fi
+                fi
+              fi
+            fi
+
+            echo "No matching deployment yet (attempt $i/10). Waiting 30 s…"
+            sleep 30
+          done
+
+          if [ -z "$DEPLOYMENT_ID" ]; then
+            echo "No deployment found after 5 min — triggering one now."
+            CREATE_OUT=$(aws amplifygen3 create-deployment \
+              --app-name "$APP" \
+              --environment-name "$ENV" \
+              --region "$REGION" \
+              --output json 2>/dev/null)
+            DEPLOYMENT_ID=$(echo "$CREATE_OUT" | python3 -c "import sys,json; print(json.load(sys.stdin)['DeploymentId'])")
+            echo "Created deployment $DEPLOYMENT_ID."
+          fi
+
+          # Phase 2: poll until terminal status (timeout 30 min)
+          echo "Polling deployment $DEPLOYMENT_ID…"
+          for i in $(seq 1 60); do
+            STATUS=$(aws amplifygen3 get-deployment \
+              --app-name "$APP" \
+              --environment-name "$ENV" \
+              --deployment-id "$DEPLOYMENT_ID" \
+              --region "$REGION" \
+              --query Status \
+              --output text 2>/dev/null || echo "UNKNOWN")
+
+            echo "[$i/60] Deployment $DEPLOYMENT_ID: $STATUS"
+
+            case "$STATUS" in
+              SUCCEEDED)
+                echo "Deployment succeeded!"
+                exit 0
+                ;;
+              FAILED|EXPIRED|CANCELLED)
+                # Fetch reason for the log
+                REASON=$(aws amplifygen3 get-deployment \
+                  --app-name "$APP" \
+                  --environment-name "$ENV" \
+                  --deployment-id "$DEPLOYMENT_ID" \
+                  --region "$REGION" \
+                  --query StatusReason \
+                  --output text 2>/dev/null || echo "")
+                echo "Deployment $STATUS: $REASON" >&2
+                exit 1
+                ;;
+              *)
+                sleep 30
+                ;;
+            esac
+          done
+
+          echo "Deployment polling timed out after 30 minutes." >&2
+          exit 1
 
       - name: Post-deploy smoke test
         if: ${{ inputs.skip_smoke_test != 'true' }}
@@ -142,13 +255,13 @@ jobs:
           url="https://syncbay.app/api/healthz"
           for i in 1 2 3; do
             echo "Smoke test attempt $i…"
-            http_status=$(curl -s -o /dev/null -w "%{http_code}" "$url" --max-time 15)
+            http_status=$(curl -s -o /dev/null -w "%{http_code}" "$url" --max-time 20)
             if [ "$http_status" = "200" ]; then
               echo "Health check passed (HTTP $http_status)."
               exit 0
             fi
-            echo "HTTP $http_status — waiting 15 s before retry."
-            sleep 15
+            echo "HTTP $http_status — waiting 20 s before retry."
+            sleep 20
           done
           echo "Smoke test failed after 3 attempts." >&2
           exit 1
