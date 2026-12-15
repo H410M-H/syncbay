@@ -263,18 +263,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          url="https://syncbay.app/api/healthz"
-          for i in 1 2 3; do
-            echo "Smoke test attempt $i…"
-            http_status=$(curl -s -o /dev/null -w "%{http_code}" "$url" --max-time 20)
-            if [ "$http_status" = "200" ]; then
-              echo "Health check passed (HTTP $http_status)."
-              exit 0
-            fi
-            echo "HTTP $http_status — waiting 20 s before retry."
-            sleep 20
+          # Try both the apex and www subdomain; follow redirects (-L)
+          for url in "https://syncbay.app/api/healthz" "https://www.syncbay.app/api/healthz"; do
+            for i in 1 2 3; do
+              echo "Smoke test: $url (attempt $i)…"
+              http_status=$(curl -sL -o /dev/null -w "%{http_code}" "$url" --max-time 20)
+              if [ "$http_status" = "200" ]; then
+                echo "Health check passed (HTTP $http_status) on $url."
+                exit 0
+              fi
+              echo "HTTP $http_status — waiting 15 s before retry."
+              sleep 15
+            done
           done
-          echo "Smoke test failed after 3 attempts." >&2
+          echo "Smoke test failed on both endpoints." >&2
           exit 1
 
       - name: Notify failure
