@@ -524,6 +524,51 @@ export class BuildPipeline {
     this.portManager = options.portManager || defaultPortManager;
   }
 
+  private launchSpecDir(): string | null {
+    const stateDir = (process.env.RUNNER_STATE_DIR || "").trim();
+    if (!stateDir) return null;
+    const dir = path.join(stateDir, "launch-specs");
+    try { fsSync.mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch {}
+    return dir;
+  }
+
+  private saveLaunchSpecToDisk(instanceId: string, spec: LaunchSpec): void {
+    if (spec.kind !== "docker") return; // process specs contain env vars — never persist
+    const dir = this.launchSpecDir();
+    if (!dir) return;
+    try {
+      const { env: _, ...safe } = spec;
+      const tmp = path.join(dir, `${instanceId}.json.tmp`);
+      fsSync.writeFileSync(tmp, JSON.stringify(safe), { mode: 0o600 });
+      fsSync.renameSync(tmp, path.join(dir, `${instanceId}.json`));
+    } catch {}
+  }
+
+  private deleteLaunchSpecFromDisk(instanceId: string): void {
+    const dir = this.launchSpecDir();
+    if (!dir) return;
+    try { fsSync.unlinkSync(path.join(dir, `${instanceId}.json`)); } catch {}
+  }
+
+  private loadLaunchSpecsFromDisk(): void {
+    const dir = this.launchSpecDir();
+    if (!dir) return;
+    let files: string[];
+    try { files = fsSync.readdirSync(dir); } catch { return; }
+    for (const file of files) {
+      if (!file.endsWith(".json")) continue;
+      const instanceId = file.slice(0, -5);
+      try {
+        const raw = fsSync.readFileSync(path.join(dir, file), "utf8");
+        const spec = JSON.parse(raw) as LaunchSpec;
+        if (!spec.kind || !spec.runCmd) { fsSync.unlinkSync(path.join(dir, file)); continue; }
+        this.launchSpecs.set(instanceId, spec);
+      } catch {
+        try { fsSync.unlinkSync(path.join(dir, file)); } catch {}
+      }
+    }
+  }
+
   /**
    * Stops a running container or native child process.
    */
@@ -559,6 +604,7 @@ export class BuildPipeline {
     }
 
     this.activeProcessPorts.delete(containerId);
+    this.deleteLaunchSpecFromDisk(containerId);
     // Drop every alias (job id, older instance ids) of the freed port: it is no longer a live app
     // port, so the proxy must stop forwarding to it (another process or a database may take it).
     if (releasedPort !== undefined) {
@@ -587,6 +633,8 @@ export class BuildPipeline {
    * Returns how many instances were adopted; never throws.
    */
   public async adoptRunningContainers(): Promise<number> {
+    // Restore persisted launch specs so restartContainer() works for containers stopped before restart.
+    this.loadLaunchSpecsFromDisk();
     let adopted = 0;
     try {
       const res = await this.executor.execute(
@@ -684,10 +732,12 @@ export class BuildPipeline {
   private rememberLaunch(instanceId: string, spec: LaunchSpec): void {
     this.launchSpecs.delete(instanceId);
     this.launchSpecs.set(instanceId, spec);
+    this.saveLaunchSpecToDisk(instanceId, spec);
     while (this.launchSpecs.size > MAX_LAUNCH_SPECS) {
       const oldest = this.launchSpecs.keys().next().value;
       if (oldest === undefined) break;
       this.launchSpecs.delete(oldest);
+      this.deleteLaunchSpecFromDisk(oldest);
     }
   }
 
@@ -1206,9 +1256,15 @@ server.listen(port, "0.0.0.0", () => {
         // A Dockerfile image gets a custom start command as its CMD; Nixpacks and template images
         // already have it baked in (Nixpacks' bash entrypoint would also mis-parse extra arguments).
         const startArgs = chosen === "dockerfile" && options.startCommand ? ` sh -c ${shq(options.startCommand)}` : "";
+        // Per-service Docker network: isolates this service's containers from other tenants.
+        const svcNetworkName = options.serviceId ? `syncbay-svc-${options.serviceId}` : null;
+        if (svcNetworkName) {
+          await this.executor.execute(`docker network create --driver bridge ${svcNetworkName}`).catch(() => null);
+        }
         dockerLaunch = async (appPort: number) => {
           const runEnv = containerEnv(appEnv, { PORT: String(appPort) }, { HOST: "0.0.0.0" });
-          const runCmd = `docker run -d --name ${containerName} --label syncbay.app-job=${appJobLabel} --restart unless-stopped -p {{PORT}}:${appPort} ${dockerVolumeFlags(options.volumes)} ${runEnv.dockerFlags.join(" ")} ${imageTag}${startArgs}`
+          const networkFlag = svcNetworkName ? `--network ${svcNetworkName}` : "";
+          const runCmd = `docker run -d --name ${containerName} --label syncbay.app-job=${appJobLabel} --restart unless-stopped -p {{PORT}}:${appPort} ${networkFlag} ${dockerVolumeFlags(options.volumes)} ${runEnv.dockerFlags.join(" ")} ${imageTag}${startArgs}`
             .replace(/\s+/g, " ")
             .trim();
           log(`Launching application container: ${runCmd.replace("{{PORT}}", String(assignedPort))}`);

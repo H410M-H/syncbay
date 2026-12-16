@@ -9,6 +9,7 @@
 
 import type { PrismaClient } from "@prisma/client";
 import { getRunnerBaseUrl, runnerJson } from "@/lib/runner-client";
+import { encrypt } from "@/lib/crypto/env-encryption";
 
 const PARTNER_API_KEY = process.env.DATABASE_PARTNER_API_KEY;
 
@@ -300,7 +301,7 @@ export async function attachDatabaseVariables(client: VariableClient, target: Da
   });
   if (!existingWsVar) {
     await client.environmentVariable.create({
-      data: { workspaceId: target.workspaceId, key: wsKey, value: target.connectionUrl, isSecret: true, isReference: true },
+      data: { workspaceId: target.workspaceId, key: wsKey, value: encrypt(target.connectionUrl), isSecret: true, isReference: true },
     });
     created++;
   }
@@ -314,7 +315,7 @@ export async function attachDatabaseVariables(client: VariableClient, target: Da
       const existing = await client.environmentVariable.findFirst({ where: { serviceId: svc.id, key } });
       if (existing) continue;
       await client.environmentVariable.create({
-        data: { serviceId: svc.id, key, value: target.connectionUrl, isSecret: true, isReference: true },
+        data: { serviceId: svc.id, key, value: encrypt(target.connectionUrl), isSecret: true, isReference: true },
       });
       created++;
     }

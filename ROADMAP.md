@@ -84,6 +84,12 @@
 ## Completed — v1.5 observability (2026-12-15)
 - [x] **v1.5 observability**: CloudWatch Omni Space (ap-southeast-2), ADOT Lambda tracing, Next.js OTel instrumentation, Omni dashboard + alerts, log retention policies, budget alerting
 
+## Completed — v1.7 (security + data safety) — 2026-12-16
+- [x] **Persist runner launch specs**: LaunchSpec saved to `${RUNNER_STATE_DIR}/launch-specs/<id>.json` on creation; loaded on daemon startup (`adoptRunningContainers`); deleted on stop — restart/rollback work after runner restarts
+- [x] **Encrypt env vars at rest**: AES-256-GCM via `src/lib/crypto/env-encryption.ts`; writes in service router, template provisioner, database provider all call `encrypt()`; resolver decrypts with `maybeDecrypt()` — legacy plaintext rows pass through unchanged. Set `VAR_ENCRYPTION_KEY=<64-hex>` and run `scripts/encrypt-existing-vars.ts` to migrate existing rows.
+- [x] **Per-service Docker networks**: each service gets `syncbay-svc-<serviceId>` bridge network; app container and managed DBs both join it; prevents cross-tenant container reach
+- [x] **Database backups to R2**: `src/lib/database/backup.ts` + runner `POST /api/databases/:id/backup` runs `pg_dump | gzip | curl PUT presigned`; `DatabaseBackup` table (migration `20261216000002`); weekly sweep cron on Sundays. Set `R2_BACKUP_BUCKET`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`.
+
 ## Completed — v1.6 (runner HA + ops hardening) — 2026-12-16
 - [x] **Runner SSL cert fix**: runner self-signed cert trusted in Lambda via `RUNNER_CA_CERT` env var + `NODE_EXTRA_CA_CERTS` set in `instrumentation.ts` on cold start
 - [x] **Runner hot standby (runner 2)**: second EC2 t3.large (`i-0826c9f578ab64bd1`, us-east-1b, 44.211.159.178) provisioned with identical setup; HA plan at `docs/operations/runner-ha-plan.md`
@@ -103,11 +109,9 @@
 - [ ] Decommission Vercel project (after www fix and runner migration)
 - [ ] Migrate runner to queue mode (`RUNNER_DRIVER=queue`): control plane queues jobs, both runner 1 and runner 2 pull and claim — full active/active HA (see `docs/operations/runner-ha-plan.md`)
 - [ ] Staff console: separate staff session and passkeys; "suspended" page and customer emails with appeals; runner host cost registry and margin; dunning and refunds; automatic abuse signals (Web Risk, crypto-mining); CSV exports
-- [ ] Per-environment Docker networks so tenants on one runner cannot reach each other's containers
-- [ ] Persist runner launch specs so restart and rollback work after the runner itself restarts
 - [ ] Read-only database role for Query Studio and the Data view (instead of the superuser + role drop)
 - [ ] Sandbox builds (rootless Docker or a socket proxy); Docker Hub pull-through mirror on runners
-- [ ] Database backups (scheduled `pg_dump` to R2) and restore
+- [ ] Database backup restore UI + on-demand backup trigger from the Data view
 - [ ] Volume size enforcement and volume snapshots
 - [ ] Encrypt `EnvironmentVariable.value` and database credentials at rest
 - [ ] Build cache shared between deployments of a service (BuildKit cache mounts keyed by service)

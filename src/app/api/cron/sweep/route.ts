@@ -6,6 +6,7 @@ import { purgeOldLogs } from "@/lib/telemetry/log-store";
 import { purgeOldSamples } from "@/lib/telemetry/metrics-sampler";
 import { purgeOldTraffic } from "@/lib/telemetry/traffic-sampler";
 import { runMonthlyInvoicingIfDue } from "@/lib/billing/invoicing";
+import { runDatabaseBackups } from "@/lib/database/backup";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -22,19 +23,29 @@ async function step<T>(fn: () => Promise<T>): Promise<T | { error: string }> {
   }
 }
 
+/** Day-of-week gate: returns true only on UTC Sunday (0) for weekly tasks. */
+function isWeeklyRun(now = new Date()): boolean {
+  return now.getUTCDay() === 0 && now.getUTCHours() >= 2;
+}
+
 /** Every 15 minutes (EventBridge Scheduler): idle sleep, hourly usage records, spending caps, monthly invoices, retention. */
 export async function GET(req: NextRequest) {
   if (!isAuthorizedCronRequest(req.headers)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const now = new Date();
   const idle = await step(() => sleepIdleServices());
   const usage = await step(() => writeUsageRecords());
   const spendingCaps = await step(() => enforceSpendingCaps());
-  const invoicing = await step(() => runMonthlyInvoicingIfDue()); // Team D: previous month, on day 1 (UTC)
+  const invoicing = await step(() => runMonthlyInvoicingIfDue(now));
+  // Weekly database backups (Sunday from 02:00 UTC).
+  const backups = isWeeklyRun(now)
+    ? await step(() => runDatabaseBackups())
+    : { skipped: true };
   const retention = await step(async () => ({
     logs: await purgeOldLogs(LOG_RETENTION_DAYS),
     samples: await purgeOldSamples(METRIC_RETENTION_DAYS),
     traffic: await purgeOldTraffic(TRAFFIC_RETENTION_DAYS),
   }));
-  return NextResponse.json({ ok: true, at: new Date().toISOString(), idle, usage, spendingCaps, invoicing, retention });
+  return NextResponse.json({ ok: true, at: now.toISOString(), idle, usage, spendingCaps, invoicing, backups, retention });
 }

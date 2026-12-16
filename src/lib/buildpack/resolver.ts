@@ -8,6 +8,8 @@
  * With dependency graphing, cycle detection, and secret masking.
  */
 
+import { maybeDecrypt } from "@/lib/crypto/env-encryption";
+
 export interface EnvVar {
   key: string;
   value: string;
@@ -262,9 +264,10 @@ export function resolveEnvironmentVariables(
   context: ResolutionContext
 ): ResolvedEnvVar[] {
   return variables.map((v) => {
-    const isExplicitRef = v.isReference || v.value.includes("${{");
+    const plainValue = maybeDecrypt(v.value);
+    const isExplicitRef = v.isReference || plainValue.includes("${{");
     const { resolvedValue, hadReference, error } = resolveVariableValue(
-      v.value,
+      plainValue,
       context,
       new Set([v.key])
     );
@@ -272,7 +275,7 @@ export function resolveEnvironmentVariables(
     return {
       key: v.key,
       value: resolvedValue,
-      originalValue: v.value,
+      originalValue: plainValue,
       isSecret: v.isSecret ?? true,
       isReference: isExplicitRef || hadReference,
       resolved: !error && (!hadReference || resolvedValue !== v.value),

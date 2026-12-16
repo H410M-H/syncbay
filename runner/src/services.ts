@@ -248,6 +248,7 @@ export class RunnerServices {
         if (method === "POST" && segments.length === 0) return await this.createDatabase(res, body), true;
         if (method === "DELETE" && segments.length === 1) return await this.deleteDatabase(res, id), true;
         if (method === "GET" && segments.length === 2 && action === "health") return await this.databaseHealth(res, id), true;
+        if (method === "POST" && segments.length === 2 && action === "backup") return await this.backupDatabase(res, id, body), true;
       } else {
         if (method === "POST" && segments.length === 0) return await this.createTerminal(res, body), true;
         if (method === "POST" && action === "input") return this.terminalInput(res, id, body), true;
@@ -452,6 +453,13 @@ export class RunnerServices {
         return sendJson(res, 500, { error: `docker run failed: ${result.stderr.trim().slice(0, 500)}` });
       }
       containerId = result.stdout.trim().split("\n").pop()!.slice(0, 12) || containerName;
+      // Attach the DB to the service's isolated network so only that service's containers can reach it.
+      const serviceId = typeof params.serviceId === "string" && params.serviceId ? params.serviceId : null;
+      if (serviceId) {
+        const netName = `syncbay-svc-${serviceId}`;
+        await run("docker", ["network", "create", "--driver", "bridge", netName], undefined, 10000).catch(() => null);
+        await run("docker", ["network", "connect", netName, containerName], undefined, 10000).catch(() => null);
+      }
       if (provider === "POSTGRES" && extensions.length) {
         const installed = await this.installDockerExtensions(containerName, extensions);
         if (!installed.ok) {
@@ -556,6 +564,29 @@ export class RunnerServices {
       containerName: record.containerName,
       mode: record.backend,
     };
+  }
+
+  private async backupDatabase(res: http.ServerResponse, rawId: string, body: string): Promise<void> {
+    if (!SAFE_ID.test(rawId)) return sendJson(res, 400, { error: "Invalid database id" });
+    const id = rawId.toLowerCase();
+    const record = this.findRecord(id);
+    if (!record || record.provider !== "POSTGRES") return sendJson(res, 400, { error: "Only active Postgres databases can be backed up" });
+
+    const params = parseJson(body);
+    const presignedUrl = typeof params?.presignedUrl === "string" ? params.presignedUrl : null;
+    if (!presignedUrl) return sendJson(res, 400, { error: "presignedUrl required" });
+
+    const containerName = record.containerName || `syncbay-db-${id}`;
+    const result = await run(
+      "sh",
+      ["-c", `docker exec ${containerName} pg_dump -U postgres main | gzip | curl -fsSL -T - -X PUT -H 'Content-Type: application/gzip' ${JSON.stringify(presignedUrl)}`],
+      undefined,
+      300_000
+    );
+    if (result.code !== 0) {
+      return sendJson(res, 500, { error: `pg_dump failed: ${result.stderr.trim().slice(0, 300)}` });
+    }
+    sendJson(res, 200, { id, backed_up: true });
   }
 
   private async deleteDatabase(res: http.ServerResponse, rawId: string): Promise<void> {

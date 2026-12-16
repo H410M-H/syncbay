@@ -3,6 +3,7 @@ import { createTRPCRouter, protectedProcedure } from "@/server/trpc";
 import { TRPCError } from "@trpc/server";
 import { claimDefaultHostname } from "@/lib/domains/claim";
 import { executeSyncVariables } from "@/lib/devops/env-sync";
+import { encrypt, maybeDecrypt } from "@/lib/crypto/env-encryption";
 import { logEventBus } from "@/lib/telemetry/event-bus";
 import { restartServiceInstance, stopServiceInstances } from "@/lib/orchestrator/lifecycle";
 import { setServicePaused } from "@/lib/orchestrator/service-actions";
@@ -105,6 +106,10 @@ export const serviceRouter = createTRPCRouter({
       if (!service) throw new TRPCError({ code: "NOT_FOUND", message: "Service not found" });
       return {
         ...service,
+        variables: service.variables.map((v) => ({
+          ...v,
+          value: v.isSecret ? "***" : maybeDecrypt(v.value),
+        })),
         deployments: service.deployments.map((d) => ({
           ...d,
           errorMessage: d.errorMessage || logEventBus.getError(d.id) || null,
@@ -367,11 +372,12 @@ export const serviceRouter = createTRPCRouter({
         },
       });
 
+      const storedValue = encrypt(input.value);
       if (existing) {
         return ctx.db.environmentVariable.update({
           where: { id: existing.id },
           data: {
-            value: input.value,
+            value: storedValue,
             isSecret: input.isSecret,
             isReference: input.value.includes("${{"),
           },
@@ -381,7 +387,7 @@ export const serviceRouter = createTRPCRouter({
           data: {
             serviceId: input.serviceId,
             key: input.key,
-            value: input.value,
+            value: storedValue,
             isSecret: input.isSecret,
             isReference: input.value.includes("${{"),
           },

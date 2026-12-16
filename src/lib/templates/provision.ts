@@ -14,6 +14,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { claimDefaultHostname } from "@/lib/domains/claim";
 import { createManagedDatabase, getDatabaseEnvKeys } from "@/lib/database-provider";
+import { encrypt } from "@/lib/crypto/env-encryption";
 import { resolveGithubToken } from "@/lib/github";
 import {
   fetchTemplateManifest,
@@ -112,7 +113,7 @@ export async function provisionTemplate(client: Client, params: ProvisionTemplat
       continue;
     }
     await client.environmentVariable.create({
-      data: { serviceId, key: v.key, value: v.value, isSecret: v.isSecret, isReference: v.value.includes("${{") },
+      data: { serviceId, key: v.key, value: encrypt(v.value), isSecret: v.isSecret, isReference: v.value.includes("${{") },
     });
     variableReport.push({ key: v.key, isSecret: v.isSecret, generated: v.generated, reused: false });
   }
