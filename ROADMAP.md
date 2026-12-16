@@ -97,10 +97,12 @@
 - [x] **Show builder + detected stack**: `Build.builder` and `Build.detectedStack` fields added (migration `20261216000001`); runner surfaces them from `PipelineResult`; deployment detail page shows them in the Details panel
 - [x] **Monthly invoicing catch-up**: `runMonthlyInvoicingIfDue` now runs on days 1–7 (from 02:00 UTC) so the previous month's invoices are created even if the cron was down on the 1st
 
-## Completed — v1.8 (ECS runner + Global Accelerator ready) — 2026-12-16
-- [x] **ECS runner migration**: 2 ECS DAEMON tasks on dedicated EC2 (us-east-1a `i-0247b0ae0ccea51bb` + us-east-1b `i-05e494ac5964bf198`), EIPs `54.242.161.75` / `100.56.212.71`, runner v1.7.1 from ECR. Control plane now uses ECS runner 1 (HTTP port 8080).
-- [x] **CodeBuild pipeline** (`syncbay-runner-image` project): builds linux/amd64 image, pushes to ECR `syncbay-runner:latest` on demand. GitHub Actions workflow also ready (`.github/workflows/runner-image.yml`).
+## Completed — v1.8 (ECS runner + cleanup) — 2026-12-16
+- [x] **ECS runner migration**: 2 ECS DAEMON tasks on dedicated EC2 (us-east-1a `i-0247b0ae0ccea51bb` + us-east-1b `i-05e494ac5964bf198`), EIPs `54.242.161.75` / `100.56.212.71`, runner v1.7.1 from ECR. Control plane uses ECS runner 1 (HTTP port 8080).
+- [x] **CodeBuild pipeline** (`syncbay-runner-image` project): builds linux/amd64 image, pushes to ECR on demand. GitHub Actions workflow ready (`.github/workflows/runner-image.yml`).
 - [x] **CDK stack upgraded** (`infra/lib/runner-stack.ts`): NLB + Global Accelerator + 2 ECS instances. Ready to deploy once SCP allows `elasticloadbalancing:*` + `globalaccelerator:*`.
+- [x] **Old bare EC2 runners stopped**: `i-08b817b3ecfe1c4f7` (18.232.210.31) + `i-0826c9f578ab64bd1` (44.211.159.178) — stopped, no longer receiving traffic.
+- [x] **RUNNER_CA_CERT removed** from Amplify — ECS runner uses plain HTTP (HMAC provides auth); no self-signed cert workaround needed.
 
 ## Upcoming
 - [ ] Fix `www.syncbay.app` DNS (Cloudflare CNAME → `syncbay.amplify.app`)
@@ -111,9 +113,8 @@
   1. Update SCP `p-vrf5ypw2` to allow `elasticloadbalancing:*` + `globalaccelerator:*`
   2. `cd infra && npm ci && npx cdk deploy SyncbayRunner`
   3. Add ACM validation CNAME in Cloudflare; set `runner.syncbay.app` CNAME → GA DNS output
-  4. Remove `RUNNER_URL` http plain, set `RUNNER_URL=https://runner.syncbay.app`, redeploy
-- [ ] Decommission old bare EC2 `i-08b817b3ecfe1c4f7` (old runner with self-signed cert)
-- [ ] Decommission runner 2 bare EC2 `i-0826c9f578ab64bd1` (replaced by ECS instances)
+  4. Set `RUNNER_URL=https://runner.syncbay.app`, redeploy control plane
+- [ ] Terminate (not just stop) old bare EC2s `i-08b817b3ecfe1c4f7` + `i-0826c9f578ab64bd1` once confirmed no data needed
 
 ## Next
 - [ ] Fix `www.syncbay.app` stale CDN: change Cloudflare DNS CNAME for `www` to point to `syncbay.amplify.app`, then update `NEXTAUTH_URL` and OAuth callback URLs to `https://syncbay.app`
