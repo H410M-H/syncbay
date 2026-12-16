@@ -103,6 +103,14 @@
 - [ ] Decommission old Vercel project
 - [ ] Enable Claude Opus 5.5+ on Amazon Bedrock (requires AWS console approval at ap-southeast-2)
 - [ ] Add `runner2.syncbay.app` DNS A record (Cloudflare) → `44.211.159.178` to complete runner 2 HTTPS setup
+- [ ] **ECS + NLB + Global Accelerator runner** (CDK stack ready at `infra/lib/runner-stack.ts`):
+  1. Update SCP `p-vrf5ypw2` to allow `elasticloadbalancing:*` and `globalaccelerator:*`
+  2. Add GitHub Secrets `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` → triggers runner image push (`.github/workflows/runner-image.yml`)
+  3. `cd infra && npm ci && npx cdk deploy SyncbayRunner`
+  4. Add ACM validation CNAME to Cloudflare (from stack output `AcmCertArn`)
+  5. Set `runner.syncbay.app` CNAME → Global Accelerator DNS (from output `GlobalAcceleratorDns`)
+  6. Remove `RUNNER_CA_CERT`, update `RUNNER_URL=https://runner.syncbay.app`, redeploy control plane
+  7. Decommission bare EC2 `i-08b817b3ecfe1c4f7` after 48h soak
 
 ## Next
 - [ ] Fix `www.syncbay.app` stale CDN: change Cloudflare DNS CNAME for `www` to point to `syncbay.amplify.app`, then update `NEXTAUTH_URL` and OAuth callback URLs to `https://syncbay.app`
