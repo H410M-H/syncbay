@@ -97,6 +97,10 @@
 - [x] **Show builder + detected stack**: `Build.builder` and `Build.detectedStack` fields added (migration `20261216000001`); runner surfaces them from `PipelineResult`; deployment detail page shows them in the Details panel
 - [x] **Monthly invoicing catch-up**: `runMonthlyInvoicingIfDue` now runs on days 1–7 (from 02:00 UTC) so the previous month's invoices are created even if the cron was down on the 1st
 
+## Completed — v1.9 (Caddy TLS proxy + full HTTPS runner) — 2026-12-16
+- [x] **Caddy TLS proxy** (`i-0983025f71baa0ad1`, t3.micro, EIP 18.232.210.31): Let's Encrypt cert for `runner.syncbay.app` (issuer: Let's Encrypt, valid until 2027-03-16). Round-robin load balances to both ECS runners on port 8080. Auto-renews via Caddy.
+- [x] **RUNNER_URL** updated to `https://runner.syncbay.app` — control plane now uses valid HTTPS, no self-signed cert workarounds.
+
 ## Completed — v1.8 (ECS runner + cleanup) — 2026-12-16
 - [x] **ECS runner migration**: 2 ECS DAEMON tasks on dedicated EC2 (us-east-1a `i-0247b0ae0ccea51bb` + us-east-1b `i-05e494ac5964bf198`), EIPs `54.242.161.75` / `100.56.212.71`, runner v1.7.1 from ECR. Control plane uses ECS runner 1 (HTTP port 8080).
 - [x] **CodeBuild pipeline** (`syncbay-runner-image` project): builds linux/amd64 image, pushes to ECR on demand. GitHub Actions workflow ready (`.github/workflows/runner-image.yml`).
@@ -109,12 +113,11 @@
 - [ ] Update `NEXTAUTH_URL` to `https://syncbay.app` + re-register OAuth callbacks
 - [ ] Decommission old Vercel project
 - [ ] Enable Claude Opus 5.5+ on Amazon Bedrock (requires AWS console approval at ap-southeast-2)
-- [ ] **NLB + Global Accelerator** (CDK ready at `infra/lib/runner-stack.ts`):
-  1. Update SCP `p-vrf5ypw2` to allow `elasticloadbalancing:*` + `globalaccelerator:*`
-  2. `cd infra && npm ci && npx cdk deploy SyncbayRunner`
-  3. Add ACM validation CNAME in Cloudflare; set `runner.syncbay.app` CNAME → GA DNS output
-  4. Set `RUNNER_URL=https://runner.syncbay.app`, redeploy control plane
-- [ ] Terminate (not just stop) old bare EC2s `i-08b817b3ecfe1c4f7` + `i-0826c9f578ab64bd1` once confirmed no data needed
+- [ ] **NLB + Global Accelerator** (optional upgrade over Caddy, CDK ready at `infra/lib/runner-stack.ts`):
+  - Requires SCP update: add `elasticloadbalancing:*` + `globalaccelerator:*` to `p-vrf5ypw2`
+  - Then: `cd infra && npm ci && npx cdk deploy SyncbayRunner`; point DNS to GA; RUNNER_URL stays same
+- [ ] Terminate stopped bare EC2s `i-08b817b3ecfe1c4f7` + `i-0826c9f578ab64bd1` (confirmed unused)
+- [ ] Move Caddy proxy to ECS DAEMON task (eliminate Caddy t3.micro as single point of failure)
 
 ## Next
 - [ ] Fix `www.syncbay.app` stale CDN: change Cloudflare DNS CNAME for `www` to point to `syncbay.amplify.app`, then update `NEXTAUTH_URL` and OAuth callback URLs to `https://syncbay.app`
