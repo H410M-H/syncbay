@@ -20,11 +20,11 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
-      "connect-src 'self' https://*.syncbay.app wss://*.syncbay.app https://api.github.com https://api.stripe.com",
+      "connect-src 'self' https://*.syncbay.app wss://*.syncbay.app https://api.github.com https://github.com https://api.stripe.com https://accounts.google.com",
       "frame-src 'none'",
       "object-src 'none'",
       "base-uri 'self'",
-      "form-action 'self'",
+      "form-action 'self' https://github.com https://accounts.google.com",
     ].join("; "),
   },
   // Prevent cross-origin embedding
