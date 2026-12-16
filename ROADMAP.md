@@ -126,10 +126,13 @@
 - [x] **Deploy strategy fixed**: GitHub push → CI → Amplify auto-deploy; `aws amplifygen3 deploy` only as last resort
 
 ## Upcoming
-- [ ] **Cloudflare DNS changes** (run via `! node -e "..."` with CF token):
-  - Enable Cloudflare proxy on `www.syncbay.app` (orange cloud for DDoS protection)
-  - Change `*.syncbay.app` from A `18.232.210.31` (Caddy) → CNAME `syncbay.amplify.app` (Amplify handles customer service routing since tunnel deleted)
-- [ ] **GitHub OAuth callback**: add `https://www.syncbay.app/api/auth/callback/github` to authorized callbacks at github.com/settings/developers
+- [x] **Cloudflare DNS fixed** (2026-12-16):
+  - `www.syncbay.app` CNAME → `syncbay.amplify.app` proxied 🟠 (orange cloud, DDoS protection)
+  - `*.syncbay.app` changed from A `18.232.210.31` (Caddy) → CNAME `syncbay.amplify.app` proxied 🟠 (Amplify proxy.ts routes all customer services — tunnel was deleted)
+  - New Caddy proxy `i-0da7a7a4a92ee7f55` with wildcard `*.syncbay.app` → Amplify fallback Caddyfile
+  - Old Caddy proxy `i-0983025f71baa0ad1` terminated
+- [x] **Fix `www.syncbay.app`**: confirmed returning HTTP 200 with Cloudflare proxy + Amplify
+- [ ] **GitHub OAuth callback**: add `https://www.syncbay.app/api/auth/callback/github` at github.com/settings/developers
 - [ ] **Google OAuth callback**: add `https://www.syncbay.app/api/auth/callback/google` at console.cloud.google.com
 - [ ] Update `NEXTAUTH_URL` to `https://syncbay.app` + re-register OAuth callbacks
 - [ ] Decommission old Vercel project
