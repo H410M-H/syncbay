@@ -116,8 +116,21 @@
 - [x] **Old bare EC2 runners stopped**: `i-08b817b3ecfe1c4f7` (18.232.210.31) + `i-0826c9f578ab64bd1` (44.211.159.178) — stopped, no longer receiving traffic.
 - [x] **RUNNER_CA_CERT removed** from Amplify — ECS runner uses plain HTTP (HMAC provides auth); no self-signed cert workaround needed.
 
+## Completed — v2.1 (security hardening + www + auth) — 2026-12-16
+- [x] **Security headers**: HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, CSP in `next.config.ts`
+- [x] **Command injection fixed**: runner backup endpoint uses env vars (`CONTAINER`, `UPLOAD_URL`) instead of shell string interpolation (CodeQL js/command-line-injection)
+- [x] **Dep overrides**: postcss ^8.5.1, glob ^10.4.5, minimatch ^9.0.5, brace-expansion ^2.0.1
+- [x] **www as primary**: `NEXTAUTH_URL=https://www.syncbay.app`, `NEXT_PUBLIC_APP_URL=https://www.syncbay.app`
+- [x] **CSP OAuth fix**: form-action + connect-src allow github.com + accounts.google.com for sign-in flows
+- [x] **www DNS**: `www.syncbay.app` CNAME → `syncbay.amplify.app` already set in Cloudflare ✓
+- [x] **Deploy strategy fixed**: GitHub push → CI → Amplify auto-deploy; `aws amplifygen3 deploy` only as last resort
+
 ## Upcoming
-- [ ] Fix `www.syncbay.app` DNS (Cloudflare CNAME → `syncbay.amplify.app`)
+- [ ] **Cloudflare DNS changes** (run via `! node -e "..."` with CF token):
+  - Enable Cloudflare proxy on `www.syncbay.app` (orange cloud for DDoS protection)
+  - Change `*.syncbay.app` from A `18.232.210.31` (Caddy) → CNAME `syncbay.amplify.app` (Amplify handles customer service routing since tunnel deleted)
+- [ ] **GitHub OAuth callback**: add `https://www.syncbay.app/api/auth/callback/github` to authorized callbacks at github.com/settings/developers
+- [ ] **Google OAuth callback**: add `https://www.syncbay.app/api/auth/callback/google` at console.cloud.google.com
 - [ ] Update `NEXTAUTH_URL` to `https://syncbay.app` + re-register OAuth callbacks
 - [ ] Decommission old Vercel project
 - [ ] Enable Claude Opus 5.5+ on Amazon Bedrock (requires AWS console approval at ap-southeast-2)
