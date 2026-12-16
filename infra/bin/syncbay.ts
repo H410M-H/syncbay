@@ -5,6 +5,7 @@ import { DatabaseStack } from '../lib/database-stack';
 import { CronStack } from '../lib/cron-stack';
 import { ObservabilityStack } from '../lib/observability-stack';
 import { SecretsStack } from '../lib/secrets-stack';
+import { RunnerStack } from '../lib/runner-stack';
 
 const app = new cdk.App();
 
@@ -25,6 +26,8 @@ const secretsStack = new SecretsStack(app, 'SyncbaySecrets', { env: usEast1 });
 const dbStack = new DatabaseStack(app, 'SyncbayDatabase', { env: usEast1 });
 
 const cronStack = new CronStack(app, 'SyncbayCron', { env: usEast1 });
+
+new RunnerStack(app, 'SyncbayRunner', { env: usEast1 });
 
 new ObservabilityStack(app, 'SyncbayObservability', {
   env: usEast1,
