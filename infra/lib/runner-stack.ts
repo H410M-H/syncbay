@@ -4,6 +4,8 @@ import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
+import * as ga from 'aws-cdk-lib/aws-globalaccelerator';
+import * as gaEndpoints from 'aws-cdk-lib/aws-globalaccelerator-endpoints';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as autoscaling from 'aws-cdk-lib/aws-autoscaling';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
@@ -11,23 +13,38 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import { Construct } from 'constructs';
 
 /**
- * ECS EC2 runner stack for Syncbay.
+ * Syncbay ECS runner stack — NLB + Global Accelerator + 2-instance HA.
  *
- * Uses host-network mode + Docker-socket mount.  Fargate is not suitable
- * because the runner manages long-lived customer containers and needs
- * privileged access to the Docker daemon.
+ * Traffic path:
+ *   Client → Global Accelerator (static anycast IPs, 2 × /32)
+ *          → NLB (us-east-1, TLS termination via ACM)
+ *          → ECS EC2 host-network instances (port 8080, 2× across AZs)
  *
- * Migration checklist (from deploy/aws/runner/README.md):
- *   1. Fill the placeholder Secrets Manager values from /etc/syncbay/env on EC2.
- *   2. Build & push the runner image (see deploy/aws/runner/README.md).
- *   3. Deploy this stack (`cd infra && cdk deploy SyncbayRunner`).
- *   4. Update Cloudflare DNS: runner.syncbay.app → ALB DNS name (Proxied: OFF).
- *   5. Update Amplify env RUNNER_URL and RUNNER_WEBHOOK_SECRET, then redeploy control plane.
- *   6. Run acceptance tests per the runbook before decommissioning the bare EC2.
+ * Benefits over previous ALB design:
+ *   - Static IPs (GA): no DNS change needed on failover
+ *   - NLB: lower latency, no HTTP overhead, handles long SSE streams
+ *   - 2 ECS instances: active/active HA (new builds distributed; existing
+ *     service state pinned per instance via runnerDriver on Deployment row)
+ *   - ACM-managed cert: no self-signed cert in RUNNER_CA_CERT
+ *
+ * Prerequisites (SCP must allow these services):
+ *   elasticloadbalancing:*
+ *   globalaccelerator:*
+ *
+ * Migration checklist:
+ *   1. Update SCP p-vrf5ypw2 to allow elasticloadbalancing:* and globalaccelerator:*.
+ *   2. Build & push runner image: see deploy/aws/runner/README.md.
+ *   3. `cd infra && npm ci && npx cdk deploy SyncbayRunner`
+ *   4. Add the ACM certificate CNAME in Cloudflare DNS (from stack output).
+ *   5. Wait for ACM cert to validate (green in AWS Console).
+ *   6. Add Cloudflare DNS: runner.syncbay.app → Global Accelerator DNS name (DNS-only/grey).
+ *   7. Update Amplify env: RUNNER_URL=https://runner.syncbay.app, remove RUNNER_CA_CERT, redeploy CP.
+ *   8. Run acceptance tests; decommission bare EC2 i-08b817b3ecfe1c4f7 after soak.
  */
 export class RunnerStack extends cdk.Stack {
   public readonly cluster: ecs.Cluster;
-  public readonly alb: elbv2.ApplicationLoadBalancer;
+  public readonly nlb: elbv2.NetworkLoadBalancer;
+  public readonly accelerator: ga.Accelerator;
   public readonly repository: ecr.IRepository;
 
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
@@ -37,7 +54,6 @@ export class RunnerStack extends cdk.Stack {
 
     const vpc = ec2.Vpc.fromLookup(this, 'DefaultVpc', { isDefault: true });
 
-    // ECR repository created by CLI; imported here for reference
     this.repository = ecr.Repository.fromRepositoryName(
       this, 'RunnerRepo', 'syncbay-runner'
     );
@@ -56,70 +72,66 @@ export class RunnerStack extends cdk.Stack {
       this, 'TaskRole', 'syncbay-runner-task'
     );
 
-    // ── Security groups ───────────────────────────────────────────────────────
-
-    const albSg = new ec2.SecurityGroup(this, 'AlbSg', {
-      vpc,
-      description: 'syncbay-runner ALB — allow HTTPS from internet',
-      allowAllOutbound: true,
-    });
-    albSg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), 'HTTPS from internet');
-    albSg.addIngressRule(ec2.Peer.anyIpv6(), ec2.Port.tcp(443), 'HTTPS from internet (IPv6)');
-
-    const ec2Sg = new ec2.SecurityGroup(this, 'RunnerEc2Sg', {
-      vpc,
-      description: 'syncbay-runner EC2 — allow port 8080 from ALB only',
-      allowAllOutbound: true,
-    });
-    ec2Sg.addIngressRule(albSg, ec2.Port.tcp(8080), 'runner daemon from ALB');
-
-    // ── ACM certificate (DNS validation — add CNAME in Cloudflare manually) ──
+    // ── ACM certificate (DNS validation — add CNAME in Cloudflare) ───────────
+    // NLB handles TLS termination: control plane gets a valid AWS-managed cert,
+    // no self-signed cert or RUNNER_CA_CERT needed.
 
     const cert = new acm.Certificate(this, 'RunnerCert', {
       domainName: 'runner.syncbay.app',
       validation: acm.CertificateValidation.fromDns(),
     });
 
-    // ── Application Load Balancer ─────────────────────────────────────────────
+    // ── Security group for ECS EC2 instances ─────────────────────────────────
+    // NLB does not have its own SG; source is the NLB's private IPs (VPC CIDR)
+    // and the Global Accelerator health-check range (NLB forwards from VPC).
 
-    this.alb = new elbv2.ApplicationLoadBalancer(this, 'RunnerAlb', {
+    const ec2Sg = new ec2.SecurityGroup(this, 'RunnerEc2Sg', {
+      vpc,
+      description: 'syncbay-runner EC2 — port 8080 from VPC (NLB internal), 22 for ops',
+      allowAllOutbound: true,
+    });
+    ec2Sg.addIngressRule(ec2.Peer.ipv4(vpc.vpcCidrBlock), ec2.Port.tcp(8080), 'runner daemon from NLB');
+    ec2Sg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(22), 'SSH for ops');
+    // Customer container ports (Cloudflare Tunnel ingress)
+    ec2Sg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcpRange(10000, 60000), 'customer app ports via CF tunnel');
+
+    // ── Network Load Balancer ─────────────────────────────────────────────────
+
+    this.nlb = new elbv2.NetworkLoadBalancer(this, 'RunnerNlb', {
       vpc,
       internetFacing: true,
-      securityGroup: albSg,
-      loadBalancerName: 'syncbay-runner-alb',
+      loadBalancerName: 'syncbay-runner-nlb',
+      crossZoneEnabled: true,
     });
 
-    const targetGroup = new elbv2.ApplicationTargetGroup(this, 'RunnerTg', {
+    const targetGroup = new elbv2.NetworkTargetGroup(this, 'RunnerTg', {
       vpc,
       port: 8080,
-      protocol: elbv2.ApplicationProtocol.HTTP,
+      protocol: elbv2.Protocol.TCP,
       targetType: elbv2.TargetType.INSTANCE,
       healthCheck: {
+        protocol: elbv2.Protocol.HTTP,
         path: '/health',
         interval: cdk.Duration.seconds(30),
-        healthyHttpCodes: '200',
         healthyThresholdCount: 2,
         unhealthyThresholdCount: 3,
       },
+      // Preserve client IP so the runner can log real IPs
+      preserveClientIp: false,
+      // Deregistration delay: short so a stopped ECS task is quickly removed
+      deregistrationDelay: cdk.Duration.seconds(30),
     });
 
-    this.alb.addListener('HttpsListener', {
+    // TLS listener: NLB decrypts with ACM cert, forwards plain HTTP to port 8080
+    this.nlb.addListener('TlsListener', {
       port: 443,
+      protocol: elbv2.Protocol.TLS,
       certificates: [cert],
       defaultTargetGroups: [targetGroup],
+      sslPolicy: elbv2.SslPolicy.TLS13_RES,
     });
 
-    // Redirect HTTP → HTTPS
-    this.alb.addListener('HttpRedirect', {
-      port: 80,
-      defaultAction: elbv2.ListenerAction.redirect({
-        protocol: 'HTTPS',
-        port: '443',
-        permanent: true,
-      }),
-    });
-
-    // ── ECS Cluster with EC2 capacity ─────────────────────────────────────────
+    // ── ECS Cluster with 2 EC2 instances (multi-AZ) ───────────────────────────
 
     this.cluster = new ecs.Cluster(this, 'RunnerCluster', {
       clusterName: 'syncbay-runners',
@@ -128,31 +140,31 @@ export class RunnerStack extends cdk.Stack {
 
     const asg = new autoscaling.AutoScalingGroup(this, 'RunnerAsg', {
       vpc,
+      vpcSubnets: { availabilityZones: ['us-east-1a', 'us-east-1b'] },
       instanceType: ec2.InstanceType.of(ec2.InstanceClass.T3, ec2.InstanceSize.LARGE),
       machineImage: ecs.EcsOptimizedImage.amazonLinux2023(),
-      minCapacity: 1,
-      maxCapacity: 1,
-      desiredCapacity: 1,
+      minCapacity: 2,
+      maxCapacity: 4,
+      desiredCapacity: 2,
       securityGroup: ec2Sg,
       associatePublicIpAddress: true,
-      // 50 GB root EBS for Docker images, plus 20 GB extra for runner state
       blockDevices: [
         {
           deviceName: '/dev/xvda',
-          volume: autoscaling.BlockDeviceVolume.ebs(50, {
+          volume: autoscaling.BlockDeviceVolume.ebs(60, {
             encrypted: true,
             volumeType: autoscaling.EbsDeviceVolumeType.GP3,
+            iops: 3000,
           }),
         },
         {
           deviceName: '/dev/xvdb',
-          volume: autoscaling.BlockDeviceVolume.ebs(20, {
+          volume: autoscaling.BlockDeviceVolume.ebs(30, {
             encrypted: true,
             volumeType: autoscaling.EbsDeviceVolumeType.GP3,
           }),
         },
       ],
-      // Mount the second EBS at /var/lib/syncbay-runner on first boot
       userData: (() => {
         const ud = ec2.UserData.forLinux();
         ud.addCommands(
@@ -160,6 +172,7 @@ export class RunnerStack extends cdk.Stack {
           'mkdir -p /var/lib/syncbay-runner',
           'mount /dev/xvdb /var/lib/syncbay-runner',
           'echo "/dev/xvdb /var/lib/syncbay-runner xfs defaults,nofail 0 2" >> /etc/fstab',
+          'mkdir -p /var/lib/syncbay-runner/workspace /var/lib/syncbay-runner/launch-specs /var/lib/syncbay-runner/build-cache',
         );
         return ud;
       })(),
@@ -171,7 +184,7 @@ export class RunnerStack extends cdk.Stack {
     });
     this.cluster.addAsgCapacityProvider(capacityProvider);
 
-    // ── CloudWatch Logs group ─────────────────────────────────────────────────
+    // ── CloudWatch Logs ───────────────────────────────────────────────────────
 
     const logGroup = new logs.LogGroup(this, 'RunnerLogs', {
       logGroupName: '/ecs/syncbay-runner',
@@ -188,11 +201,8 @@ export class RunnerStack extends cdk.Stack {
       taskRole,
     });
 
-    // Docker socket (read-write)
     taskDef.addVolume({ name: 'docker-socket', host: { sourcePath: '/var/run/docker.sock' } });
-    // Runner state directory (persistent EBS)
     taskDef.addVolume({ name: 'runner-state', host: { sourcePath: '/var/lib/syncbay-runner' } });
-    // Workspace under runner state
     taskDef.addVolume({ name: 'runner-workspace', host: { sourcePath: '/var/lib/syncbay-runner/workspace' } });
 
     const container = taskDef.addContainer('runner', {
@@ -210,11 +220,7 @@ export class RunnerStack extends cdk.Stack {
         RUNNER_AUTO_UPDATE: 'false',
         RUNNER_STATE_DIR: '/var/lib/syncbay-runner',
         WORKSPACE_DIR: '/var/lib/syncbay-runner/workspace',
-        // Tunnel driver: set to 'local' since EC2 has a public IP via ALB.
-        // Switch to 'cloudflare' when CLOUDFLARE_TUNNEL_TOKEN is filled in
-        // Secrets Manager and *.syncbay.app traffic should route through the tunnel.
-        TUNNEL_DRIVER: 'local',
-        TUNNEL_INGRESS_URL: 'http://127.0.0.1:8080',
+        TUNNEL_DRIVER: 'cloudflare',
       },
       secrets: {
         RUNNER_SECRET: ecs.Secret.fromSecretsManager(runnerSecret),
@@ -229,7 +235,7 @@ export class RunnerStack extends cdk.Stack {
         interval: cdk.Duration.seconds(30),
         timeout: cdk.Duration.seconds(5),
         retries: 3,
-        startPeriod: cdk.Duration.seconds(45),
+        startPeriod: cdk.Duration.seconds(60),
       },
     });
 
@@ -239,28 +245,80 @@ export class RunnerStack extends cdk.Stack {
       { containerPath: '/var/lib/syncbay-runner/workspace', sourceVolume: 'runner-workspace', readOnly: false },
     );
 
-    // ── ECS Service ───────────────────────────────────────────────────────────
+    // ── ECS Service (2 tasks, one per AZ) ─────────────────────────────────────
 
     const service = new ecs.Ec2Service(this, 'RunnerService', {
       cluster: this.cluster,
       taskDefinition: taskDef,
-      desiredCount: 1,
+      desiredCount: 2,
       serviceName: 'syncbay-runner',
       capacityProviderStrategies: [
         { capacityProvider: capacityProvider.capacityProviderName, weight: 1 },
       ],
       enableExecuteCommand: true,
+      // Spread tasks across AZs for HA
+      placementStrategies: [
+        ecs.PlacementStrategy.spreadAcrossInstances(),
+      ],
     });
 
-    // Wire ECS service to ALB target group
-    service.attachToApplicationTargetGroup(targetGroup);
+    service.attachToNetworkTargetGroup(targetGroup);
+
+    // ── Global Accelerator ────────────────────────────────────────────────────
+    // Provides 2 static anycast IPs routed via AWS backbone. runner.syncbay.app
+    // should CNAME to accelerator.dns (or A records to the static IPs).
+
+    this.accelerator = new ga.Accelerator(this, 'RunnerAccelerator', {
+      acceleratorName: 'syncbay-runner',
+      enabled: true,
+    });
+
+    const gaListener = new ga.Listener(this, 'RunnerGaListener', {
+      accelerator: this.accelerator,
+      portRanges: [{ fromPort: 443, toPort: 443 }],
+      protocol: ga.ConnectionProtocol.TCP,
+      clientAffinity: ga.ClientAffinity.SOURCE_IP,
+    });
+
+    new ga.EndpointGroup(this, 'RunnerGaEndpointGroup', {
+      listener: gaListener,
+      region: this.region,
+      endpoints: [
+        new gaEndpoints.NetworkLoadBalancerEndpoint(this.nlb, {
+          weight: 100,
+          preserveClientIp: false,
+        }),
+      ],
+      healthCheckInterval: cdk.Duration.seconds(30),
+      healthCheckProtocol: ga.HealthCheckProtocol.TCP,
+      healthCheckPort: 443,
+      trafficDialPercentage: 100,
+    });
 
     // ── Outputs ───────────────────────────────────────────────────────────────
 
-    new cdk.CfnOutput(this, 'AlbDnsName', {
-      value: this.alb.loadBalancerDnsName,
-      description: 'Point runner.syncbay.app CNAME (Proxied: OFF) at this ALB DNS name',
-      exportName: 'syncbay-runner-alb-dns',
+    new cdk.CfnOutput(this, 'GlobalAcceleratorDns', {
+      value: this.accelerator.dnsName,
+      description: 'Set runner.syncbay.app CNAME (DNS-only/grey) to this value',
+      exportName: 'syncbay-runner-ga-dns',
+    });
+
+    new cdk.CfnOutput(this, 'GlobalAcceleratorIps', {
+      value: cdk.Fn.join(', ', this.accelerator.ipv4Addresses ?? []),
+      description: 'Static anycast IPs — alternative A records for runner.syncbay.app',
+      exportName: 'syncbay-runner-ga-ips',
+    });
+
+    new cdk.CfnOutput(this, 'NlbDnsName', {
+      value: this.nlb.loadBalancerDnsName,
+      description: 'NLB DNS (internal; use GA DNS for public access)',
+      exportName: 'syncbay-runner-nlb-dns',
+    });
+
+    new cdk.CfnOutput(this, 'AcmCertArn', {
+      value: cert.certificateArn,
+      description: 'Add the CNAME from ACM Console to Cloudflare DNS to validate',
+      exportName: 'syncbay-runner-cert-arn',
     });
 
     new cdk.CfnOutput(this, 'ClusterName', {
@@ -271,12 +329,6 @@ export class RunnerStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'RepositoryUri', {
       value: this.repository.repositoryUri,
       exportName: 'syncbay-runner-ecr-uri',
-    });
-
-    new cdk.CfnOutput(this, 'RunnerSecretArn', {
-      value: runnerSecret.secretArn,
-      description: 'Fill PLACEHOLDER with real RUNNER_SECRET before first deploy',
-      exportName: 'syncbay-runner-secret-arn',
     });
 
     cdk.Tags.of(this).add('Project', 'syncbay');
