@@ -96,7 +96,7 @@ export function DatabaseBrowser({ db, canQuery, focused }: { db: InventoryDataba
             <div style={{ marginTop: 8, fontSize: "0.8125rem" }}>
               {backups.isLoading && <p className={styles.muted}>Loading…</p>}
               {backups.error && <p className={styles.error}>{errorText(backups.error)}</p>}
-              {backups.data && backups.data.length === 0 && <p className={styles.muted}>No backups yet. Click "Backup" to create one.</p>}
+              {backups.data && backups.data.length === 0 && <p className={styles.muted}>No backups yet. Click &ldquo;Backup&rdquo; to create one.</p>}
               {backups.data && backups.data.length > 0 && (
                 <table style={{ width: "100%", borderCollapse: "collapse" }}>
                   <thead>

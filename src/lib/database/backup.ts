@@ -15,7 +15,6 @@ import { db } from "@/lib/db";
 import { runnerFetch } from "@/lib/runner-client";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { maybeDecrypt } from "@/lib/crypto/env-encryption";
 
 const BACKUP_BUCKET = process.env.R2_BACKUP_BUCKET || process.env.R2_BUCKET_NAME || "";
 const BACKUP_TTL_SECS = 3600; // presigned URL valid for 1 hour
