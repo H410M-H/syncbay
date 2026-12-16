@@ -57,3 +57,6 @@ dump.rdb
 /deploy/aws/*.parameters.json
 /deploy/aws/task-definition*.json
 /.amplify/
+
+# Vercel local project config (project decommissioned; keep file out of git)
+/.vercel/
