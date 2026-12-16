@@ -126,14 +126,18 @@
 - [x] **Deploy strategy fixed**: GitHub push → CI → Amplify auto-deploy; `aws amplifygen3 deploy` only as last resort
 
 ## Upcoming
-- [x] **Cloudflare DNS fixed** (2026-12-16):
-  - `www.syncbay.app` CNAME → `syncbay.amplify.app` proxied 🟠 (orange cloud, DDoS protection)
-  - `*.syncbay.app` changed from A `18.232.210.31` (Caddy) → CNAME `syncbay.amplify.app` proxied 🟠 (Amplify proxy.ts routes all customer services — tunnel was deleted)
-  - New Caddy proxy `i-0da7a7a4a92ee7f55` with wildcard `*.syncbay.app` → Amplify fallback Caddyfile
-  - Old Caddy proxy `i-0983025f71baa0ad1` terminated
-- [x] **Fix `www.syncbay.app`**: confirmed returning HTTP 200 with Cloudflare proxy + Amplify
-- [ ] **GitHub OAuth callback**: add `https://www.syncbay.app/api/auth/callback/github` at github.com/settings/developers
+- [x] **Cloudflare DNS + SSL fixed** (2026-12-16):
+  - `www.syncbay.app` CNAME → `syncbay.amplify.app` proxied 🟠
+  - `*.syncbay.app` A → `18.232.210.31` (Caddy v5) proxied 🟠
+  - Cloudflare Configuration Rule (ruleset `a26ae93ec999423a90541b0568964354`): SSL flexible for non-runner/non-www/non-apex subdomains
+  - Caddy v5 (`i-0c3326a7fdcd69d1e`): `auto_https disable_redirects` + `http://*.syncbay.app` → Amplify proxy (preserves Host header, no redirect loop)
+  - `runner.syncbay.app` CNAME → Global Accelerator (LE cert via Caddy, Full SSL)
+- [x] **Fix `www.syncbay.app`**: HTTP 200 ✓
+- [x] **Fix `*.syncbay.app` service subdomains**: HTTP 403 (correct — no services deployed yet, Amplify's proxy.ts correctly rejects unknown hostnames)
+- [x] **GitHub OAuth callback**: already registered — `https://www.syncbay.app/api/auth/callback/github`
 - [ ] **Google OAuth callback**: add `https://www.syncbay.app/api/auth/callback/google` at console.cloud.google.com
+- [ ] **Aurora DB empty**: schema migrated but no project data — sign in and re-deploy portfolio projects from dashboard
+- [ ] **Decommission Vercel**: `msns/syncbay` still live at `syncbay.vercel.app` — delete after portfolio re-deployed
 - [ ] Update `NEXTAUTH_URL` to `https://syncbay.app` + re-register OAuth callbacks
 - [ ] Decommission old Vercel project
 - [ ] Enable Claude Opus 5.5+ on Amazon Bedrock (requires AWS console approval at ap-southeast-2)
