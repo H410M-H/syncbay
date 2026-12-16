@@ -97,20 +97,23 @@
 - [x] **Show builder + detected stack**: `Build.builder` and `Build.detectedStack` fields added (migration `20261216000001`); runner surfaces them from `PipelineResult`; deployment detail page shows them in the Details panel
 - [x] **Monthly invoicing catch-up**: `runMonthlyInvoicingIfDue` now runs on days 1–7 (from 02:00 UTC) so the previous month's invoices are created even if the cron was down on the 1st
 
+## Completed — v1.8 (ECS runner + Global Accelerator ready) — 2026-12-16
+- [x] **ECS runner migration**: 2 ECS DAEMON tasks on dedicated EC2 (us-east-1a `i-0247b0ae0ccea51bb` + us-east-1b `i-05e494ac5964bf198`), EIPs `54.242.161.75` / `100.56.212.71`, runner v1.7.1 from ECR. Control plane now uses ECS runner 1 (HTTP port 8080).
+- [x] **CodeBuild pipeline** (`syncbay-runner-image` project): builds linux/amd64 image, pushes to ECR `syncbay-runner:latest` on demand. GitHub Actions workflow also ready (`.github/workflows/runner-image.yml`).
+- [x] **CDK stack upgraded** (`infra/lib/runner-stack.ts`): NLB + Global Accelerator + 2 ECS instances. Ready to deploy once SCP allows `elasticloadbalancing:*` + `globalaccelerator:*`.
+
 ## Upcoming
 - [ ] Fix `www.syncbay.app` DNS (Cloudflare CNAME → `syncbay.amplify.app`)
 - [ ] Update `NEXTAUTH_URL` to `https://syncbay.app` + re-register OAuth callbacks
 - [ ] Decommission old Vercel project
 - [ ] Enable Claude Opus 5.5+ on Amazon Bedrock (requires AWS console approval at ap-southeast-2)
-- [ ] Add `runner2.syncbay.app` DNS A record (Cloudflare) → `44.211.159.178` to complete runner 2 HTTPS setup
-- [ ] **ECS + NLB + Global Accelerator runner** (CDK stack ready at `infra/lib/runner-stack.ts`):
-  1. Update SCP `p-vrf5ypw2` to allow `elasticloadbalancing:*` and `globalaccelerator:*`
-  2. Add GitHub Secrets `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` → triggers runner image push (`.github/workflows/runner-image.yml`)
-  3. `cd infra && npm ci && npx cdk deploy SyncbayRunner`
-  4. Add ACM validation CNAME to Cloudflare (from stack output `AcmCertArn`)
-  5. Set `runner.syncbay.app` CNAME → Global Accelerator DNS (from output `GlobalAcceleratorDns`)
-  6. Remove `RUNNER_CA_CERT`, update `RUNNER_URL=https://runner.syncbay.app`, redeploy control plane
-  7. Decommission bare EC2 `i-08b817b3ecfe1c4f7` after 48h soak
+- [ ] **NLB + Global Accelerator** (CDK ready at `infra/lib/runner-stack.ts`):
+  1. Update SCP `p-vrf5ypw2` to allow `elasticloadbalancing:*` + `globalaccelerator:*`
+  2. `cd infra && npm ci && npx cdk deploy SyncbayRunner`
+  3. Add ACM validation CNAME in Cloudflare; set `runner.syncbay.app` CNAME → GA DNS output
+  4. Remove `RUNNER_URL` http plain, set `RUNNER_URL=https://runner.syncbay.app`, redeploy
+- [ ] Decommission old bare EC2 `i-08b817b3ecfe1c4f7` (old runner with self-signed cert)
+- [ ] Decommission runner 2 bare EC2 `i-0826c9f578ab64bd1` (replaced by ECS instances)
 
 ## Next
 - [ ] Fix `www.syncbay.app` stale CDN: change Cloudflare DNS CNAME for `www` to point to `syncbay.amplify.app`, then update `NEXTAUTH_URL` and OAuth callback URLs to `https://syncbay.app`
