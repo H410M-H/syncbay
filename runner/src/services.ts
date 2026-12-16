@@ -577,10 +577,12 @@ export class RunnerServices {
     if (!presignedUrl) return sendJson(res, 400, { error: "presignedUrl required" });
 
     const containerName = record.containerName || `syncbay-db-${id}`;
+    if (!SAFE_ID.test(containerName)) return sendJson(res, 400, { error: "Invalid container name" });
+    // Pass presignedUrl via environment variable — never interpolate URLs into shell strings
     const result = await run(
       "sh",
-      ["-c", `docker exec ${containerName} pg_dump -U postgres main | gzip | curl -fsSL -T - -X PUT -H 'Content-Type: application/gzip' ${JSON.stringify(presignedUrl)}`],
-      undefined,
+      ["-c", "docker exec \"$CONTAINER\" pg_dump -U postgres main | gzip | curl -fsSL -T - -X PUT -H 'Content-Type: application/gzip' \"$UPLOAD_URL\""],
+      { ...process.env, CONTAINER: containerName, UPLOAD_URL: presignedUrl },
       300_000
     );
     if (result.code !== 0) {
