@@ -13,5 +13,8 @@
  * 1.7.0  proxied app traffic (x-target-port / __sb_port) needs `x-syncbay-proxy-auth` for that port and
  *        reaches only live app instances (401 / 404 unknown_target); no implicit single-port fallback;
  *        app containers labelled and re-adopted after a daemon restart; RUNNER_PROXY_AUTH=off escape hatch
+ * 1.7.1  build cache: Dockerfile/template builds use BUILDKIT_INLINE_CACHE=1 + --cache-from on
+ *        incremental deploys; stable `syncbay-<service>:buildcache` tag updated on each success;
+ *        strategy + stack exposed in GET /api/builds/:id metadata
  */
-export const RUNNER_VERSION = "1.7.0";
+export const RUNNER_VERSION = "1.7.1";

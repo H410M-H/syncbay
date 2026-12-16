@@ -831,6 +831,8 @@ export class BuildPipeline {
     const jobId = options.jobId;
     const serviceName = (options.serviceName || "service").toLowerCase().replace(/[^a-z0-9_-]/g, "-");
     const imageTag = `syncbay-${serviceName}:${jobId.slice(0, 8)}`;
+    // Stable per-service tag used as the BuildKit inline cache source on subsequent builds.
+    const cacheTag = `syncbay-${serviceName}:buildcache`;
     // One container per deployment: a fast redeploy reuses the build id as job id, and its new
     // container must start beside the live one (which is only stopped after this one is healthy).
     const deployTag = (options.deploymentId || "").replace(/[^a-zA-Z0-9]/g, "").slice(-6).toLowerCase();
@@ -1093,6 +1095,8 @@ server.listen(port, "0.0.0.0", () => {
           if (stack) log(`(Detected ${describeStack(stack)}; set SYNCBAY_BUILDER=template to build with the Syncbay ${stack.id} template instead)`);
           buildCmd = `docker build -t ${imageTag} -f ${shq(dockerfilePath)}`;
           if (options.cleanBuild) buildCmd += " --no-cache";
+          else buildCmd += ` --cache-from ${cacheTag}`;
+          buildCmd += ` --build-arg BUILDKIT_INLINE_CACHE=1`;
           for (const flag of dockerBuildFlags()) buildCmd += ` ${flag}`;
           if (options.buildCommand) buildCmd += ` --build-arg BUILD_CMD=${shq(options.buildCommand)}`;
           buildCmd += ` ${shq(sourceDir)}`;
@@ -1134,6 +1138,8 @@ server.listen(port, "0.0.0.0", () => {
           log(`Generated ${GENERATED_DOCKERFILE}: ${(generated.match(/^FROM \S+/gm) || []).map((l) => l.slice(5)).join(" → ")}`);
           buildCmd = `docker build -t ${imageTag} -f ${shq(generatedPath)}`;
           if (options.cleanBuild) buildCmd += " --no-cache";
+          else buildCmd += ` --cache-from ${cacheTag}`;
+          buildCmd += ` --build-arg BUILDKIT_INLINE_CACHE=1`;
           for (const flag of dockerBuildFlags()) buildCmd += ` ${flag}`;
           for (const name of Object.keys(templateBuildEnv.env)) buildCmd += ` --build-arg ${name}`;
           buildCmd += ` ${shq(sourceDir)}`;
@@ -1189,6 +1195,10 @@ server.listen(port, "0.0.0.0", () => {
           );
         }
         log(`${label} build succeeded for image ${imageTag} in ${((Date.now() - buildStartedAt) / 1000).toFixed(1)}s`);
+        // Update the per-service cache tag so the next build can use it as --cache-from.
+        if (chosen !== "nixpacks") {
+          await this.executor.execute(`docker tag ${imageTag} ${cacheTag}`).catch(() => null);
+        }
 
         assignedPort = await this.portManager.allocatePort(options.serviceId, jobId);
         log(`Assigned dynamic host port: ${assignedPort} (target container port: ${appPort})`);
