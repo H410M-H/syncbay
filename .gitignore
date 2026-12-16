@@ -42,6 +42,9 @@ next-env.d.ts
 # agent internal workspace
 .agents/
 
+# marketing videos / generated assets (never commit)
+/marketing/
+
 # graphify output (generated)
 graphify-out/
 
