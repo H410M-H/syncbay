@@ -14,6 +14,10 @@
 #   export CF_API_TOKEN="cfat_..."
 #   bash deploy/aws/cf-origin-rule.sh
 
+# NOTE: Origin Rules with Host override require a Cloudflare Pro plan or higher.
+# On the Free plan this script will fail with "not entitled to use the Origin Host override".
+# Use cf-worker-deploy.sh instead (Cloudflare Worker, free tier).
+
 set -euo pipefail
 
 CF_ZONE_ID="f7d40d6c63c1c11c00aa212c0930242a"
