@@ -52,7 +52,19 @@ export class RunnerStack extends cdk.Stack {
 
     // ── Existing resources ────────────────────────────────────────────────────
 
-    const vpc = ec2.Vpc.fromLookup(this, 'DefaultVpc', { isDefault: true });
+    // fromVpcAttributes explicitly marks subnets as PUBLIC so ASG can use associatePublicIpAddress
+    const vpc = ec2.Vpc.fromVpcAttributes(this, 'DefaultVpc', {
+      vpcId: 'vpc-0e64711d1189d8589',
+      availabilityZones: ['us-east-1a', 'us-east-1b', 'us-east-1c', 'us-east-1d', 'us-east-1e', 'us-east-1f'],
+      publicSubnetIds: [
+        'subnet-00c0b0214fd2fed54',  // us-east-1a
+        'subnet-0f59b009503e8b129',  // us-east-1b
+        'subnet-0d5e54d30579e6748',  // us-east-1c
+        'subnet-0e0a80dac9156894d',  // us-east-1e
+        'subnet-04e0271bb5072dad3',  // us-east-1d (us-east-1c in AZ notation)
+        'subnet-093b0ff9f86b38aa9',  // us-east-1f
+      ],
+    });
 
     this.repository = ecr.Repository.fromRepositoryName(
       this, 'RunnerRepo', 'syncbay-runner'
@@ -90,7 +102,7 @@ export class RunnerStack extends cdk.Stack {
       description: 'syncbay-runner EC2 — port 8080 from VPC (NLB internal), 22 for ops',
       allowAllOutbound: true,
     });
-    ec2Sg.addIngressRule(ec2.Peer.ipv4(vpc.vpcCidrBlock), ec2.Port.tcp(8080), 'runner daemon from NLB');
+    ec2Sg.addIngressRule(ec2.Peer.ipv4('172.31.0.0/16'), ec2.Port.tcp(8080), 'runner daemon from NLB (default VPC CIDR)');
     ec2Sg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(22), 'SSH for ops');
     // Customer container ports (Cloudflare Tunnel ingress)
     ec2Sg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcpRange(10000, 60000), 'customer app ports via CF tunnel');
@@ -140,7 +152,7 @@ export class RunnerStack extends cdk.Stack {
 
     const asg = new autoscaling.AutoScalingGroup(this, 'RunnerAsg', {
       vpc,
-      vpcSubnets: { availabilityZones: ['us-east-1a', 'us-east-1b'] },
+      vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
       instanceType: ec2.InstanceType.of(ec2.InstanceClass.T3, ec2.InstanceSize.LARGE),
       machineImage: ecs.EcsOptimizedImage.amazonLinux2023(),
       minCapacity: 2,
@@ -212,6 +224,7 @@ export class RunnerStack extends cdk.Stack {
       stopTimeout: cdk.Duration.seconds(120),
       memoryLimitMiB: 4096,
       cpu: 2048,
+      portMappings: [{ containerPort: 8080, hostPort: 8080, protocol: ecs.Protocol.TCP }],
       environment: {
         NODE_ENV: 'production',
         RUNNER_HOST: '0.0.0.0',

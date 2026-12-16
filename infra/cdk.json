@@ -1,5 +1,5 @@
 {
-  "app": "npx ts-node --prefer-ts-exts bin/syncbay.ts",
+  "app": "node dist/bin/syncbay.js",
   "watch": {
     "include": ["**"],
     "exclude": [

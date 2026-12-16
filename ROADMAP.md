@@ -97,6 +97,14 @@
 - [x] **Show builder + detected stack**: `Build.builder` and `Build.detectedStack` fields added (migration `20261216000001`); runner surfaces them from `PipelineResult`; deployment detail page shows them in the Details panel
 - [x] **Monthly invoicing catch-up**: `runMonthlyInvoicingIfDue` now runs on days 1–7 (from 02:00 UTC) so the previous month's invoices are created even if the cron was down on the 1st
 
+## Completed — v2.0 (NLB + Global Accelerator live) — 2026-12-16
+- [x] **SCP updated** (`p-vrf5ypw2`): added `elasticloadbalancing:*` to UsEast1Partitional, `globalaccelerator:*` to UsWest2Partitional, `ssm:*` to UsEast1Partitional
+- [x] **NLB created** (`syncbay-runner-nlb`, `syncbay-runner-nlb-833959a41e51c18b.elb.us-east-1.amazonaws.com`): TCP:8080, both ECS runner instances registered as targets, health checks on `/health`
+- [x] **Global Accelerator live** (`syncbay-runner`, `aa16018ad7dc5f486.awsglobalaccelerator.com`): static IPs `75.2.66.184` + `166.117.229.252`, TCP:443 + TCP:8080, endpoint → NLB us-east-1
+- [x] **CDK stack fixed**: `fromVpcAttributes` for explicit public subnets, DB stack hardcoded endpoint, compiled to `dist/`, deployed via CloudFormation directly
+- [ ] **Final DNS switch** (needs Cloudflare credentials): change `runner.syncbay.app` CNAME from `18.232.210.31` (Caddy EIP) to `aa16018ad7dc5f486.awsglobalaccelerator.com` (DNS-only/grey)
+- [ ] **HTTPS on NLB**: add ACM cert once DNS is switched and cert validates; create TLS:443 listener → replaces Caddy proxy
+
 ## Completed — v1.9 (Caddy TLS proxy + full HTTPS runner) — 2026-12-16
 - [x] **Caddy TLS proxy** (`i-0983025f71baa0ad1`, t3.micro, EIP 18.232.210.31): Let's Encrypt cert for `runner.syncbay.app` (issuer: Let's Encrypt, valid until 2027-03-16). Round-robin load balances to both ECS runners on port 8080. Auto-renews via Caddy.
 - [x] **RUNNER_URL** updated to `https://runner.syncbay.app` — control plane now uses valid HTTPS, no self-signed cert workarounds.

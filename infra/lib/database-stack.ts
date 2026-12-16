@@ -32,15 +32,15 @@ export class DatabaseStack extends cdk.Stack {
       'rds!cluster-b459a7bb-bd46-49b3-b2db-ca98348577aa'
     );
 
-    // Outputs for reference and cross-stack use
+    // Outputs for reference — hardcoded because fromLookup/fromClusterArn can't resolve endpoint
     new cdk.CfnOutput(this, 'ClusterEndpoint', {
-      value: this.cluster.clusterEndpoint.hostname,
+      value: 'syncbay-db.cluster-c25uyqguoatx.us-east-1.rds.amazonaws.com',
       description: 'Aurora Serverless v2 writer endpoint',
       exportName: 'syncbay-db-endpoint',
     });
 
     new cdk.CfnOutput(this, 'ClusterPort', {
-      value: this.cluster.clusterEndpoint.port.toString(),
+      value: '5432',
       description: 'Aurora cluster port',
       exportName: 'syncbay-db-port',
     });
