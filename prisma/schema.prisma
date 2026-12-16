@@ -332,6 +332,8 @@ model Build {
   completedAt   DateTime?
   durationMs    Int?
   imageRef      String? // Cloudflare Containers image reference
+  builder       String? // dockerfile | template | nixpacks | native
+  detectedStack String? // nextjs | express | flask | static | go | rust | php | ...
   createdAt     DateTime    @default(now())
 
   service     Service      @relation(fields: [serviceId], references: [id], onDelete: Cascade)

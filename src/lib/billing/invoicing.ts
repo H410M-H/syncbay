@@ -229,19 +229,22 @@ export async function buildMonthlyInvoices(
 const MONTHLY_INVOICE_START_HOUR_UTC = 2;
 
 /**
- * Cron entry point: on the 1st of each month (UTC, from 02:00) builds the
- * previous month's invoices. Every sweep that day re-runs it, which is safe:
- * existing invoices are skipped and only failed Stripe issuance is retried.
- * Any other time it is a no-op.
+ * Cron entry point: on days 1–7 of each month (UTC, from 02:00) builds the
+ * previous month's invoices. Days 2–7 act as a catch-up in case the cron was
+ * down on the 1st. Every run is idempotent — existing invoices are skipped and
+ * only failed Stripe issuance is retried. Any other time it is a no-op.
  */
 export async function runMonthlyInvoicingIfDue(now = new Date(), options: Parameters<typeof buildMonthlyInvoices>[1] = {}) {
-  if (now.getUTCDate() !== 1 || now.getUTCHours() < MONTHLY_INVOICE_START_HOUR_UTC) {
+  const day = now.getUTCDate();
+  const hour = now.getUTCHours();
+  if (day < 1 || day > 7 || hour < MONTHLY_INVOICE_START_HOUR_UTC) {
     return { due: false as const };
   }
   const previousMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
   const run = await buildMonthlyInvoices(previousMonth, options);
   return {
     due: true as const,
+    catchUp: day > 1,
     periodKey: run.periodKey,
     stripeConfigured: run.stripeConfigured,
     created: run.invoices.filter((i) => i.status === "created").length,

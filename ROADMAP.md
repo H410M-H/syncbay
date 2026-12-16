@@ -84,24 +84,29 @@
 ## Completed — v1.5 observability (2026-12-15)
 - [x] **v1.5 observability**: CloudWatch Omni Space (ap-southeast-2), ADOT Lambda tracing, Next.js OTel instrumentation, Omni dashboard + alerts, log retention policies, budget alerting
 
+## Completed — v1.6 (runner HA + ops hardening) — 2026-12-16
+- [x] **Runner SSL cert fix**: runner self-signed cert trusted in Lambda via `RUNNER_CA_CERT` env var + `NODE_EXTRA_CA_CERTS` set in `instrumentation.ts` on cold start
+- [x] **Runner hot standby (runner 2)**: second EC2 t3.large (`i-0826c9f578ab64bd1`, us-east-1b, 44.211.159.178) provisioned with identical setup; HA plan at `docs/operations/runner-ha-plan.md`
+- [x] **Health monitor email alerts**: workspace owners/admins receive email on auto-heal; service deployment marked `CRASHED` when restart throws
+- [x] **Show builder + detected stack**: `Build.builder` and `Build.detectedStack` fields added (migration `20261216000001`); runner surfaces them from `PipelineResult`; deployment detail page shows them in the Details panel
+- [x] **Monthly invoicing catch-up**: `runMonthlyInvoicingIfDue` now runs on days 1–7 (from 02:00 UTC) so the previous month's invoices are created even if the cron was down on the 1st
+
 ## Upcoming
 - [ ] Fix `www.syncbay.app` DNS (Cloudflare CNAME → `syncbay.amplify.app`)
 - [ ] Update `NEXTAUTH_URL` to `https://syncbay.app` + re-register OAuth callbacks
 - [ ] Decommission old Vercel project
 - [ ] Enable Claude Opus 5.5+ on Amazon Bedrock (requires AWS console approval at ap-southeast-2)
-- [ ] Runner compute: migrate from Cloudflare Tunnel to ECS/Lambda
+- [ ] Add `runner2.syncbay.app` DNS A record (Cloudflare) → `44.211.159.178` to complete runner 2 HTTPS setup
 
 ## Next
 - [ ] Fix `www.syncbay.app` stale CDN: change Cloudflare DNS CNAME for `www` to point to `syncbay.amplify.app`, then update `NEXTAUTH_URL` and OAuth callback URLs to `https://syncbay.app`
 - [ ] Decommission Vercel project (after www fix and runner migration)
-- [ ] Migrate runner compute from Cloudflare Tunnel to AWS ECS/Lambda
+- [ ] Migrate runner to queue mode (`RUNNER_DRIVER=queue`): control plane queues jobs, both runner 1 and runner 2 pull and claim — full active/active HA (see `docs/operations/runner-ha-plan.md`)
 - [ ] Staff console: separate staff session and passkeys; "suspended" page and customer emails with appeals; runner host cost registry and margin; dunning and refunds; automatic abuse signals (Web Risk, crypto-mining); CSV exports
 - [ ] Per-environment Docker networks so tenants on one runner cannot reach each other's containers
 - [ ] Persist runner launch specs so restart and rollback work after the runner itself restarts
-- [ ] Alerts when the health monitor heals a service (email/webhook); CRASHED after repeated heals
 - [ ] Read-only database role for Query Studio and the Data view (instead of the superuser + role drop)
 - [ ] Sandbox builds (rootless Docker or a socket proxy); Docker Hub pull-through mirror on runners
-- [ ] Show the builder and detected stack in the deployment view
 - [ ] Database backups (scheduled `pg_dump` to R2) and restore
 - [ ] Volume size enforcement and volume snapshots
 - [ ] Encrypt `EnvironmentVariable.value` and database credentials at rest
@@ -110,7 +115,6 @@
 - [ ] Build over SSH: `SshRunnerDriver` only runs a pre-built `syncbay-<svc>:<sha>` image; it does not clone/build
 - [ ] TLS for custom domains on a zone without Cloudflare SSL for SaaS (DNS-only verification works; certificates must come from elsewhere, e.g. Vercel domains)
 - [ ] MySQL provisioning / Query Studio against a real MySQL server (untested: Docker Hub rate limit)
-- [ ] Monthly invoicing catch-up if the sweep cron is down on the 1st
 - [ ] Query Studio tunnel through the runner for DBs on private hosts
 - [ ] Bring the `syncbay` Cloudflare tunnel connector up on a runner host (tunnel exists, status `down`)
 

@@ -65,6 +65,7 @@ export interface JobState {
   containerId?: string;
   assignedPort?: number;
   strategy?: "dockerfile" | "template" | "nixpacks";
+  stack?: string;
   startedAt: string;
   completedAt?: string;
   error?: string;
@@ -604,6 +605,7 @@ export class RunnerDaemon {
         containerId: job.containerId,
         assignedPort: job.assignedPort,
         strategy: job.strategy,
+        stack: job.stack,
         startedAt: job.startedAt,
         completedAt: job.completedAt,
         error: job.error,
@@ -631,6 +633,7 @@ export class RunnerDaemon {
             containerId: data.containerId,
             assignedPort: data.assignedPort,
             strategy: data.strategy,
+            stack: data.stack,
             startedAt: data.startedAt || new Date().toISOString(),
             completedAt: data.completedAt,
             error: data.error,
@@ -698,6 +701,7 @@ export class RunnerDaemon {
         job.assignedPort = result.assignedPort;
         job.containerPort = result.containerPort;
         job.strategy = result.strategy;
+        job.stack = result.stack;
         job.simulated = Boolean(result.simulated);
         log(`[runner] Job ${jobId} succeeded. Container: ${result.containerId}, Port: ${result.assignedPort}`);
         if (result.assignedPort) {
@@ -753,7 +757,7 @@ export class RunnerDaemon {
         errorMessage: job.error,
         exitCode: job.exitCode,
         simulated: Boolean(job.simulated),
-        metadata: { simulated: Boolean(job.simulated), ...(job.containerPort ? { containerPort: job.containerPort } : {}) },
+        metadata: { simulated: Boolean(job.simulated), ...(job.containerPort ? { containerPort: job.containerPort } : {}), ...(job.strategy ? { strategy: job.strategy } : {}), ...(job.stack ? { stack: job.stack } : {}) },
         logs: job.logs,
       })
     );

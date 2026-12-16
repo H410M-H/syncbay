@@ -452,7 +452,12 @@ export async function executeDeployment(
 
     await db.build.update({
       where: { id: buildId },
-      data: { status: "SUCCEEDED", completedAt: new Date() },
+      data: {
+        status: "SUCCEEDED",
+        completedAt: new Date(),
+        ...(runnerMeta.strategy && { builder: String(runnerMeta.strategy) }),
+        ...(runnerMeta.stack && { detectedStack: String(runnerMeta.stack) }),
+      },
     }).catch(() => null);
 
     await db.deployment.update({

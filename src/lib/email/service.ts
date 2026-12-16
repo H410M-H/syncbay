@@ -5,6 +5,7 @@ import { DeploymentNotificationEmail, DeploymentNotificationEmailProps } from '.
 import { PasswordResetEmail, PasswordResetEmailProps } from './templates/password-reset';
 import { BillingAlertEmail, BillingAlertEmailProps } from './templates/billing-alert';
 import { UsageWarningEmail, UsageWarningEmailProps } from './templates/usage-warning';
+import { ServiceHealedEmail, ServiceHealedEmailProps } from './templates/service-healed';
 import { createElement, type ReactElement } from 'react';
 
 export class EmailService {
@@ -81,6 +82,17 @@ export class EmailService {
       to: params.to,
       subject: `Usage Warning: ${params.percentage}% reached on Syncbay`,
       react: createElement(UsageWarningEmail, params),
+    });
+  }
+
+  static async sendServiceHealed(params: { to: string | string[] } & ServiceHealedEmailProps) {
+    const subject = params.healMode === 'failed'
+      ? `Service Crashed: ${params.serviceName}`
+      : `Service Auto-Healed: ${params.serviceName}`;
+    return this.sendEmail({
+      to: params.to,
+      subject,
+      react: createElement(ServiceHealedEmail, params),
     });
   }
 }

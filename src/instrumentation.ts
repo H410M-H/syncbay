@@ -1,5 +1,20 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    // Trust the runner's self-signed cert (RUNNER_CA_CERT = base64 PEM).
+    // Must run before any HTTPS connection so NODE_EXTRA_CA_CERTS is seen by tls.createSecureContext().
+    const runnerCertB64 = process.env.RUNNER_CA_CERT?.trim();
+    if (runnerCertB64) {
+      try {
+        const { writeFileSync } = await import("node:fs");
+        const { join } = await import("node:path");
+        const certPath = join("/tmp", "syncbay-runner-ca.pem");
+        writeFileSync(certPath, Buffer.from(runnerCertB64, "base64"));
+        process.env.NODE_EXTRA_CA_CERTS = certPath;
+      } catch (err) {
+        console.warn("[runner-tls] Could not install runner CA cert:", err instanceof Error ? err.message : String(err));
+      }
+    }
+
     const { NodeSDK } = await import("@opentelemetry/sdk-node");
     const {
       OTLPTraceExporter,

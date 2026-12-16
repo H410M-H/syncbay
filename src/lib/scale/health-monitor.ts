@@ -23,6 +23,7 @@ import { logEventBus } from "@/lib/telemetry/event-bus";
 import { runnerProxyHeaders } from "@/lib/edge/proxy-auth";
 import { restartServiceInstance } from "@/lib/orchestrator/lifecycle";
 import { checkRunnerHealth, getRunnerConfigStatus } from "@/lib/orchestrator/runner-config";
+import { EmailService } from "@/lib/email/service";
 
 const FAILURES_BEFORE_HEAL = 2;
 const HEAL_COOLDOWN_MS = 15 * 60 * 1000;
@@ -124,7 +125,24 @@ export async function monitorServiceHealth(options: { now?: number; probe?: Prob
       id: true,
       name: true,
       lastAutoHealAt: true,
-      environment: { select: { project: { select: { workspaceId: true } } } },
+      environment: {
+        select: {
+          project: {
+            select: {
+              workspaceId: true,
+              name: true,
+              workspace: {
+                select: {
+                  members: {
+                    where: { role: { in: ["OWNER", "ADMIN"] } },
+                    select: { user: { select: { email: true } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
       deployments: {
         where: { status: { in: ["ACTIVE" as DeploymentStatus, ...IN_FLIGHT] } },
         orderBy: { createdAt: "desc" },
@@ -207,6 +225,8 @@ export async function monitorServiceHealth(options: { now?: number; probe?: Prob
       await db.deployment.update({ where: { id: t.live.id }, data: { healthFailures: 0 } }).catch(() => null);
     } catch (err) {
       outcome = { mode: "failed", message: (err as Error)?.message };
+      // Mark deployment CRASHED so the dashboard shows the right state.
+      await db.deployment.update({ where: { id: t.live.id }, data: { status: "CRASHED", healthFailures: failures } }).catch(() => null);
     }
     logEventBus.publish(t.live.id, { stream: "system", message: `[health] automatic recovery: ${outcome.mode}${outcome.message ? ` (${outcome.message})` : ""}` });
     const workspaceId = t.service.environment?.project?.workspaceId;
@@ -215,6 +235,26 @@ export async function monitorServiceHealth(options: { now?: number; probe?: Prob
         .create({ data: { workspaceId, action: "service.auto_healed", metadata: { serviceId: t.service.id, deploymentId: t.live.id, failures, error: res.error ?? null, result: outcome.mode } } })
         .catch(() => null);
     }
+
+    // Email workspace owners/admins.
+    const recipients = (t.service.environment?.project?.workspace?.members ?? [])
+      .map((m) => m.user.email)
+      .filter(Boolean) as string[];
+    if (recipients.length) {
+      const appUrl = (process.env.NEXTAUTH_URL || process.env.NEXT_PUBLIC_APP_URL || "https://syncbay.app").replace(/\/$/, "");
+      const projectName = t.service.environment?.project?.name ?? "your project";
+      await EmailService.sendServiceHealed({
+        to: recipients,
+        serviceName: t.service.name,
+        serviceUrl: `https://${t.service.name}.syncbay.app`,
+        projectName,
+        failureReason: res.error ?? "failed health probe",
+        healMode: outcome.mode === "failed" ? "failed" : (outcome.mode === "redeploy" ? "redeploy" : "restart"),
+        failureCount: failures,
+        dashboardUrl: `${appUrl}/dashboard`,
+      }).catch(() => null);
+    }
+
     report.healed.push({ serviceId: t.service.id, deploymentId: t.live.id, ...outcome });
   }
   await logEventBus.flush().catch(() => undefined);

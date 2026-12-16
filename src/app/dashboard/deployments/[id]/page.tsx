@@ -444,6 +444,18 @@ export default function DeploymentDetailPage() {
                 <span>{(deployment as any).runnerDriver}</span>
               </div>
             )}
+            {deployment.build?.builder && (
+              <div>
+                <div style={{ color: "var(--text-muted)", fontSize: "0.75rem", marginBottom: "3px", textTransform: "uppercase" }}>Builder</div>
+                <code>{deployment.build.builder}</code>
+              </div>
+            )}
+            {deployment.build?.detectedStack && (
+              <div>
+                <div style={{ color: "var(--text-muted)", fontSize: "0.75rem", marginBottom: "3px", textTransform: "uppercase" }}>Stack</div>
+                <span>{deployment.build.detectedStack}</span>
+              </div>
+            )}
             {(deployment as any).exitCode != null && (
               <div>
                 <div style={{ color: "var(--text-muted)", fontSize: "0.75rem", marginBottom: "3px", textTransform: "uppercase" }}>Exit Code</div>
