@@ -12,6 +12,7 @@ import {
 import { DatabaseProvider } from "@prisma/client";
 import { checkConnection, type QueryProvider } from "@/lib/query-studio/engine";
 import { getRunnerBaseUrl } from "@/lib/runner-client";
+import { backupDatabase } from "@/lib/database/backup";
 
 /**
  * Connection details as the caller may see them: a workspace VIEWER gets the URL with the password
@@ -307,5 +308,43 @@ export const databaseRouter = createTRPCRouter({
       await ctx.db.databaseInstance.delete({ where: { id: input.databaseId } });
 
       return { success: true };
+    }),
+
+  /** Trigger an on-demand backup of a managed Postgres database. */
+  backup: protectedProcedure
+    .input(z.object({ databaseId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const dbInst = await ctx.db.databaseInstance.findFirst({
+        where: {
+          id: input.databaseId,
+          environment: { project: { workspace: { members: { some: { userId: ctx.session.user.id } } } } },
+        },
+        select: { id: true, provider: true },
+      });
+      if (!dbInst) throw new TRPCError({ code: "NOT_FOUND" });
+      if (dbInst.provider !== "POSTGRES") throw new TRPCError({ code: "BAD_REQUEST", message: "Only Postgres databases support backups" });
+      const result = await backupDatabase(input.databaseId);
+      if (!result.ok) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: result.error });
+      return { ok: true };
+    }),
+
+  /** List backups for a managed database. */
+  listBackups: protectedProcedure
+    .input(z.object({ databaseId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const dbInst = await ctx.db.databaseInstance.findFirst({
+        where: {
+          id: input.databaseId,
+          environment: { project: { workspace: { members: { some: { userId: ctx.session.user.id } } } } },
+        },
+        select: { id: true },
+      });
+      if (!dbInst) throw new TRPCError({ code: "NOT_FOUND" });
+      return ctx.db.databaseBackup.findMany({
+        where: { databaseId: input.databaseId },
+        orderBy: { startedAt: "desc" },
+        take: 50,
+        select: { id: true, r2Key: true, sizeBytes: true, status: true, errorMessage: true, startedAt: true, completedAt: true },
+      });
     }),
 });

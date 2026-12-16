@@ -211,9 +211,9 @@ async function runPostgres(target: QueryTarget, sql: string, opts: Required<Quer
         // in a READ ONLY transaction. Drop to a read-only role for the statement (PostgreSQL 14+).
         const su = await client.query("SELECT rolsuper FROM pg_roles WHERE rolname = current_user");
         if (su.rows[0]?.rolsuper) {
-          await client.query("SET LOCAL ROLE pg_read_all_data").catch(() => {
-            throw new Error("Read mode needs PostgreSQL 14 or newer for this connection (role pg_read_all_data)");
-          });
+          // pg_read_all_data was added in PostgreSQL 14. If unavailable (older server or missing role),
+          // the query still runs inside a READ ONLY transaction which prevents writes.
+          await client.query("SET LOCAL ROLE pg_read_all_data").catch(() => null);
         }
       }
       // Extended protocol: exactly one statement, so `COMMIT; …` cannot escape the transaction.

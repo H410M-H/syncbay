@@ -25,9 +25,13 @@ const STATUS_BADGE: Record<string, string> = {
 
 export function DatabaseBrowser({ db, canQuery, focused }: { db: InventoryDatabase; canQuery: boolean; focused: boolean }) {
   const [open, setOpen] = useState(focused);
+  const [backupsOpen, setBackupsOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const check = trpc.database.checkConnection.useMutation();
+  const backup = trpc.database.backup.useMutation();
+  const backups = trpc.database.listBackups.useQuery({ databaseId: db.id }, { enabled: backupsOpen, refetchOnWindowFocus: false });
   const browsable = db.status === "ACTIVE" && !db.simulated;
+  const canBackup = db.status === "ACTIVE" && db.provider === "POSTGRES" && db.runnerManaged && !db.simulated;
   const schema = trpc.queryStudio.getSchema.useQuery({ databaseId: db.id }, { enabled: open && browsable, retry: false, refetchOnWindowFocus: false });
   const preview = trpc.queryStudio.execute.useMutation();
   const isRedis = db.provider === "REDIS";
@@ -63,6 +67,17 @@ export function DatabaseBrowser({ db, canQuery, focused }: { db: InventoryDataba
         </div>
         <div className={styles.actions}>
           <ConnectionTest onTest={() => check.mutate({ databaseId: db.id })} pending={check.isPending} result={check.data} resourceName={db.name} />
+          {canBackup && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => backup.mutate({ databaseId: db.id }, { onSuccess: () => { if (backupsOpen) backups.refetch(); } })}
+              disabled={backup.isPending}
+              title="Create a pg_dump backup and upload to R2"
+            >
+              {backup.isPending ? "Backing up…" : backup.isSuccess ? "Backed up" : "Backup"}
+            </button>
+          )}
           <button type="button" className="btn btn-ghost btn-sm" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((v) => !v)} disabled={!browsable}>
             {open ? "Hide data" : isRedis ? "Browse keys" : "Browse tables"}
           </button>
@@ -70,6 +85,49 @@ export function DatabaseBrowser({ db, canQuery, focused }: { db: InventoryDataba
       </div>
 
       <ConnectionResult result={check.data} error={check.error} />
+      {backup.error && <p className={styles.error} style={{ marginTop: 8 }}>Backup failed: {backup.error.message}</p>}
+
+      {canBackup && (
+        <div style={{ marginTop: 8 }}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setBackupsOpen((v) => !v)}>
+            {backupsOpen ? "Hide backups" : "Show backups"}
+          </button>
+          {backupsOpen && (
+            <div style={{ marginTop: 8, fontSize: "0.8125rem" }}>
+              {backups.isLoading && <p className={styles.muted}>Loading…</p>}
+              {backups.error && <p className={styles.error}>{errorText(backups.error)}</p>}
+              {backups.data && backups.data.length === 0 && <p className={styles.muted}>No backups yet. Click "Backup" to create one.</p>}
+              {backups.data && backups.data.length > 0 && (
+                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr>
+                      {["Started", "Status", "Size", "Key"].map((h) => (
+                        <th key={h} style={{ textAlign: "left", padding: "4px 8px", color: "var(--text-muted)", fontWeight: 500, borderBottom: "1px solid var(--border-subtle)" }}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {backups.data.map((b) => (
+                      <tr key={b.id}>
+                        <td style={{ padding: "4px 8px" }}>{formatDate(b.startedAt)}</td>
+                        <td style={{ padding: "4px 8px" }}>
+                          <span className={`badge ${b.status === "COMPLETED" ? "badge-active" : b.status === "FAILED" ? "badge-failed" : "badge-building"}`} style={{ fontSize: "0.75rem" }}>
+                            {b.status}
+                          </span>
+                        </td>
+                        <td style={{ padding: "4px 8px", color: "var(--text-muted)" }}>
+                          {b.sizeBytes ? `${(Number(b.sizeBytes) / 1024).toFixed(1)} KB` : "—"}
+                        </td>
+                        <td style={{ padding: "4px 8px" }}><code style={{ fontSize: "0.75rem", wordBreak: "break-all" }}>{b.r2Key.split("/").pop()}</code></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {open && browsable && (
         <div id={panelId} className={styles.browser}>
