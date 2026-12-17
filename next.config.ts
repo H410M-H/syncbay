@@ -51,6 +51,26 @@ const nextConfig: NextConfig = {
         ...(config.resolve.alias as Record<string, unknown>),
         ioredis: false,
         "@prisma/client": false,
+        // node: URI scheme is not handled by Edge webpack; stub any transitive
+        // dependencies that may still reach these built-ins via dynamic imports.
+        "node:crypto": false,
+        "node:dns": false,
+        "node:dns/promises": false,
+        "node:net": false,
+        "node:tls": false,
+        "node:fs": false,
+        "node:path": false,
+        "node:os": false,
+        "node:stream": false,
+        "node:buffer": false,
+        "node:util": false,
+        "node:events": false,
+        "node:http": false,
+        "node:https": false,
+        "node:url": false,
+        "node:zlib": false,
+        "node:child_process": false,
+        "node:worker_threads": false,
       };
     }
     return config;

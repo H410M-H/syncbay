@@ -40,7 +40,7 @@ async function upstash(cfg: { url: string; token: string }, command: unknown[]):
 /** Service id for a routed host: exact Domain row first, then the platform subdomain. */
 export async function resolveServiceIdForHost(host: string): Promise<string | null> {
   const { db } = await import("@/lib/db");
-  const { generateDefaultSubdomain } = await import("@/lib/domain-service");
+  const { generateDefaultSubdomain } = await import("@/lib/domains/service-hosts");
   const domain = await db.domain.findFirst({
     where: { hostname: host, service: { deletedAt: null } },
     select: { serviceId: true },
