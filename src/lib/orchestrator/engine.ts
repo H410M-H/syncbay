@@ -404,33 +404,30 @@ export async function executeDeployment(
       isHealthy = true;
       log(`[health] Health verified by the pull-mode runner (no RUNNER_URL route from the control plane)`, "stdout");
     } else {
-      for (let i = 0; i < 25; i++) {
-        try {
-          const res = await fetch(primaryProbeUrl, { 
-            signal: AbortSignal.timeout(1000),
-            headers: probeHeaders
-          });
-          if (res.status >= 200 && res.status < 500) {
-            isHealthy = true;
-            log(`[health] Health check passed on ${primaryProbeUrl} (HTTP ${res.status})`, "stdout");
-            break;
-          }
-        } catch {
+      // Try /health then / on every iteration — both for network errors and bad status codes.
+      // 50 retries × (5 s probe + 2 s gap) ≈ 3.5 min, well within the 300 s Lambda budget.
+      const probeTargets = [
+        { url: primaryProbeUrl, label: primaryProbeUrl },
+        { url: rootProbeUrl, label: rootProbeUrl },
+      ];
+      outer: for (let i = 0; i < 50; i++) {
+        for (const { url, label } of probeTargets) {
           try {
-            const resRoot = await fetch(rootProbeUrl, { 
-              signal: AbortSignal.timeout(1000),
-              headers: probeHeaders
+            const res = await fetch(url, {
+              signal: AbortSignal.timeout(5000),
+              headers: probeHeaders,
             });
-            if (resRoot.status >= 200 && resRoot.status < 500) {
+            await res.body?.cancel().catch(() => undefined);
+            if (res.status >= 200 && res.status < 500) {
               isHealthy = true;
-              log(`[health] Health check passed on root fallback ${rootProbeUrl} (HTTP ${resRoot.status})`, "stdout");
-              break;
+              log(`[health] Health check passed on ${label} (HTTP ${res.status})`, "stdout");
+              break outer;
             }
           } catch {
-            // Retry
+            // network error or timeout — try next target
           }
         }
-        await new Promise((r) => setTimeout(r, 400));
+        await new Promise((r) => setTimeout(r, 2000));
       }
     }
 
