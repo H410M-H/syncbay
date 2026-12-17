@@ -558,4 +558,91 @@ export const adminRouter = createTRPCRouter({
     }),
 
   categories: staffProcedure("moderation.report.read").query(() => Object.entries(ABUSE_CATEGORIES).map(([id, priority]) => ({ id, priority }))),
+
+  // ─── Customers (live services view) ────────────────────────────────────────
+  customers: staffProcedure("ops.read")
+    .input(z.object({ q: z.string().max(200).optional(), cursor: z.string().optional() }).optional())
+    .query(async ({ ctx, input }) => {
+      const term = input?.q?.trim() ?? "";
+      const where: any = {
+        deletedAt: null,
+        deployments: { some: { status: "ACTIVE" } },
+      };
+      if (term) {
+        where.OR = [
+          { name: { contains: term, mode: "insensitive" as const } },
+          { domains: { some: { hostname: { contains: term } } } },
+          { environment: { project: { workspace: { slug: { contains: term, mode: "insensitive" as const } } } } },
+          { environment: { project: { workspace: { members: { some: { user: { email: { contains: term, mode: "insensitive" as const } } } } } } } },
+        ];
+      }
+      const rows = await ctx.db.service.findMany({
+        where,
+        orderBy: { updatedAt: "desc" },
+        take: 51,
+        ...(input?.cursor ? { cursor: { id: input.cursor }, skip: 1 } : {}),
+        select: {
+          id: true,
+          name: true,
+          repoUrl: true,
+          isPaused: true,
+          scaleToZero: true,
+          moderationLockedAt: true,
+          environment: {
+            select: {
+              name: true,
+              project: {
+                select: {
+                  name: true,
+                  workspaceId: true,
+                  workspace: {
+                    select: {
+                      id: true,
+                      slug: true,
+                      name: true,
+                      lifecycleStage: true,
+                      members: { where: { role: "OWNER" }, take: 1, select: { user: { select: { email: true } } } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          domains: { where: { status: "ACTIVE" }, orderBy: { createdAt: "asc" }, take: 3, select: { hostname: true, status: true } },
+          deployments: {
+            where: { status: "ACTIVE" },
+            orderBy: { createdAt: "desc" },
+            take: 1,
+            select: {
+              id: true,
+              status: true,
+              createdAt: true,
+              assignedPort: true,
+              runnerDriver: true,
+              healthFailures: true,
+              lastProbeAt: true,
+              lastHealthyAt: true,
+            },
+          },
+        },
+      });
+      return {
+        items: rows.slice(0, 50).map((s: any) => ({
+          id: s.id,
+          name: s.name,
+          repoUrl: s.repoUrl,
+          isPaused: s.isPaused,
+          scaleToZero: s.scaleToZero,
+          moderationLockedAt: s.moderationLockedAt,
+          ownerEmail: s.environment?.project?.workspace?.members?.[0]?.user?.email ?? null,
+          workspaceId: s.environment?.project?.workspaceId ?? null,
+          workspaceSlug: s.environment?.project?.workspace?.slug ?? null,
+          workspaceName: s.environment?.project?.workspace?.name ?? null,
+          environmentName: s.environment?.name ?? null,
+          domains: s.domains,
+          liveDeployment: s.deployments[0] ?? null,
+        })),
+        nextCursor: rows.length > 50 ? rows[49].id : null,
+      };
+    }),
 });

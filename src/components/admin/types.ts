@@ -113,3 +113,28 @@ export interface NoteRow {
   authorId: string;
   author: { id: string; email: string; name: string | null } | null;
 }
+
+export interface CustomerRow {
+  id: string;
+  name: string;
+  repoUrl: string | null;
+  isPaused: boolean;
+  scaleToZero: boolean;
+  moderationLockedAt: Date | null;
+  ownerEmail: string | null;
+  workspaceId: string | null;
+  workspaceSlug: string | null;
+  workspaceName: string | null;
+  environmentName: string | null;
+  domains: Array<{ hostname: string; status: string }>;
+  liveDeployment: {
+    id: string;
+    status: string;
+    createdAt: Date;
+    assignedPort: number | null;
+    runnerDriver: string | null;
+    healthFailures: number;
+    lastProbeAt: Date | null;
+    lastHealthyAt: Date | null;
+  } | null;
+}
