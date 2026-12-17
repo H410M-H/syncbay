@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import type { Configuration as WebpackConfig } from "webpack";
 
 const securityHeaders = [
   // Strict HTTPS for 1 year, include subdomains
@@ -39,6 +40,21 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   serverExternalPackages: ["@prisma/client", "prisma"],
+  webpack(config: WebpackConfig, { nextRuntime }: { nextRuntime?: string }) {
+    if (nextRuntime === "edge") {
+      // ioredis and @prisma/client are Node.js-only packages that cannot be bundled
+      // for the Edge runtime. Stub them so the build succeeds; runtime env-var guards
+      // (PLATFORM_REDIS_URL, DATABASE_URL) prevent their APIs from being called in
+      // the middleware compute (which is a self-contained bundle with no node_modules).
+      config.resolve = config.resolve ?? {};
+      config.resolve.alias = {
+        ...(config.resolve.alias as Record<string, unknown>),
+        ioredis: false,
+        "@prisma/client": false,
+      };
+    }
+    return config;
+  },
   async headers() {
     return [
       {

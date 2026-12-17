@@ -8,7 +8,7 @@
  */
 
 import { db } from "@/lib/db";
-import { generateDefaultSubdomain } from "@/lib/domain-service";
+import { generateDefaultSubdomain } from "@/lib/domains/service-hosts";
 import type { WafRuleLike } from "@/lib/devops/waf-engine";
 
 export interface CanaryPolicy {

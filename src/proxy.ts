@@ -4,7 +4,7 @@ import { resolveServiceRoute } from "@/lib/edge/service-registry";
 import { recordServiceRequest } from "@/lib/scale/activity";
 import { enforceWaf } from "@/lib/edge/waf";
 import { selectCanaryUpstream } from "@/lib/edge/canary";
-import { runnerProxyHeaders, stripRunnerProxyHeaders } from "@/lib/edge/proxy-auth";
+import { runnerProxyHeaders, stripRunnerProxyHeaders } from "@/lib/edge/proxy-auth-edge";
 
 /**
  * Syncbay edge proxy (Next 16 `proxy.ts`, Node.js runtime).
@@ -205,7 +205,7 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
         if (targetPort) {
           // Through the runner: x-target-port + x-syncbay-proxy-auth signed for this port
           // (src/lib/edge/proxy-auth.ts); runners 1.7.0+ refuse unsigned proxied requests.
-          const proxyHeaders = viaRunner ? runnerProxyHeaders(targetPort) : { "x-target-port": String(targetPort) };
+          const proxyHeaders = viaRunner ? await runnerProxyHeaders(targetPort) : { "x-target-port": String(targetPort) };
           for (const [name, value] of Object.entries(proxyHeaders)) requestHeaders.set(name, value);
           requestHeaders.set("x-syncbay-port", String(targetPort));
           target.searchParams.set("__sb_port", String(targetPort));
