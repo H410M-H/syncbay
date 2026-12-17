@@ -82,7 +82,7 @@ Register these redirect URIs with each provider (Google: "Authorized redirect UR
 | Amplify preview | `https://<preview-origin>/api/auth/callback/google` | `https://<preview-origin>/api/auth/callback/github` |
 | Local dev | `http://localhost:3000/api/auth/callback/google` | `http://localhost:3000/api/auth/callback/github` |
 
-- Production currently uses `NEXTAUTH_URL=https://www.syncbay.app`. Once `www.syncbay.app` DNS is fixed to point at the current Amplify deployment, update `NEXTAUTH_URL` to `https://syncbay.app` and re-register the callback URLs without `www`.
+- Production uses `NEXTAUTH_URL=https://www.syncbay.app`. Both `www.syncbay.app` and `syncbay.app` resolve to the Amplify deployment via Cloudflare. Google and GitHub OAuth callbacks are registered for `https://www.syncbay.app`.
 - Previews: providers match redirect URIs exactly, with no wildcards. Either register each preview origin, or give previews a stable branch domain (for example `https://staging.syncbay.app`, set as `NEXTAUTH_URL` for the Preview environment) and register only that one.
 - A GitHub OAuth app accepts only one callback URL. Use a separate OAuth app for previews and for local dev.
 - After sign-in, the `redirect` callback in `src/lib/auth.ts` accepts only these targets: `https://syncbay.app`, `https://*.syncbay.app`, and the current deployment origin.
@@ -134,6 +134,14 @@ See [`ROADMAP.md`](./ROADMAP.md).
 - [x] v1.2: runner preflight, project actions, live analytics and traffic counters
 - [x] v1.3: always-on services, one owner per hostname, zero-downtime deploys, app-port detection, private database networking
 - [x] v1.4: staff console (`/admin`): staff roles, append-only staff audit, customer 360, moderation queue and public abuse reports; session cookies no longer reach customer apps
+- [x] v1.5: health monitor, runner auto-updater, stack templates, Data view, security hardening
+- [x] v1.6: runner HA (2 ECS instances), Caddy TLS proxy, health monitor email alerts, build builder/stack shown
+- [x] v1.7: env encryption at rest (AES-256-GCM), per-service Docker networks, database R2 backups
+- [x] v1.8: ECS runner migration (2 DAEMON tasks on EC2), CodeBuild pipeline, CDK stack
+- [x] v1.9: Caddy TLS proxy live at runner.syncbay.app (Let's Encrypt)
+- [x] v2.0: NLB + Global Accelerator created; CDK stack deployed
+- [x] v2.1: security headers, CSP, www as primary, Google OAuth live
+- [x] v2.2: health probe fix (50 retries, 5 s timeout, tries `/` on any failure), staff console Customers tab
 
 Product requirements: [`docs/prd/Syncbay_PRD_v1_4.md`](./docs/prd/Syncbay_PRD_v1_4.md) ([PDF](./docs/prd/Syncbay_PRD_v1_4.pdf)).
 

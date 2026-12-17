@@ -125,6 +125,12 @@
 - [x] **www DNS**: `www.syncbay.app` CNAME → `syncbay.amplify.app` already set in Cloudflare ✓
 - [x] **Deploy strategy fixed**: GitHub push → CI → Amplify auto-deploy; `aws amplifygen3 deploy` only as last resort
 
+## Completed — v2.2 (health probe fix + staff console Customers tab) — 2026-12-17
+- [x] **Health probe fix**: 50 retries × 5 s probe + 2 s gap (≈ 3.5 min); probes both `/health` and `/` on every round regardless of error type — was 25 × 1.4 s and only tried root on network exception; fixes heavy Next.js/Three.js cold-start timeouts
+- [x] **Staff console Customers tab**: `/admin/users` now has two tabs — Users and Customers; Customers lists all workspaces with live active services, showing edge route, container status, assigned port, runner driver, health failures, owner email and workspace link; backed by `admin.customers` tRPC procedure (gated by `ops.read`)
+- [x] **Google OAuth live**: `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` set in Amplify, callback `https://www.syncbay.app/api/auth/callback/google` registered ✓
+- [x] **SUPER_ADMIN_EMAILS=admin@syncbay.app**: staff console master access bootstrapped; `admin@syncbay.app` can sign in with Google/GitHub and gets SUPER_ADMIN role automatically
+
 ## Upcoming
 - [x] **Cloudflare DNS + SSL fixed** (2026-12-16):
   - `www.syncbay.app` CNAME → `syncbay.amplify.app` proxied 🟠
@@ -135,7 +141,7 @@
 - [x] **Fix `www.syncbay.app`**: HTTP 200 ✓
 - [x] **Fix `*.syncbay.app` service subdomains**: HTTP 403 (correct — no services deployed yet, Amplify's proxy.ts correctly rejects unknown hostnames)
 - [x] **GitHub OAuth callback**: already registered — `https://www.syncbay.app/api/auth/callback/github`
-- [ ] **Google OAuth callback**: add `https://www.syncbay.app/api/auth/callback/google` at console.cloud.google.com
+- [x] **Google OAuth callback**: `https://www.syncbay.app/api/auth/callback/google` registered ✓
 - [ ] **Aurora DB empty**: schema migrated but no project data — sign in and re-deploy portfolio projects from dashboard
 - [ ] **Decommission Vercel**: `msns/syncbay` still live at `syncbay.vercel.app` — delete after portfolio re-deployed
 - [ ] Update `NEXTAUTH_URL` to `https://syncbay.app` + re-register OAuth callbacks
@@ -149,6 +155,8 @@
 
 ## Next
 - [ ] Fix `www.syncbay.app` stale CDN: change Cloudflare DNS CNAME for `www` to point to `syncbay.amplify.app`, then update `NEXTAUTH_URL` and OAuth callback URLs to `https://syncbay.app`
+- [ ] **Final DNS switch**: change `runner.syncbay.app` CNAME → `aa16018ad7dc5f486.awsglobalaccelerator.com` (DNS-only/grey), then add ACM TLS:443 listener on NLB to replace Caddy
+- [ ] **Portfolio live at web-production.syncbay.app**: retrigger deploy after health probe fix ships (portfolio service already has syncbay.json committed)
 - [ ] Decommission Vercel project (after www fix and runner migration)
 - [ ] Migrate runner to queue mode (`RUNNER_DRIVER=queue`): control plane queues jobs, both runner 1 and runner 2 pull and claim — full active/active HA (see `docs/operations/runner-ha-plan.md`)
 - [ ] Staff console: separate staff session and passkeys; "suspended" page and customer emails with appeals; runner host cost registry and margin; dunning and refunds; automatic abuse signals (Web Risk, crypto-mining); CSV exports

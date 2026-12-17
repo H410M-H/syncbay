@@ -5,9 +5,7 @@ is built today: the moving parts, how a request travels through them, the securi
 and the contracts between modules. `CLAUDE.md` is the shorter agent guide; `ROADMAP.md`
 tracks what is still open.
 
-> **Hosting (2026-12-14):** The control plane runs on AWS Amplify Gen 3 in us-east-1 (OpenNext adapter).
-> Database: Amazon Aurora Serverless v2 (PostgreSQL 16.8). Platform schedules: Amazon EventBridge Scheduler → AWS Lambda. ElastiCache Serverless is provisioned but not currently reachable from Amplify SSR Lambdas; route/cache code uses its documented DB or memory fallbacks.
-> DNS, service ingress and R2 buckets remain at Cloudflare. The runner still runs on the existing single-host setup through Cloudflare Tunnel; the AWS ECS-on-EC2 runner is a planned migration and is not live yet.
+> **Hosting (2026-12-17):** Control plane on AWS Amplify Gen 3 (OpenNext, us-east-1). Database: Aurora Serverless v2 (PostgreSQL 16.8). Platform schedules: EventBridge Scheduler → Lambda `syncbay-cron`. Edge service registry falls back to DB resolver (ElastiCache Serverless provisioned but VPC-only). DNS and R2 at Cloudflare. Runner: 2 ECS DAEMON tasks on dedicated EC2 (us-east-1a/b), Caddy TLS proxy at `runner.syncbay.app` (EIP 18.232.210.31, Let's Encrypt cert). NLB + Global Accelerator created; final DNS switch to GA pending. See [`deploy/aws/README.md`](../../deploy/aws/README.md) and [`docs/operations/aws-migration.md`](../operations/aws-migration.md).
 
 ## 1. System overview
 
@@ -63,7 +61,7 @@ tracks what is still open.
    answer. A container that exits fails the deploy with its own output; an app that listens
    on another port than expected is found (`/proc/net/tcp`, EXPOSE, common ports) and the
    host port is re-mapped to it.
-5. The engine polls status, probes `/health` then `/`, registers the routes `ACTIVE` and
+5. The engine polls status, probes `/health` then `/` (50 retries × 5 s probe + 2 s gap, tries both paths on every iteration — bad status or network error), registers the routes `ACTIVE` and
    records the host port on the deployment (`assignedPort`). `Service.port` stays the app's
    own port; a port the runner detected is saved there. `requestTunnelReload()` follows
    (section 4). On failure the previous live version keeps its route.
