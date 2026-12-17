@@ -76,7 +76,10 @@ function passThrough(req: NextRequest) {
 }
 
 export async function proxy(req: NextRequest, event?: NextFetchEvent) {
-  const host = extractHost((process.env.INGRESS_PROVIDER === "alb" ? req.headers.get("host") : req.headers.get("x-forwarded-host") || req.headers.get("host")) || "");
+  // x-syncbay-service-host is set by the Cloudflare Worker that rewrites *.syncbay.app
+  // service subdomain requests to www.syncbay.app — Cloudflare overwrites x-forwarded-host
+  // on the subrequest, so we use this custom header to carry the original host instead.
+  const host = extractHost((process.env.INGRESS_PROVIDER === "alb" ? req.headers.get("host") : req.headers.get("x-syncbay-service-host") || req.headers.get("x-forwarded-host") || req.headers.get("host")) || "");
   const { pathname } = req.nextUrl;
 
   // Static assets and internal endpoints should never be rewritten

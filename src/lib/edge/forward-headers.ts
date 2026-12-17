@@ -24,5 +24,7 @@ export function sanitizeForwardedHeaders(headers: Headers): Headers {
   const cookie = stripPlatformCookies(headers.get("cookie"));
   if (cookie) headers.set("cookie", cookie);
   else headers.delete("cookie");
+  // Strip internal routing header set by the Cloudflare Worker — customer apps must not see it.
+  headers.delete("x-syncbay-service-host");
   return headers;
 }

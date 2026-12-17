@@ -34,6 +34,10 @@ export default {
     url.hostname = 'www.syncbay.app';
 
     const newHeaders = new Headers(request.headers);
+    // x-forwarded-host is overwritten by Cloudflare on the subrequest to www.syncbay.app.
+    // Use x-syncbay-service-host — a custom header CF won't touch — so proxy.ts can route
+    // to the correct service. proxy.ts checks this header before x-forwarded-host.
+    newHeaders.set('x-syncbay-service-host', originalHost);
     newHeaders.set('x-forwarded-host', originalHost);
 
     const newRequest = new Request(url.toString(), {
