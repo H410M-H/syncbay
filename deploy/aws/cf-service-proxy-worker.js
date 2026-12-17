@@ -30,19 +30,16 @@ export default {
       return fetch(request);
     }
 
-    // Rewrite hostname to www.syncbay.app so Amplify CloudFront accepts the request
+    // Rewrite hostname to www.syncbay.app so Amplify CloudFront accepts the request.
     url.hostname = 'www.syncbay.app';
-
-    const newHeaders = new Headers(request.headers);
-    // x-forwarded-host is overwritten by Cloudflare on the subrequest to www.syncbay.app.
-    // Use x-syncbay-service-host — a custom header CF won't touch — so proxy.ts can route
-    // to the correct service. proxy.ts checks this header before x-forwarded-host.
-    newHeaders.set('x-syncbay-service-host', originalHost);
-    newHeaders.set('x-forwarded-host', originalHost);
+    // Encode original host in a query param — CloudFront always forwards query params,
+    // whereas request headers may be stripped/overwritten by the CF edge pipeline.
+    // proxy.ts reads __sb_host and strips it before forwarding to the customer's service.
+    url.searchParams.set('__sb_host', originalHost);
 
     const newRequest = new Request(url.toString(), {
       method: request.method,
-      headers: newHeaders,
+      headers: request.headers,
       body: request.method === 'GET' || request.method === 'HEAD' ? null : request.body,
       redirect: 'manual',
     });

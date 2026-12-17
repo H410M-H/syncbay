@@ -76,10 +76,10 @@ function passThrough(req: NextRequest) {
 }
 
 export async function proxy(req: NextRequest, event?: NextFetchEvent) {
-  // x-syncbay-service-host is set by the Cloudflare Worker that rewrites *.syncbay.app
-  // service subdomain requests to www.syncbay.app — Cloudflare overwrites x-forwarded-host
-  // on the subrequest, so we use this custom header to carry the original host instead.
-  const host = extractHost((process.env.INGRESS_PROVIDER === "alb" ? req.headers.get("host") : req.headers.get("x-syncbay-service-host") || req.headers.get("x-forwarded-host") || req.headers.get("host")) || "");
+  // __sb_host is set by the Cloudflare Worker that rewrites *.syncbay.app service subdomain
+  // requests to www.syncbay.app. Query params always survive CloudFront; headers may not.
+  const sbHostParam = req.nextUrl.searchParams.get("__sb_host");
+  const host = extractHost(sbHostParam || (process.env.INGRESS_PROVIDER === "alb" ? req.headers.get("host") : req.headers.get("x-forwarded-host") || req.headers.get("host")) || "");
   const { pathname } = req.nextUrl;
 
   // Static assets and internal endpoints should never be rewritten
@@ -198,6 +198,7 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
         // the runner's target port or bring their own proxy token (both are set below only).
         const requestHeaders = stripRunnerProxyHeaders(sanitizeForwardedHeaders(new Headers(req.headers)));
         target.searchParams.delete("__sb_port");
+        target.searchParams.delete("__sb_host");
         requestHeaders.set("x-forwarded-host", host);
         requestHeaders.set("x-pathname", pathname);
         requestHeaders.set("x-syncbay-upstream", upstreamBase);
@@ -235,6 +236,7 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
   // rewrite customer traffic to the dynamic service preview container route
   const url = req.nextUrl.clone();
   url.pathname = `/service-preview/${subdomain}`;
+  url.searchParams.delete("__sb_host");
   if (route && route.status) {
     url.searchParams.set("status", route.status);
   }
