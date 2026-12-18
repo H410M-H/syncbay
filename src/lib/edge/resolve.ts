@@ -81,8 +81,10 @@ export async function resolveServiceRouteFromDb(
   // last resort for deployments recorded before host ports were stored.
   const targetPort = latest?.assignedPort || service.port || 3000;
   const isLocal = Boolean(
-    latest?.cfContainerId?.startsWith("c_local_") ||
-      latest?.cfContainerId?.startsWith("proc_") ||
+    latest?.runnerDriver === "local" ||
+      (!latest?.runnerDriver &&
+        (latest?.cfContainerId?.startsWith("c_local_") ||
+          (latest?.cfContainerId?.startsWith("proc_") && !process.env.RUNNER_URL))) ||
       process.env.RUNNER_FORCE_LOCAL === "true"
   );
 

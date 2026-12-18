@@ -234,12 +234,14 @@ async function run() {
     setEnv({ upstash: false, db: true });
     assert.strictEqual(getL2Store().kind, "db");
     dbState.services = [
-      { id: "srv_web", name: "web", port: 10010, isPaused: false, deployments: [{ status: "ACTIVE", cfContainerId: "proc_1" }] },
-      { id: "srv_shop", name: "shop", port: 10011, isPaused: false, deployments: [{ status: "ACTIVE", cfContainerId: "ctr_9" }] },
+      { id: "srv_web", name: "web", port: 10010, isPaused: false, deployments: [{ status: "ACTIVE", cfContainerId: "proc_1", runnerDriver: "local" }] },
+      { id: "srv_shop", name: "shop", port: 10011, isPaused: false, deployments: [{ status: "ACTIVE", cfContainerId: "ctr_9", runnerDriver: "webhook" }] },
+      { id: "srv_native_remote", name: "native-remote", port: 10012, isPaused: false, deployments: [{ status: "ACTIVE", assignedPort: 10012, cfContainerId: "proc_2", runnerDriver: "webhook" }] },
     ];
     dbState.domains = [
       { hostname: "web-production.syncbay.app", serviceId: "srv_web", status: "ACTIVE" },
       { hostname: "shop.example.com", serviceId: "srv_shop", status: "ACTIVE" },
+      { hostname: "native-remote-production.syncbay.app", serviceId: "srv_native_remote", status: "ACTIVE" },
       { hostname: "pending.example.com", serviceId: "srv_shop", status: "PENDING" },
     ];
 
@@ -247,6 +249,14 @@ async function run() {
     assert.strictEqual(web?.status, "ACTIVE");
     assert.strictEqual(web?.targetPort, 10010);
     assert.strictEqual(web?.isLocal, true, "proc_ container → isLocal");
+    process.env.RUNNER_URL = "https://runner.example.test";
+    const remoteProcess = await resolveServiceRoute("native-remote-production.syncbay.app");
+    assert.strictEqual(remoteProcess?.isLocal, false, "remote proc_ deployments must route through RUNNER_URL");
+    const remoteProxy = await proxy(req("native-remote-production.syncbay.app"));
+    const remoteRewrite = remoteProxy.headers.get("x-middleware-rewrite") || "";
+    assert.ok(remoteRewrite.startsWith("https://runner.example.test/"), `remote proc_ traffic must use the runner, got ${remoteRewrite}`);
+    assert.ok(remoteRewrite.includes("__sb_port=10012"), "remote proc_ traffic must preserve the assigned port");
+    delete process.env.RUNNER_URL;
 
     const shop = await resolveServiceRoute("SHOP.example.com");
     assert.strictEqual(shop?.targetPort, 10011, "verified custom domain resolves exactly");
