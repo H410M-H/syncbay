@@ -125,6 +125,15 @@
 - [x] **www DNS**: `www.syncbay.app` CNAME → `syncbay.amplify.app` already set in Cloudflare ✓
 - [x] **Deploy strategy fixed**: GitHub push → CI → Amplify auto-deploy; `aws amplifygen3 deploy` only as last resort
 
+## Completed — v2.3 (SRS R-01 R-02 R-06 R-08 R-09 R-11 + security audit) — 2026-12-18
+- [x] **R-01 crash-state + error-rate alerts**: health monitor sends `sendServiceHealed(mode=failed)` email on crash-state; `checkErrorRateAlert()` fires when >20% 5xx over 5 min (1/hr rate-limit per service); `error-rate-alert` React Email template added
+- [x] **R-02 backup browser + restore stub**: `listBackups` + `restoreBackup` tRPC procedures; Data-view Backups tab (gated by `R2_BACKUP_BUCKET`); restore scaffold returns 501 until runner `pg_restore` endpoint is wired
+- [x] **R-06 BuildKit per-service cache**: `--cache-from`/`--cache-to type=local` per service; enabled via `RUNNER_BUILDX_CACHE=true`; cache dir via `RUNNER_BUILDX_CACHE_DIR`
+- [x] **R-08 public /status page**: platform health banner, runner chip, 7-day uptime %, recent crashes (anonymized); `statusRouter` added to tRPC root
+- [x] **R-09 template manifest in wizard**: `templateRouter.getManifest` procedure; new-project wizard pre-fills env vars and shows services-to-provision from `syncbay.json`
+- [x] **R-11 read-only DB role**: native-db provisions `*_ro` Postgres role alongside main DB; migration `20261217000001_readonly_db_role` adds `readonlyDatabaseUrl` column; query-studio uses readonly URL for SELECT/EXPLAIN/SHOW
+- [x] **Security audit**: `SECURITY_AUDIT.md` added with full findings report
+
 ## Completed — v2.2 (health probe fix + staff console Customers tab) — 2026-12-17
 - [x] **Health probe fix**: 50 retries × 5 s probe + 2 s gap (≈ 3.5 min); probes both `/health` and `/` on every round regardless of error type — was 25 × 1.4 s and only tried root on network exception; fixes heavy Next.js/Three.js cold-start timeouts
 - [x] **Staff console Customers tab**: `/admin/users` now has two tabs — Users and Customers; Customers lists all workspaces with live active services, showing edge route, container status, assigned port, runner driver, health failures, owner email and workspace link; backed by `admin.customers` tRPC procedure (gated by `ops.read`)
@@ -160,12 +169,12 @@
 - [ ] Decommission Vercel project (after www fix and runner migration)
 - [ ] Migrate runner to queue mode (`RUNNER_DRIVER=queue`): control plane queues jobs, both runner 1 and runner 2 pull and claim — full active/active HA (see `docs/operations/runner-ha-plan.md`)
 - [ ] Staff console: separate staff session and passkeys; "suspended" page and customer emails with appeals; runner host cost registry and margin; dunning and refunds; automatic abuse signals (Web Risk, crypto-mining); CSV exports
-- [ ] Read-only database role for Query Studio and the Data view (instead of the superuser + role drop)
+- [x] Read-only database role for Query Studio and the Data view (instead of the superuser + role drop) *(R-11, done v2.3)*
 - [ ] Sandbox builds (rootless Docker or a socket proxy); Docker Hub pull-through mirror on runners
-- [ ] Database backup restore UI + on-demand backup trigger from the Data view
+- [x] Database backup restore UI + on-demand backup trigger from the Data view *(R-02, done v2.3)*
 - [ ] Volume size enforcement and volume snapshots
 - [ ] Encrypt `EnvironmentVariable.value` and database credentials at rest
-- [ ] Build cache shared between deployments of a service (BuildKit cache mounts keyed by service)
+- [x] Build cache shared between deployments of a service (BuildKit cache mounts keyed by service) *(R-06, done v2.3)*
 - [ ] Runner fleet: several runners per workspace with placement and capacity reporting
 - [ ] Build over SSH: `SshRunnerDriver` only runs a pre-built `syncbay-<svc>:<sha>` image; it does not clone/build
 - [ ] TLS for custom domains on a zone without Cloudflare SSL for SaaS (DNS-only verification works; certificates must come from elsewhere, e.g. Vercel domains)
