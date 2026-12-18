@@ -19,6 +19,7 @@ import { billingRouter } from "@/server/routers/billing";
 import { analyticsRouter } from "@/server/routers/analytics";
 import { dataRouter } from "@/server/routers/data";
 import { templateRouter } from "@/server/routers/template";
+import { statusRouter } from "@/server/routers/status";
 
 /**
  * Root tRPC router — all sub-routers are merged here.
@@ -45,6 +46,7 @@ export const appRouter = createTRPCRouter({
   data: dataRouter,
   template: templateRouter,
   admin: adminRouter,
+  status: statusRouter,
 });
 
 export type AppRouter = typeof appRouter;

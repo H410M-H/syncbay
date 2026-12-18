@@ -74,6 +74,8 @@ interface ManagedDbRecord {
   host: string;
   port: number;
   connectionUrl: string;
+  /** Read-only connection URL for the postgres_ro user (Postgres only). */
+  readonlyConnectionUrl?: string;
   backend: DbBackend;
   createdAt: string;
 }
@@ -489,6 +491,21 @@ export class RunnerServices {
         ? `mysql://root:${encoded}@${host}:${port}/main`
         : `redis://default:${encoded}@${host}:${port}`;
 
+    // ── Read-only role (Postgres only) ─────────────────────────────────────────
+    // For native: re-read meta.json which was written by provision() and already contains
+    // readonlyConnectionUrl. For Docker: create the role now (non-fatal if it fails).
+    let readonlyConnectionUrl: string | undefined;
+    if (provider === "POSTGRES") {
+      if (backend === "native") {
+        readonlyConnectionUrl = this.native.readMeta(id)?.readonlyConnectionUrl;
+      } else if (backend === "docker") {
+        const roPass = await this.installDockerReadonlyRole(containerName);
+        if (roPass) {
+          readonlyConnectionUrl = `postgresql://postgres_ro:${encodeURIComponent(roPass)}@${host}:${port}/main`;
+        }
+      }
+    }
+
     const record: ManagedDbRecord = {
       id,
       provider,
@@ -498,6 +515,7 @@ export class RunnerServices {
       host,
       port,
       connectionUrl,
+      ...(readonlyConnectionUrl ? { readonlyConnectionUrl } : {}),
       backend,
       createdAt: new Date().toISOString(),
     };
@@ -531,6 +549,47 @@ export class RunnerServices {
     return { ok: false, error: `CREATE EXTENSION ${extensions.join(", ")} failed: ${last.slice(0, 400) || "database did not become ready"}` };
   }
 
+  /**
+   * Creates a read-only Postgres role (postgres_ro) inside a running Docker container.
+   * Returns the generated password on success, or null on failure (non-fatal).
+   */
+  private async installDockerReadonlyRole(containerName: string): Promise<string | null> {
+    const roPass = crypto.randomBytes(18).toString("base64url");
+    // Password is base64url: only [A-Za-z0-9\-_], no SQL special chars or single quotes.
+    const sql = [
+      `DO $sb$ BEGIN`,
+      `  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres_ro') THEN`,
+      `    CREATE USER postgres_ro WITH PASSWORD '${roPass}';`,
+      `  ELSE`,
+      `    ALTER USER postgres_ro WITH PASSWORD '${roPass}';`,
+      `  END IF;`,
+      `END $sb$;`,
+      `GRANT CONNECT ON DATABASE main TO postgres_ro;`,
+      `GRANT USAGE ON SCHEMA public TO postgres_ro;`,
+      `GRANT SELECT ON ALL TABLES IN SCHEMA public TO postgres_ro;`,
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO postgres_ro;`,
+    ].join(" ");
+    const timeoutMs = Number(process.env.RUNNER_DB_READY_TIMEOUT_MS) || 120000;
+    const deadline = Date.now() + timeoutMs;
+    let last = "";
+    while (Date.now() < deadline) {
+      const r = await run(
+        "docker",
+        ["exec", containerName, "psql", "-h", "127.0.0.1", "-U", "postgres", "-d", "main", "-v", "ON_ERROR_STOP=1", "-qAtc", sql],
+        undefined,
+        20000
+      );
+      if (r.code === 0) return roPass;
+      last = (r.stderr || r.stdout).trim();
+      // If the error is not "server not ready yet", stop retrying.
+      if (!/could not connect|connection refused|starting up|starting\.\.\./i.test(last)) break;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    // Non-fatal: log and return null so provisioning continues with the main URL only.
+    console.warn(`[runner] installDockerReadonlyRole(${containerName}): ${last.slice(0, 200)}`);
+    return null;
+  }
+
   /** In-memory record, or a native instance recovered from its meta.json after a restart. */
   private findRecord(id: string): ManagedDbRecord | undefined {
     const record = this.databases.get(id);
@@ -545,6 +604,7 @@ export class RunnerServices {
       host: meta.host,
       port: meta.port,
       connectionUrl: meta.connectionUrl,
+      ...(meta.readonlyConnectionUrl ? { readonlyConnectionUrl: meta.readonlyConnectionUrl } : {}),
       backend: "native",
       createdAt: meta.createdAt,
     };
@@ -558,6 +618,7 @@ export class RunnerServices {
       provider: record.provider,
       extensions: record.extensions || [],
       connectionUrl: record.connectionUrl,
+      readonlyConnectionUrl: record.readonlyConnectionUrl,
       host: record.host,
       port: record.port,
       containerId: record.containerId,

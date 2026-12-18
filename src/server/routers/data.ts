@@ -10,6 +10,28 @@ import { createTRPCRouter, protectedProcedure } from "@/server/trpc";
 import { maskConnectionUrl } from "@/lib/query-studio/preview";
 import { getRunnerBaseUrl } from "@/lib/runner-client";
 import { readStorageConfig, storageProvider } from "@/lib/storage-provider";
+import { S3Client, ListObjectsV2Command } from "@aws-sdk/client-s3";
+
+function getBackupR2Client(): { client: S3Client; bucket: string } | null {
+  const bucket = process.env.R2_BACKUP_BUCKET;
+  const endpoint = process.env.R2_ENDPOINT;
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID;
+  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
+  if (!bucket || !endpoint || !accessKeyId || !secretAccessKey) return null;
+  return {
+    client: new S3Client({ endpoint, region: "auto", credentials: { accessKeyId, secretAccessKey } }),
+    bucket,
+  };
+}
+
+function isBackupsConfigured(): boolean {
+  return Boolean(
+    process.env.R2_BACKUP_BUCKET &&
+      process.env.R2_ENDPOINT &&
+      process.env.R2_ACCESS_KEY_ID &&
+      process.env.R2_SECRET_ACCESS_KEY
+  );
+}
 
 export const dataRouter = createTRPCRouter({
   inventory: protectedProcedure.input(z.object({ projectId: z.string() })).query(async ({ ctx, input }) => {
@@ -67,6 +89,7 @@ export const dataRouter = createTRPCRouter({
       runnerConfigured,
       storageConfigured: storageProvider.isStorageConfigured(),
       storageEndpoint: storageProvider.describeBucket({ name: "x", projectId: "x" }, readStorageConfig()).endpoint,
+      backupsConfigured: isBackupsConfigured(),
       buckets: project.buckets,
       environments: project.environments.map((env) => ({
         id: env.id,
@@ -82,4 +105,88 @@ export const dataRouter = createTRPCRouter({
       })),
     };
   }),
+
+  /** List R2 backup objects stored for a service under prefix backups/<serviceId>/. */
+  listBackups: protectedProcedure
+    .input(z.object({ serviceId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const userId = ctx.session.user.id;
+      const service = await ctx.db.service.findFirst({
+        where: {
+          id: input.serviceId,
+          deletedAt: null,
+          environment: { project: { deletedAt: null, workspace: { members: { some: { userId } } } } },
+        },
+        select: { id: true },
+      });
+      if (!service) throw new TRPCError({ code: "NOT_FOUND", message: "Service not found" });
+
+      const r2 = getBackupR2Client();
+      if (!r2) return { configured: false as const, backups: [] as Array<{ key: string; size: number; createdAt: string }> };
+
+      const result = await r2.client.send(
+        new ListObjectsV2Command({ Bucket: r2.bucket, Prefix: `backups/${input.serviceId}/`, MaxKeys: 100 })
+      );
+
+      return {
+        configured: true as const,
+        backups: (result.Contents ?? []).map((obj) => ({
+          key: obj.Key ?? "",
+          size: obj.Size ?? 0,
+          createdAt: obj.LastModified?.toISOString() ?? new Date(0).toISOString(),
+        })),
+      };
+    }),
+
+  /** Skeleton restore procedure — writes an audit log entry; actual pg_restore via runner is future work. */
+  restoreBackup: protectedProcedure
+    .input(z.object({ serviceId: z.string(), backupKey: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const userId = ctx.session.user.id;
+
+      if (!process.env.R2_BACKUP_BUCKET) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Backups not configured" });
+      }
+
+      // Prevent path traversal: key must start with the service's own prefix
+      if (!input.backupKey.startsWith(`backups/${input.serviceId}/`)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid backup key" });
+      }
+
+      // Require OWNER or ADMIN
+      const service = await ctx.db.service.findFirst({
+        where: {
+          id: input.serviceId,
+          deletedAt: null,
+          environment: {
+            project: {
+              deletedAt: null,
+              workspace: { members: { some: { userId, role: { in: ["OWNER", "ADMIN"] } } } },
+            },
+          },
+        },
+        select: {
+          id: true,
+          environment: { select: { project: { select: { workspace: { select: { id: true } } } } } },
+        },
+      });
+
+      if (!service) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Only workspace owners and admins can request backup restores" });
+      }
+
+      await ctx.db.auditLogEntry.create({
+        data: {
+          workspaceId: service.environment.project.workspace.id,
+          actorUserId: userId,
+          action: "database.restore_requested",
+          metadata: { serviceId: input.serviceId, backupKey: input.backupKey },
+        },
+      });
+
+      return {
+        status: "not_implemented" as const,
+        message: "Restore not yet implemented. Download the backup and restore manually.",
+      };
+    }),
 });

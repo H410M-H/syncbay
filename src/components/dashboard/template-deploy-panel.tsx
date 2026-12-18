@@ -4,6 +4,12 @@ import { useState } from "react";
 import { trpc } from "@/lib/trpc-client";
 
 const SERVICE_LABEL: Record<string, string> = { postgres: "PostgreSQL 16", redis: "Redis 7", valkey: "Valkey 8" };
+const SERVICE_ICON: Record<string, string> = { postgres: "🐘", redis: "⚡", valkey: "⚡" };
+const SERVICE_COLOR: Record<string, string> = {
+  postgres: "rgba(59,130,246,0.15)",
+  redis: "rgba(239,68,68,0.15)",
+  valkey: "rgba(234,179,8,0.15)",
+};
 
 export interface TemplateDeployRequest {
   source: string;
@@ -103,30 +109,48 @@ export function TemplateDeployPanel({
           )}
 
           {manifest && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px", fontSize: "0.8125rem" }}>
-              <div style={{ padding: "12px", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-sm)", background: "var(--bg-overlay)" }}>
-                <div style={{ fontWeight: 600, marginBottom: "6px" }}>Services to provision</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px", fontSize: "0.8125rem" }}>
+              {/* Auto-provisioned services — chips row */}
+              <div style={{ padding: "14px 16px", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-sm)", background: "var(--bg-overlay)" }}>
+                <div style={{ fontWeight: 600, marginBottom: "10px", display: "flex", alignItems: "center", gap: "8px" }}>
+                  Managed services
+                  <span style={{ fontSize: "0.75rem", fontWeight: 400, color: "var(--text-muted)", background: "rgba(99,102,241,0.12)", border: "1px solid rgba(99,102,241,0.25)", borderRadius: "999px", padding: "2px 8px" }}>
+                    auto-provisioned
+                  </span>
+                </div>
                 {manifest.services.length === 0 ? (
-                  <div style={{ color: "var(--text-muted)" }}>None</div>
+                  <span style={{ color: "var(--text-muted)" }}>None — single-service deploy</span>
                 ) : (
-                  <ul style={{ margin: 0, paddingLeft: "18px" }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
                     {manifest.services.map((s) => (
-                      <li key={`${s.type}-${s.env}`}>
+                      <div
+                        key={`${s.type}-${s.env}`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "5px 12px",
+                          border: "1px solid var(--border-subtle)",
+                          borderRadius: "999px",
+                          background: SERVICE_COLOR[s.type] ?? "var(--bg-overlay)",
+                          fontSize: "0.8125rem",
+                          fontWeight: 500,
+                        }}
+                        title={`env key: ${s.env}`}
+                      >
+                        <span aria-hidden>{SERVICE_ICON[s.type] ?? "🗄️"}</span>
                         {SERVICE_LABEL[s.type] || s.type}
-                        {s.extensions.includes("vector") ? " + pgvector" : ""} → <code>{s.env}</code>
-                      </li>
+                        {s.extensions.includes("vector") ? " + pgvector" : ""}
+                        <code style={{ fontSize: "0.75rem", opacity: 0.75 }}>{s.env}</code>
+                      </div>
                     ))}
-                  </ul>
+                  </div>
                 )}
               </div>
-              <div style={{ padding: "12px", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-sm)", background: "var(--bg-overlay)" }}>
-                <div style={{ fontWeight: 600, marginBottom: "6px" }}>App</div>
-                <div>
-                  Port: <code>{manifest.port ?? "auto-detected"}</code>
-                </div>
-                <div>
-                  Health check: <code>{manifest.healthcheckPath ?? "/health"}</code>
-                </div>
+              {/* App config summary */}
+              <div style={{ padding: "10px 16px", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-sm)", background: "var(--bg-overlay)", display: "flex", gap: "24px", flexWrap: "wrap" }}>
+                <span>Port <code>{manifest.port ?? "auto-detected"}</code></span>
+                <span>Health check <code>{manifest.healthcheckPath ?? "/health"}</code></span>
               </div>
             </div>
           )}
@@ -187,13 +211,25 @@ export function TemplateDeployPanel({
             </div>
           )}
 
+          {manifest && manifest.services.length > 0 && !busy && (
+            <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", margin: 0 }}>
+              {manifest.services.length === 1
+                ? "1 managed service will be provisioned automatically before the first deploy."
+                : `${manifest.services.length} managed services will be provisioned automatically before the first deploy.`}
+            </p>
+          )}
+
           <button
             type="submit"
             className="btn btn-primary"
             disabled={disabled || busy || data.manifestStatus === "invalid" || data.manifestStatus === "unreachable"}
             style={{ alignSelf: "flex-start" }}
           >
-            {busy ? "Provisioning & deploying…" : "🚀 Deploy template"}
+            {busy
+              ? "Provisioning & deploying…"
+              : manifest && manifest.services.length > 0
+                ? "🚀 Provision & deploy"
+                : "🚀 Deploy template"}
           </button>
         </form>
       ) : null}

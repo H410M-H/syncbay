@@ -423,8 +423,9 @@ model DatabaseInstance {
   provider         DatabaseProvider @default(POSTGRES)
   name             String
   partnerDbId      String? // external managed-DB partner's ID
-  connectionUrl    String // DR-03: encrypted
-  region           String
+  connectionUrl         String  // DR-03: encrypted
+  readonlyConnectionUrl String? // DR-03: encrypted; Postgres only — postgres_ro user
+  region                String
   storageGb        Int              @default(1)
   backupRetainDays Int              @default(7)
   status           DatabaseStatus   @default(PROVISIONING)

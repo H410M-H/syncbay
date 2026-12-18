@@ -2,14 +2,23 @@
  * Syncbay PaaS — Database Query Studio tRPC Router (M7)
  * Runs real queries against a managed database's connection URL and returns its real schema.
  * Read-only by default; write mode requires the OWNER or ADMIN workspace role.
+ * R-11: read-only queries (SELECT/EXPLAIN/SHOW/WITH) use the postgres_ro role when available.
  */
 
 import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "@/server/trpc";
 import { TRPCError } from "@trpc/server";
 import { executeQuery, getDatabaseSchema, type QueryProvider } from "@/lib/query-studio/engine";
+import { maskConnectionUrl } from "@/lib/query-studio/preview";
 
 const WRITE_ROLES = new Set(["OWNER", "ADMIN"]);
+
+/** Matches queries that are safe to run via the postgres_ro read-only role. */
+const READ_ONLY_QUERY_RE = /^\s*(SELECT|EXPLAIN|SHOW|WITH|VALUES|TABLE)\b/i;
+
+function isReadOnlyQuery(query: string): boolean {
+  return READ_ONLY_QUERY_RE.test(query);
+}
 
 async function loadDatabaseForUser(db: any, userId: string, databaseId: string) {
   const dbInstance = await db.databaseInstance.findFirst({
@@ -53,8 +62,17 @@ export const queryStudioRouter = createTRPCRouter({
       }
 
       try {
+        // R-11: use the read-only role for SELECT/EXPLAIN/SHOW/WITH/VALUES when available.
+        // Write mode always uses the main (superuser) connection URL.
+        const useReadonly =
+          input.mode === "read" &&
+          dbInstance.provider === "POSTGRES" &&
+          dbInstance.readonlyConnectionUrl &&
+          isReadOnlyQuery(input.query);
+        const connectionUrl = useReadonly ? (dbInstance.readonlyConnectionUrl as string) : dbInstance.connectionUrl;
+
         const result = await executeQuery(
-          { provider: dbInstance.provider as QueryProvider, connectionUrl: dbInstance.connectionUrl },
+          { provider: dbInstance.provider as QueryProvider, connectionUrl },
           input.query,
           { mode: input.mode, safeMode: input.safeMode }
         );
@@ -90,6 +108,8 @@ export const queryStudioRouter = createTRPCRouter({
           provider: dbInstance.provider,
           canWrite: Boolean(role && WRITE_ROLES.has(role)),
           tables,
+          // R-11: expose masked readonly URL so the client can display the read-only role.
+          readonlyUrl: dbInstance.readonlyConnectionUrl ? maskConnectionUrl(dbInstance.readonlyConnectionUrl) : null,
         };
       } catch (err: any) {
         throw new TRPCError({ code: "BAD_REQUEST", message: `Schema introspection failed: ${err.message}` });

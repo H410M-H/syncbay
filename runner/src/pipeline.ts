@@ -12,6 +12,7 @@
 import { exec, execSync, spawn, type ChildProcess } from "node:child_process";
 import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
+import * as os from "node:os";
 import * as path from "node:path";
 import { promisify } from "node:util";
 import { PortManager, defaultPortManager } from "./port-manager.ts";
@@ -1136,6 +1137,18 @@ server.listen(port, "0.0.0.0", () => {
         let buildCmd: string;
         let buildProcEnv: Record<string, string> = {};
         const cleanupAfterBuild: string[] = [];
+        // BuildKit local disk cache (opt-in via RUNNER_BUILDX_CACHE=true; not for nixpacks/native).
+        // A per-service subdirectory under RUNNER_BUILDX_CACHE_DIR (default ~/.syncbay/buildcache)
+        // is passed as both --cache-from and --cache-to so successive builds reuse cached layers.
+        let buildxLocalCacheArgs = "";
+        if (chosen !== "nixpacks" && process.env.RUNNER_BUILDX_CACHE === "true") {
+          const cacheBaseDir = process.env.RUNNER_BUILDX_CACHE_DIR ?? path.join(os.homedir(), ".syncbay", "buildcache");
+          const serviceCacheKey = options.serviceId ?? serviceName;
+          const serviceCacheDir = path.join(cacheBaseDir, serviceCacheKey);
+          await fs.mkdir(serviceCacheDir, { recursive: true });
+          buildxLocalCacheArgs = ` --cache-from type=local,src=${shq(serviceCacheDir)} --cache-to type=local,dest=${shq(serviceCacheDir)},mode=max`;
+          log(`BuildKit local cache enabled at ${serviceCacheDir}`);
+        }
         // A CA copy left by an earlier build that stopped before its cleanup (a fast redeploy reuses
         // the clone) must never reach an image, and a repo file of that name could be a symlink that
         // copyFile would write through. Remove whatever is there before any build.
@@ -1149,6 +1162,7 @@ server.listen(port, "0.0.0.0", () => {
           buildCmd += ` --build-arg BUILDKIT_INLINE_CACHE=1`;
           for (const flag of dockerBuildFlags()) buildCmd += ` ${flag}`;
           if (options.buildCommand) buildCmd += ` --build-arg BUILD_CMD=${shq(options.buildCommand)}`;
+          buildCmd += buildxLocalCacheArgs;
           buildCmd += ` ${shq(sourceDir)}`;
         } else if (chosen === "template") {
           const tpl = stack!;
@@ -1192,6 +1206,7 @@ server.listen(port, "0.0.0.0", () => {
           buildCmd += ` --build-arg BUILDKIT_INLINE_CACHE=1`;
           for (const flag of dockerBuildFlags()) buildCmd += ` ${flag}`;
           for (const name of Object.keys(templateBuildEnv.env)) buildCmd += ` --build-arg ${name}`;
+          buildCmd += buildxLocalCacheArgs;
           buildCmd += ` ${shq(sourceDir)}`;
         } else {
           log(`Using Nixpacks automated runtime detection & Docker containerization${forced}`);

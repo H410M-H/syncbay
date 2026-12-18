@@ -6,6 +6,7 @@ import { PasswordResetEmail, PasswordResetEmailProps } from './templates/passwor
 import { BillingAlertEmail, BillingAlertEmailProps } from './templates/billing-alert';
 import { UsageWarningEmail, UsageWarningEmailProps } from './templates/usage-warning';
 import { ServiceHealedEmail, ServiceHealedEmailProps } from './templates/service-healed';
+import { ErrorRateAlertEmail, ErrorRateAlertEmailProps } from './templates/error-rate-alert';
 import { createElement, type ReactElement } from 'react';
 
 export class EmailService {
@@ -93,6 +94,14 @@ export class EmailService {
       to: params.to,
       subject,
       react: createElement(ServiceHealedEmail, params),
+    });
+  }
+
+  static async sendErrorRateAlert(params: { to: string | string[] } & ErrorRateAlertEmailProps) {
+    return this.sendEmail({
+      to: params.to,
+      subject: `High Error Rate: ${params.serviceName} (${params.errorRatePercent}%)`,
+      react: createElement(ErrorRateAlertEmail, params),
     });
   }
 }

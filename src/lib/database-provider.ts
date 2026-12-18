@@ -108,11 +108,13 @@ type ManagedProvider = "POSTGRES" | "REDIS" | "MYSQL";
 export interface ProvisionResult extends DatabaseCredentials {
   containerId: string | null;
   mode: "runner" | "mock";
+  readonlyConnectionUrl?: string;
 }
 
 interface RunnerDatabaseResponse {
   id: string;
   connectionUrl: string;
+  readonlyConnectionUrl?: string;
   host: string;
   port: number;
   containerId: string;
@@ -159,6 +161,7 @@ export async function provisionManagedDatabase(params: {
       sslMode: "disable",
       containerId: runnerDb.containerId,
       mode: "runner",
+      ...(runnerDb.readonlyConnectionUrl ? { readonlyConnectionUrl: runnerDb.readonlyConnectionUrl } : {}),
     };
   }
 
@@ -393,6 +396,7 @@ export async function createManagedDatabase(
     data: {
       partnerDbId: provisionResult.partnerDbId,
       connectionUrl: provisionResult.connectionUrl,
+      ...(provisionResult.readonlyConnectionUrl ? { readonlyConnectionUrl: provisionResult.readonlyConnectionUrl } : {}),
       host: provisionResult.host,
       port: provisionResult.port,
       containerId: provisionResult.containerId,

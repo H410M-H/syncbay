@@ -17,6 +17,7 @@
  * delete work after a runner restart. Servers are not restarted automatically.
  */
 
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -31,6 +32,8 @@ export interface NativeDbMeta {
   host: string;
   password: string;
   connectionUrl: string;
+  /** Read-only Postgres user (<main_user>_ro). Only present for POSTGRES instances. */
+  readonlyConnectionUrl?: string;
   pid?: number;
   createdAt: string;
 }
@@ -264,6 +267,43 @@ export class NativeDatabaseManager {
       }
     }
 
+    // ── Read-only role ──────────────────────────────────────────────────────────
+    // Create a postgres_ro user with SELECT-only privileges. Failures are non-fatal:
+    // the main connection URL still works without it.
+    let readonlyConnectionUrl: string | undefined;
+    const usernameRo = "postgres_ro";
+    const roPass = crypto.randomBytes(18).toString("base64url");
+    const roSqlFile = path.join(dir, ".ro_setup.sql");
+    // Use a dollar-quoted DO block so the password never appears as a SQL identifier or unquoted literal.
+    const roSql = [
+      `DO $sb$ BEGIN`,
+      `  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${usernameRo}') THEN`,
+      `    CREATE USER ${usernameRo} WITH PASSWORD '${roPass.replace(/'/g, "''")}';`,
+      `  ELSE`,
+      `    ALTER USER ${usernameRo} WITH PASSWORD '${roPass.replace(/'/g, "''")}';`,
+      `  END IF;`,
+      `END $sb$;`,
+      `GRANT CONNECT ON DATABASE main TO ${usernameRo};`,
+      `GRANT USAGE ON SCHEMA public TO ${usernameRo};`,
+      `GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${usernameRo};`,
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO ${usernameRo};`,
+    ].join("\n");
+    fs.writeFileSync(roSqlFile, roSql, { mode: 0o600 });
+    if (runAs) fs.chownSync(roSqlFile, runAs.uid, runAs.gid);
+    try {
+      const roResult = await exec(
+        pgBin(binDir, "psql"),
+        ["-h", dir, "-p", String(p.port), "-U", "postgres", "-d", "main", "-v", "ON_ERROR_STOP=1", "-f", roSqlFile],
+        { env, runAs, timeoutMs: 30000, cwd: dir }
+      );
+      if (roResult.code === 0) {
+        readonlyConnectionUrl = `postgresql://${usernameRo}:${encodeURIComponent(roPass)}@${p.host}:${p.port}/main`;
+      }
+      // If code !== 0, we skip readonlyConnectionUrl (provisioning continues with main URL only).
+    } finally {
+      fs.rmSync(roSqlFile, { force: true });
+    }
+
     const meta: NativeDbMeta = {
       id: p.id,
       provider: "POSTGRES",
@@ -271,6 +311,7 @@ export class NativeDatabaseManager {
       host: p.host,
       password: p.password,
       connectionUrl: `postgresql://postgres:${encodeURIComponent(p.password)}@${p.host}:${p.port}/main`,
+      ...(readonlyConnectionUrl ? { readonlyConnectionUrl } : {}),
       createdAt: new Date().toISOString(),
     };
     this.writeMeta(meta);

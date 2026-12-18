@@ -260,3 +260,117 @@ export async function monitorServiceHealth(options: { now?: number; probe?: Prob
   await logEventBus.flush().catch(() => undefined);
   return report;
 }
+
+export interface ErrorRateAlertReport {
+  alerts: Array<{ serviceId: string; serviceName: string; errorRate: number; requests: number }>;
+  skipped: number;
+}
+
+/**
+ * Scans the last 5 minutes of traffic samples and emails workspace owners/admins when a service's
+ * error rate (5xx + network errors) exceeds 20% over at least 10 requests.
+ *
+ * Rate-limit: an alert is suppressed if the previous 60-minute window (bucket range 65→5 min ago)
+ * already shows a high error rate — meaning this is an ongoing incident already flagged — or if
+ * `Service.lastAutoHealAt` was set within the last 60 minutes (the crash+heal flow already emailed).
+ */
+export async function checkErrorRateAlerts(): Promise<ErrorRateAlertReport> {
+  const now = Date.now();
+  const fiveMinAgo = new Date(now - 5 * 60 * 1000);
+  const sixtyFiveMinAgo = new Date(now - 65 * 60 * 1000);
+  const healCooldownBoundary = new Date(now - 60 * 60 * 1000);
+
+  // Aggregate the last 5 minutes of traffic per service.
+  const samples = await db.trafficSample.groupBy({
+    by: ["serviceId"],
+    where: { bucketStart: { gte: fiveMinAgo } },
+    _sum: { requests: true, s5xx: true, errors: true },
+  });
+
+  const report: ErrorRateAlertReport = { alerts: [], skipped: 0 };
+
+  for (const sample of samples) {
+    const totalRequests = sample._sum.requests ?? 0;
+    const errorCount = (sample._sum.s5xx ?? 0) + (sample._sum.errors ?? 0);
+    if (totalRequests < 10) continue;
+    const errorRate = errorCount / totalRequests;
+    if (errorRate <= 0.20) continue;
+
+    // Rate-limit: check the previous 60-min window (65→5 min ago, excluding the alert window).
+    // If that window also had a high error rate, this is an ongoing incident — we already alerted.
+    const prev = await db.trafficSample.aggregate({
+      where: {
+        serviceId: sample.serviceId,
+        bucketStart: { gte: sixtyFiveMinAgo, lt: fiveMinAgo },
+      },
+      _sum: { requests: true, s5xx: true, errors: true },
+    });
+    const prevReq = prev._sum.requests ?? 0;
+    const prevErr = (prev._sum.s5xx ?? 0) + (prev._sum.errors ?? 0);
+    if (prevReq >= 10 && prevErr / prevReq > 0.20) {
+      report.skipped += 1;
+      continue;
+    }
+
+    // Look up the service and its workspace admins/owners.
+    const service = await db.service.findUnique({
+      where: { id: sample.serviceId },
+      select: {
+        id: true,
+        name: true,
+        lastAutoHealAt: true,
+        environment: {
+          select: {
+            project: {
+              select: {
+                name: true,
+                workspace: {
+                  select: {
+                    members: {
+                      where: { role: { in: ["OWNER", "ADMIN"] } },
+                      select: { user: { select: { email: true } } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!service) continue;
+
+    // Also skip if lastAutoHealAt was within 60 min — the crash+heal flow already sent an email.
+    if (service.lastAutoHealAt && service.lastAutoHealAt.getTime() > healCooldownBoundary.getTime()) {
+      report.skipped += 1;
+      continue;
+    }
+
+    const recipients = (service.environment?.project?.workspace?.members ?? [])
+      .map((m) => m.user.email)
+      .filter(Boolean) as string[];
+
+    if (recipients.length) {
+      const appUrl = (process.env.NEXTAUTH_URL || process.env.NEXT_PUBLIC_APP_URL || "https://syncbay.app").replace(/\/$/, "");
+      const projectName = service.environment?.project?.name ?? "your project";
+      await EmailService.sendErrorRateAlert({
+        to: recipients,
+        serviceName: service.name,
+        serviceUrl: `https://${service.name}.syncbay.app`,
+        projectName,
+        errorRatePercent: Math.round(errorRate * 100),
+        requestCount: totalRequests,
+        dashboardUrl: `${appUrl}/dashboard`,
+      }).catch(() => null);
+    }
+
+    report.alerts.push({
+      serviceId: sample.serviceId,
+      serviceName: service.name,
+      errorRate,
+      requests: totalRequests,
+    });
+  }
+
+  return report;
+}

@@ -8,6 +8,7 @@ import { BackButton } from "@/components/ui/back-button";
 import { DatabaseBrowser } from "@/components/data/database-browser";
 import { BucketBrowser } from "@/components/data/bucket-browser";
 import { VolumeBrowser } from "@/components/data/volume-browser";
+import { BackupBrowser } from "@/components/data/backup-browser";
 import { errorText } from "@/components/data/format";
 import styles from "@/components/data/data.module.css";
 
@@ -54,6 +55,7 @@ function DataViewContent() {
   }
 
   const canQuery = Boolean(data.myRole && data.myRole !== "VIEWER");
+  const canRestore = data.myRole === "OWNER" || data.myRole === "ADMIN";
   const isFocused = (kind: "db" | "bucket" | "volume", id: string) => focus?.kind === kind && focus.id === id;
   const databaseCount = data.environments.reduce((n, e) => n + e.databases.length, 0);
   const volumeCount = data.environments.reduce((n, e) => n + e.services.reduce((m, s) => m + s.volumes.length, 0), 0);
@@ -132,6 +134,25 @@ function DataViewContent() {
                     />
                   ))}
                 </div>
+              ))
+            )}
+
+            <h3 className={styles.groupTitle}>Backups</h3>
+            {env.services.length === 0 ? (
+              <div className={`card ${styles.empty}`}>No services in {env.name}.</div>
+            ) : !data.backupsConfigured ? (
+              <div className={`${styles.banner} ${styles.bannerWarn}`} role="note">
+                Backups not configured. Set <code>R2_BACKUP_BUCKET</code> (and R2 credentials) on the control plane to
+                enable automatic database backups.
+              </div>
+            ) : (
+              env.services.map((svc) => (
+                <BackupBrowser
+                  key={svc.id}
+                  serviceId={svc.id}
+                  serviceName={svc.name}
+                  canRestore={canRestore}
+                />
               ))
             )}
           </section>
