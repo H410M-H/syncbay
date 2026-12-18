@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { createTRPCRouter, protectedProcedure, publicProcedure } from "@/server/trpc";
 import { ErrorDetails } from "@/server/error-details";
 import { listTemplates, templateByRepo } from "@/lib/templates/catalog";
-import { parseTemplateSource, type ManifestFetchResult, type TemplateSource } from "@/lib/templates/manifest";
+import { parseTemplateSource, resolveTemplateEnv, type ManifestFetchResult, type TemplateSource } from "@/lib/templates/manifest";
 import { loadTemplateManifest, provisionTemplate, TemplateInputError } from "@/lib/templates/provision";
 import { DatabaseProvisionError } from "@/lib/database-provider";
 
@@ -15,10 +15,18 @@ function sourceOrThrow(raw: string): TemplateSource {
   return source;
 }
 
-/** What the wizard shows. Defaults of secret entries are never sent back. */
+/**
+ * What the wizard shows. Defaults of secret entries are never sent back.
+ * `requiredInputs` is the list of env keys the user must fill in themselves —
+ * i.e. required, not auto-generated, and have no usable default. Computed by
+ * running resolveTemplateEnv() with no provided values so the wizard can show
+ * "N values need to be filled in" before the user clicks Deploy.
+ */
 function manifestView(result: ManifestFetchResult) {
   if (result.status !== "found") return null;
   const m = result.manifest;
+  // Run with no user-provided values to find which required vars need user input.
+  const { missing } = resolveTemplateEnv(m, {});
   return {
     name: m.name ?? null,
     description: m.description ?? null,
@@ -33,6 +41,8 @@ function manifestView(result: ManifestFetchResult) {
       secret: Boolean(e.secret || e.generate === "secret"),
       generated: e.generate === "secret",
     })),
+    /** Env keys that have no auto-generated value or default and must be provided by the user. */
+    requiredInputs: missing,
   };
 }
 

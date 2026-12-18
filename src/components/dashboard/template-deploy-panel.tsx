@@ -211,13 +211,39 @@ export function TemplateDeployPanel({
             </div>
           )}
 
-          {manifest && manifest.services.length > 0 && !busy && (
-            <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", margin: 0 }}>
-              {manifest.services.length === 1
-                ? "1 managed service will be provisioned automatically before the first deploy."
-                : `${manifest.services.length} managed services will be provisioned automatically before the first deploy.`}
-            </p>
-          )}
+          {/* Provisioning readiness summary */}
+          {manifest && !busy && (() => {
+            const svcCount = manifest.services.length;
+            const serverRequired: string[] = manifest.requiredInputs ?? [];
+            // Cross-check: required inputs still unfilled by the user
+            const stillMissing = serverRequired.filter((k) => !valueOf(k, null).trim());
+            const fullyAuto = svcCount > 0 && serverRequired.length === 0;
+            const needsInput = serverRequired.length > 0;
+            return (
+              <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: "4px" }}>
+                {svcCount > 0 && (
+                  <span>
+                    {svcCount === 1
+                      ? "1 managed service will be provisioned automatically before the first deploy."
+                      : `${svcCount} managed services will be provisioned automatically before the first deploy.`}
+                  </span>
+                )}
+                {fullyAuto && manifest.env.length > 0 && (
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    All environment variables are auto-configured — no input required.
+                  </span>
+                )}
+                {needsInput && stillMissing.length > 0 && (
+                  <span>
+                    <strong style={{ color: "#fbbf24" }}>Action needed:</strong> fill in {stillMissing.length === 1 ? "1 required variable" : `${stillMissing.length} required variables`} above before deploying.
+                  </span>
+                )}
+                {needsInput && stillMissing.length === 0 && (
+                  <span style={{ color: "var(--text-secondary)" }}>All required variables are filled in.</span>
+                )}
+              </div>
+            );
+          })()}
 
           <button
             type="submit"
