@@ -151,10 +151,9 @@
 - [x] **Fix `*.syncbay.app` service subdomains**: HTTP 403 (correct — no services deployed yet, Amplify's proxy.ts correctly rejects unknown hostnames)
 - [x] **GitHub OAuth callback**: already registered — `https://www.syncbay.app/api/auth/callback/github`
 - [x] **Google OAuth callback**: `https://www.syncbay.app/api/auth/callback/google` registered ✓
+- [x] **Decommission Vercel**: `msns/syncbay` deleted 2026-12-18 (`npx vercel project rm syncbay --scope msns`); Vercel crons stopped — EventBridge owns tick/sweep exclusively
 - [ ] **Aurora DB empty**: schema migrated but no project data — sign in and re-deploy portfolio projects from dashboard
-- [ ] **Decommission Vercel**: `msns/syncbay` still live at `syncbay.vercel.app` — delete after portfolio re-deployed
 - [ ] Update `NEXTAUTH_URL` to `https://syncbay.app` + re-register OAuth callbacks
-- [ ] Decommission old Vercel project
 - [ ] Enable Claude Opus 5.5+ on Amazon Bedrock (requires AWS console approval at ap-southeast-2)
 - [ ] **NLB + Global Accelerator** (optional upgrade over Caddy, CDK ready at `infra/lib/runner-stack.ts`):
   - Requires SCP update: add `elasticloadbalancing:*` + `globalaccelerator:*` to `p-vrf5ypw2`
