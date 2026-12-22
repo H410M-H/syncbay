@@ -1,9 +1,7 @@
 name: Deploy to Production
 
-# Triggered on push to main (after CI passes) or manual dispatch.
-# The deploy job runs in the `production` GitHub Environment.
-# Amplify Gen3 auto-builds when this push lands — this workflow monitors
-# that build and runs smoke tests when it succeeds.
+# Manually triggered production deploy to AWS Amplify.
+# AWS deployment is no longer triggered automatically when changes merge.
 
 on:
   workflow_dispatch:
@@ -13,9 +11,6 @@ on:
         required: false
         default: 'false'
         type: boolean
-  push:
-    branches: [main]
-
 concurrency:
   group: deploy-production
   cancel-in-progress: false   # never cancel an in-flight production deploy

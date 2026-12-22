@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { createTRPCRouter, publicProcedure, protectedProcedure, type TRPCContext } from "@/server/trpc";
 import { TRPCError } from "@trpc/server";
+import { geoHeaders } from "@/lib/edge/geo-headers";
 import {
   getEdgeRegions,
   routeClientRequest,
@@ -47,16 +48,12 @@ export const edgeRouter = createTRPCRouter({
         .optional()
     )
     .query(async ({ input, ctx }) => {
-      // Extract trusted geolocation hints supplied by Cloudflare
-      const countryHeader = ctx.headers.get("cf-ipcountry") || undefined;
-      const cityHeader = ctx.headers.get("cf-ipcity") || undefined;
-      const latHeader = ctx.headers.get("cf-iplatitude");
-      const lonHeader = ctx.headers.get("cf-iplongitude");
+      const geo = geoHeaders(ctx.headers);
 
-      const country = input?.country || countryHeader || "US";
-      const city = input?.city || cityHeader || "Global Edge";
-      const latitude = input?.latitude ?? (latHeader ? parseFloat(latHeader) : undefined);
-      const longitude = input?.longitude ?? (lonHeader ? parseFloat(lonHeader) : undefined);
+      const country = input?.country || geo.country || "US";
+      const city = input?.city || geo.city || "Global Edge";
+      const latitude = input?.latitude ?? geo.latitude;
+      const longitude = input?.longitude ?? geo.longitude;
 
       return routeClientRequest({
         country,
@@ -77,8 +74,7 @@ export const edgeRouter = createTRPCRouter({
         .optional()
     )
     .query(async ({ input, ctx }) => {
-      const countryHeader = ctx.headers.get("cf-ipcountry") || undefined;
-      const country = input?.country || countryHeader || "US";
+      const country = input?.country || geoHeaders(ctx.headers).country || "US";
       const coords = getCoordinatesForCountry(country);
       const regions = getEdgeRegions();
 

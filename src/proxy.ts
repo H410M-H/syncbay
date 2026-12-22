@@ -7,7 +7,7 @@ import { selectCanaryUpstream } from "@/lib/edge/canary";
 import { runnerProxyHeaders, stripRunnerProxyHeaders } from "@/lib/edge/proxy-auth-edge";
 
 /**
- * Syncbay edge proxy (Next 16 `proxy.ts`, Node.js runtime).
+ * Syncbay edge proxy, exported through Next.js middleware.
  *
  * Service hosts are `*.syncbay.app`, `*.localhost` and hosts that resolve as
  * registered custom domains. Routes come from the two-tier registry: a short
@@ -53,6 +53,7 @@ function isControlPlaneHost(host: string): boolean {
     isIpAddress(host) ||
     host.endsWith(".amplify.app") ||
     host.endsWith(".amplifyapp.com") ||
+    host.endsWith(".vercel.app") ||
     deploymentHosts().includes(host)
   );
 }
@@ -76,10 +77,7 @@ function passThrough(req: NextRequest) {
 }
 
 export async function proxy(req: NextRequest, event?: NextFetchEvent) {
-  // __sb_host is set by the Cloudflare Worker that rewrites *.syncbay.app service subdomain
-  // requests to www.syncbay.app. Query params always survive CloudFront; headers may not.
-  const sbHostParam = req.nextUrl.searchParams.get("__sb_host");
-  const host = extractHost(sbHostParam || (process.env.INGRESS_PROVIDER === "alb" ? req.headers.get("host") : req.headers.get("x-forwarded-host") || req.headers.get("host")) || "");
+  const host = extractHost((process.env.INGRESS_PROVIDER === "alb" ? req.headers.get("host") : req.headers.get("x-forwarded-host") || req.headers.get("host")) || "");
   const { pathname } = req.nextUrl;
 
   // Static assets and internal endpoints should never be rewritten
@@ -198,7 +196,6 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
         // the runner's target port or bring their own proxy token (both are set below only).
         const requestHeaders = stripRunnerProxyHeaders(sanitizeForwardedHeaders(new Headers(req.headers)));
         target.searchParams.delete("__sb_port");
-        target.searchParams.delete("__sb_host");
         requestHeaders.set("x-forwarded-host", host);
         requestHeaders.set("x-pathname", pathname);
         requestHeaders.set("x-syncbay-upstream", upstreamBase);
@@ -236,13 +233,8 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
   // rewrite customer traffic to the dynamic service preview container route
   const url = req.nextUrl.clone();
   url.pathname = `/service-preview/${subdomain}`;
-  url.searchParams.delete("__sb_host");
   if (route && route.status) {
     url.searchParams.set("status", route.status);
   }
   return NextResponse.rewrite(url);
 }
-
-export const config = {
-  matcher: ["/:path*"],
-};

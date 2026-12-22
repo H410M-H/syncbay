@@ -12,6 +12,7 @@ import { connectedPlatformRedis } from "@/lib/cache/redis";
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { getEdgePolicy } from "@/lib/edge/edge-policy";
+import { geoHeaders } from "@/lib/edge/geo-headers";
 import { inspectRequest, memoryRateCounter, type RateCounter, type WafDecision } from "@/lib/devops/waf-engine";
 
 const RATE_KEY_PREFIX = "syncbay:waf:rl:";
@@ -80,6 +81,9 @@ export function clientIpFrom(headers: Headers): string {
     // A direct ALB appends the real peer at the right. Earlier hops and CF headers are untrusted.
     return headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "";
   }
+  if (process.env.VERCEL) {
+    return headers.get("x-vercel-forwarded-for")?.split(",")[0].trim() || headers.get("x-real-ip")?.trim() || "";
+  }
   const direct = headers.get("cf-connecting-ip") || headers.get("x-real-ip");
   if (direct) return direct.trim();
   const forwarded = headers.get("x-forwarded-for");
@@ -142,7 +146,7 @@ export async function enforceWaf(req: NextRequest, host: string): Promise<NextRe
   if (!policy || policy.wafRules.length === 0) return null;
   const ip = clientIpFrom(req.headers);
   const path = req.nextUrl.pathname;
-  const countryCode = process.env.INGRESS_PROVIDER === "alb" ? undefined : req.headers.get("cf-ipcountry") || undefined;
+  const countryCode = process.env.INGRESS_PROVIDER === "alb" ? undefined : geoHeaders(req.headers).country;
   let decision: WafDecision;
   try {
     decision = await inspectRequest(policy.wafRules, { ip, path, countryCode }, getRateCounter());

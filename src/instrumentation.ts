@@ -15,6 +15,8 @@ export async function register() {
       }
     }
 
+    if (!process.env.OTEL_EXPORTER_OTLP_ENDPOINT) return;
+
     const { NodeSDK } = await import("@opentelemetry/sdk-node");
     const {
       OTLPTraceExporter,
@@ -35,13 +37,7 @@ export async function register() {
     } = await import("@opentelemetry/sdk-trace-node");
 
     const isProduction = process.env.NODE_ENV === "production";
-    const otlpEndpoint =
-      process.env.OTEL_EXPORTER_OTLP_ENDPOINT ||
-      (isProduction
-        ? "https://xray.ap-southeast-2.amazonaws.com/v1/traces"
-        : "http://localhost:4318");
-
-    const exporter = new OTLPTraceExporter({ url: otlpEndpoint });
+    const exporter = new OTLPTraceExporter({ url: process.env.OTEL_EXPORTER_OTLP_ENDPOINT });
 
     const sdk = new NodeSDK({
       resource: resourceFromAttributes({
