@@ -60,6 +60,8 @@ export interface RecoveryReport {
   failed: string[];
   /** Subset of `failed` that the stuck timeout (step 1) failed. */
   timedOut: string[];
+  /** Older duplicate in-flight deployments superseded by the newest per service. */
+  superseded: string[];
   errors: Array<{ deploymentId: string; message: string }>;
 }
 
@@ -78,6 +80,7 @@ interface FailableDeployment {
   id: string;
   buildId?: string | null;
   serviceId?: string | null;
+  createdAt?: Date | string | null;
 }
 
 /**
@@ -103,6 +106,22 @@ async function restoreRoutesAfterFailure(client: Client, deployment: FailableDep
             select: { assignedPort: true, runnerDriver: true, cfContainerId: true },
           })
         : null;
+    if (!live?.assignedPort && typeof client.deployment?.findFirst === "function") {
+      // Nothing live, but a newer deployment is still in flight: it owns the
+      // splash; flashing FAILED over it would misreport a healthy deploy.
+      const newerInFlight = await client.deployment
+        .findFirst({
+          where: {
+            serviceId: deployment.serviceId,
+            status: { in: IN_FLIGHT },
+            id: { not: deployment.id },
+            ...(deployment.createdAt ? { createdAt: { gt: new Date(deployment.createdAt) } } : {}),
+          },
+          select: { id: true },
+        })
+        .catch(() => null);
+      if (newerInFlight) return;
+    }
     for (const host of hosts) {
       if (live?.assignedPort) {
         const isLocal =
@@ -212,6 +231,66 @@ async function lastProgressAt(client: Client, deployment: any): Promise<number> 
 }
 
 /**
+ * Duplicate in-flight deployments of one service (double-clicked redeploy, clean
+ * rebuild while one was deploying, a resume racing a fresh deploy): keep the newest,
+ * SUPERSEDE the rest. Without this the dashboard shows two DEPLOYING rows and both
+ * builds queue on the single-slot runner. Race-safe via updateMany on in-flight status.
+ */
+export async function supersedeDuplicateInFlight(
+  opts: { client?: Client; now?: Date } = {}
+): Promise<{ superseded: string[] }> {
+  const client = opts.client || db;
+  const now = opts.now || new Date();
+  const superseded: string[] = [];
+  if (typeof client.deployment?.findMany !== "function") return { superseded };
+  const rows: any[] = await client.deployment
+    .findMany({
+      where: { status: { in: IN_FLIGHT } },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      select: { id: true, buildId: true, serviceId: true, status: true, createdAt: true },
+    })
+    .catch(() => []);
+  const seenServices = new Set<string>();
+  for (const dep of rows) {
+    if (!dep.serviceId) continue;
+    if (!seenServices.has(dep.serviceId)) {
+      seenServices.add(dep.serviceId); // newest in-flight for this service wins
+      continue;
+    }
+    const res = await client.deployment
+      .updateMany({
+        where: { id: dep.id, status: { in: IN_FLIGHT } },
+        data: {
+          status: dep.status === "QUEUED" ? "CANCELLED" : "SUPERSEDED",
+          completedAt: now,
+          errorMessage: "Superseded by a newer deployment of this service",
+        },
+      })
+      .catch(() => null);
+    if (!res || res.count === 0) continue;
+    superseded.push(dep.id);
+    await client.deploymentJob
+      ?.updateMany({
+        where: { deploymentId: dep.id, status: { notIn: ["SUCCEEDED", "FAILED", "CANCELLED"] } },
+        data: { status: "CANCELLED", payload: null, completedAt: now, leaseOwner: null, leaseExpiresAt: null, orchestratorLeaseUntil: null },
+      })
+      .catch(() => null);
+    if (dep.buildId) {
+      await client.build
+        ?.updateMany({ where: { id: dep.buildId, status: { in: ["QUEUED", "RUNNING"] } }, data: { status: "FAILED", completedAt: now } })
+        .catch(() => null);
+    }
+    logEventBus.publish(dep.id, {
+      stream: "system",
+      message: "[syncbay] Superseded by a newer deployment of this service",
+      timestamp: now.toISOString(),
+    });
+  }
+  return { superseded };
+}
+
+/**
  * Step 1: fail in-flight deployments that are stuck. Cheap (indexed status/createdAt
  * scan, bounded) and safe to run from request paths; see `maybeFailStuckDeployments`.
  */
@@ -289,7 +368,8 @@ export async function maybeFailStuckDeployments(
   }
   if (nowMs - stuckSweepState.lastRunAt < throttleMs) return;
   stuckSweepState.lastRunAt = nowMs;
-  stuckSweepState.inFlight = failStuckDeployments({ client: opts.client, now: opts.now })
+  stuckSweepState.inFlight = supersedeDuplicateInFlight({ client: opts.client, now: opts.now })
+    .then(() => failStuckDeployments({ client: opts.client, now: opts.now }))
     .then((r) => {
       if (r.failed.length) console.warn(`[recovery] stuck timeout failed deployment(s): ${r.failed.join(", ")}`);
     })
@@ -304,12 +384,15 @@ export async function recoverStaleDeployments(opts: RecoveryOptions = {}): Promi
   const client = opts.client || db;
   const now = opts.now || new Date();
   const limit = opts.limit ?? 5;
-  const graceMs = opts.graceMs ?? 60_000;
+  void opts.graceMs; // retained for API compatibility; lease lapse is the orphan proof
   const legacyStaleMs = opts.legacyStaleMs ?? 30 * 60_000;
   const execute = opts.execute || executeDeployment;
-  const report: RecoveryReport = { requeued: [], resumed: [], rerun: [], failed: [], timedOut: [], errors: [] };
+  const report: RecoveryReport = { requeued: [], resumed: [], rerun: [], failed: [], timedOut: [], superseded: [], errors: [] };
   const jobs = client.deploymentJob;
   if (!jobs?.findMany) return report;
+
+  // 0. One in-flight deployment per service: supersede older duplicates.
+  report.superseded.push(...(await supersedeDuplicateInFlight({ client, now })).superseded);
 
   // 1. Stuck timeout first: never resume a deployment that has already blown its budget.
   const stuck = await failStuckDeployments({ client, now, stuckMs: opts.stuckMs, maxDurationMs: opts.maxDurationMs });
@@ -354,7 +437,10 @@ export async function recoverStaleDeployments(opts: RecoveryOptions = {}): Promi
     where: {
       kind: "deploy",
       status: { notIn: ["CANCELLED", "FAILED", "SUCCEEDED"] },
-      updatedAt: { lt: new Date(now.getTime() - graceMs) },
+      // A lapsed/null orchestrator lease already proves no live invocation owns it
+      // (a live one renews every 15 s); an extra updatedAt grace only delayed resume
+      // by a minute after every hand-off. graceMs still applies to never-dispatched
+      // jobs below via the claim race in scheduleDeployment.
       OR: [{ orchestratorLeaseUntil: null }, { orchestratorLeaseUntil: { lt: now } }],
       deployment: { status: { in: IN_FLIGHT } },
     },

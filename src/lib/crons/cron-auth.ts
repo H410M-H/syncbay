@@ -7,12 +7,14 @@ import { createHash, timingSafeEqual } from "node:crypto";
  * production, with CRON_SECRET unset, is an unauthenticated call allowed (local dev).
  */
 export function isAuthorizedCronRequest(headers: Headers): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return process.env.NODE_ENV !== "production";
+  const secrets = [process.env.CRON_SECRET, process.env.RUNNER_SECRET].filter(Boolean) as string[];
+  if (secrets.length === 0) return process.env.NODE_ENV !== "production";
   const header = headers.get("authorization") || "";
   if (!header.startsWith("Bearer ")) return false;
   // Hash both sides so lengths match and nothing leaks through timing.
+  // RUNNER_SECRET is accepted too: the runner daemon is the per-minute cron caller
+  // (it is already trusted to build/run customer code), so no second secret has to
+  // be distributed to the runner host for recovery to run.
   const provided = createHash("sha256").update(header.slice(7)).digest();
-  const expected = createHash("sha256").update(secret).digest();
-  return timingSafeEqual(provided, expected);
+  return secrets.some((secret) => timingSafeEqual(provided, createHash("sha256").update(secret).digest()));
 }

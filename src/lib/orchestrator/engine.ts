@@ -22,7 +22,7 @@ import {
 } from "@/lib/orchestrator/runner-driver";
 import { onDeploymentActive, onDeploymentFailed, resolveProbeTargets } from "@/lib/orchestrator/lifecycle";
 import { runnerFallbackLocalEnabled } from "@/lib/orchestrator/runner-config";
-import { deployPollBudgetMs, markJobDispatched, releaseOrchestratorLease, renewOrchestratorLease } from "@/lib/orchestrator/job-queue";
+import { deployPollBudgetMs, markJobDispatched, recordJobProgress, releaseOrchestratorLease, renewOrchestratorLease } from "@/lib/orchestrator/job-queue";
 import { redactSecrets } from "@/lib/telemetry/redact";
 
 export interface TriggerOptions {
@@ -353,11 +353,20 @@ export async function executeDeployment(
         for (const r of rows) relayed.set(r.line, (relayed.get(r.line) ?? 0) + 1);
       }
       let consecutivePollErrors = 0;
+      let lastSeenStatus: string = finalStatus;
       while (Date.now() - pollStart < timeoutMs) {
         await new Promise((r) => setTimeout(r, 1000));
         if (Date.now() - lastRenew > 15000) {
           lastRenew = Date.now();
           await renewOrchestratorLease(deploymentId);
+          // Superseded/cancelled while polling: stop the runner build so it frees
+          // the slot for the newer deployment instead of building to completion.
+          const settledNow = await deploymentAlreadyTerminal(deploymentId);
+          if (settledNow === "SUPERSEDED" || settledNow === "CANCELLED" || settledNow === "FAILED") {
+            log(`[syncbay] Deployment ${settledNow.toLowerCase()} while building; stopping runner job ${dispatchRes.jobId}`, "system");
+            await driver.stopContainer(dispatchRes.jobId).catch(() => null);
+            return { status: settledNow, url: `https://${defaultUrl}`, port: undefined, containerId };
+          }
         }
         let check: BuildStatusResult;
         try {
@@ -390,6 +399,11 @@ export async function executeDeployment(
             dispatchOnLog(check.logs[i]);
           }
           lastLogCount = check.logs.length;
+          await recordJobProgress(deploymentId);
+        }
+        if (check.status !== lastSeenStatus) {
+          lastSeenStatus = check.status;
+          await recordJobProgress(deploymentId);
         }
 
         if (finalStatus === "ACTIVE" || finalStatus === "FAILED" || finalStatus === "CANCELLED") {
@@ -492,8 +506,8 @@ export async function executeDeployment(
       },
     }).catch(() => null);
 
-    await db.deployment.update({
-      where: { id: deploymentId },
+    await db.deployment.updateMany({
+      where: { id: deploymentId, status: { in: ["QUEUED", "BUILDING", "DEPLOYING"] } },
       data: {
         status: "ACTIVE",
         cfContainerId: containerId,

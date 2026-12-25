@@ -240,6 +240,12 @@ async function runTests() {
           return item;
         },
         findUnique: async ({ where }: any) => mockStore.deployments.get(where.id) || null,
+        updateMany: async ({ where, data }: any) => {
+          const item = mockStore.deployments.get(where.id);
+          if (!item || (where.status?.in && !where.status.in.includes(item.status))) return { count: 0 };
+          Object.assign(item, data);
+          return { count: 1 };
+        },
       },
       domain: {
         upsert: async ({ where, create, update }: any) => create,
