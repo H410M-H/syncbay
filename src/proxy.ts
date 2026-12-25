@@ -302,6 +302,16 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
             headers: requestHeaders,
           },
         });
+        // Customer HTML/RSC must never be heuristically/shared cached: a
+        // prerendered Next.js app sends s-maxage=31536000, which pinned a
+        // stale document (with the old control-plane CSP) in Android Chrome
+        // after the CSP fix shipped. Static assets keep their own caching.
+        const accept = req.headers.get("accept") || "";
+        const isDocument = accept.includes("text/html") || req.headers.get("rsc") === "1" || req.headers.get("next-router-prefetch") === "1";
+        if (isDocument && !pathname.startsWith("/_next/static/")) {
+          rewritten.headers.set("Cache-Control", "private, no-cache, must-revalidate");
+          rewritten.headers.delete("content-security-policy");
+        }
         return canary ? canary.applyCookie(rewritten) : rewritten;
       } catch {
         // If URL parsing fails, pass-through
