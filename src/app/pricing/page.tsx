@@ -55,6 +55,9 @@ export default function PricingPage() {
             <a href="#calculator" className="hover:text-white transition-colors">
               Cost Estimator
             </a>
+            <Link href="/compare" className="hover:text-white transition-colors">
+              Compare
+            </Link>
             <a href="#about" className="hover:text-white transition-colors">
               Who Builds Syncbay
             </a>
