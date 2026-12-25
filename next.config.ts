@@ -78,8 +78,22 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        // Apply security headers to all routes
+        // Control-plane hosts only. Customer services are proxied through this
+        // app on *.syncbay.app / custom domains (src/proxy.ts rewrites), and
+        // config headers otherwise land on their responses too: the strict
+        // control-plane CSP blocked customer apps' own external fetches
+        // (e.g. a drei <Environment preset> HDR from raw.githack.com), the
+        // uncaught load error crashed hydration, and the page was replaced
+        // by "This page couldn't load" ~2 s after rendering styled.
+        // Customer apps keep whatever headers they set themselves.
         source: "/(.*)",
+        has: [
+          {
+            type: "host",
+            value:
+              "^(syncbay\\.app|www\\.syncbay\\.app|cname\\.syncbay\\.app|localhost|127\\.0\\.0\\.1|.+\\.vercel\\.app|.+\\.amplifyapp\\.com|.+\\.amplify\\.app)$",
+          },
+        ],
         headers: securityHeaders,
       },
     ];
