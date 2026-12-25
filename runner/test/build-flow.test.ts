@@ -102,3 +102,48 @@ test("clean rebuild never reuses the artifact", async () => {
   assert.ok(!build.includes("type=local"), "clean rebuild bypasses the local layer cache");
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("node server images are multi-stage with dev deps pruned; standalone ships the traced bundle", async () => {
+  const { buildxCacheArgs } = await import("../src/pipeline.ts");
+  const next = detectStack(
+    mem({
+      "package.json": JSON.stringify({ scripts: { build: "next build", start: "next start" }, dependencies: { next: "16" } }),
+      "package-lock.json": "{}",
+    })
+  )!;
+  // Bare `next build` on Next >= 15 is upgraded to Turbopack; custom scripts are untouched.
+  assert.strictEqual(next.buildCommand, "npx next build --turbopack");
+  const df = generateDockerfile(next, { port: 3000, cacheKey: "svc", buildCpus: 2 });
+  assert.match(df, /FROM node:22-bookworm-slim AS build/);
+  assert.match(df, /npm prune --omit=dev/);
+  assert.match(df, /COPY --from=build \/app \/app/);
+  assert.match(df, /NODE_ENV=production FORCE_COLOR=0 UV_THREADPOOL_SIZE=4/);
+
+  const standalone = detectStack(
+    mem({
+      "package.json": JSON.stringify({ scripts: { build: "next build", start: "next start" }, dependencies: { next: "16" } }),
+      "next.config.ts": "export default { output: 'standalone' };",
+    })
+  )!;
+  const sdf = generateDockerfile(standalone, { port: 3000 });
+  assert.match(sdf, /COPY --from=build \/app\/\.next\/standalone \.\//);
+  assert.match(sdf, /COPY --from=build \/app\/\.next\/static \.\/\.next\/static/);
+  assert.match(sdf, /node server\.js/);
+  assert.ok(!sdf.includes("npm prune"));
+
+  // A start command that needs a dev tool keeps dev dependencies.
+  const tsx = detectStack(
+    mem({ "package.json": JSON.stringify({ scripts: { build: "tsc", start: "tsx src/index.ts" }, dependencies: { express: "4" } }) })
+  )!;
+  assert.ok(!generateDockerfile(tsx, { port: 3000 }).includes("npm prune"));
+
+  // Remote S3 cache: per-service prefix; clean rebuilds export but do not import.
+  const s3 = { RUNNER_BUILDX_CACHE_S3_BUCKET: "syncbay-artifacts", RUNNER_BUILDX_CACHE_S3_REGION: "us-east-1" };
+  assert.match(buildxCacheArgs("svc1", false, s3).args, /--cache-from type=s3,bucket=syncbay-artifacts,region=us-east-1,prefix=syncbay\/buildcache\/svc1\/ --cache-to type=s3.*mode=min/);
+  const clean = buildxCacheArgs("svc1", true, s3).args;
+  assert.ok(!clean.includes("--cache-from") && clean.includes("--cache-to type=s3"));
+  // Unsafe bucket values fall back to the local cache instead of reaching the shell.
+  assert.match(buildxCacheArgs("svc1", false, { RUNNER_BUILDX_CACHE_S3_BUCKET: "x;rm -rf /" }, "/cache/svc1").args, /type=local/);
+  const localClean = buildxCacheArgs("svc1", true, {}, "/cache/svc1").args;
+  assert.ok(!localClean.includes("--cache-from") && localClean.includes("--cache-to type=local"));
+});

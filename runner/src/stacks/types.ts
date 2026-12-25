@@ -33,6 +33,12 @@ export interface StackPlan {
   outputCandidates?: string[];
   /** Whether a static site needs a Node build step. */
   needsBuild?: boolean;
+  /** Next.js `output: 'standalone'` — runtime stage ships only the traced server bundle. */
+  nextStandalone?: boolean;
+  /** Next.js major version when detectable (Turbopack build is default/stable from 15). */
+  nextMajor?: number;
+  /** Start script runs a dev tool (tsx/ts-node/nodemon): dev dependencies must stay. */
+  startUsesDevTool?: boolean;
   // Python
   pythonVersion?: string;
   pythonInstall?: "requirements" | "poetry" | "uv" | "pipenv" | "pyproject" | "none";
@@ -103,6 +109,8 @@ export interface DockerfileOptions {
   cacheKey?: string;
   /** Cap for the Node build heap on small runners (MB); 0/undefined = no cap. */
   buildMemoryMb?: number;
+  /** Host CPUs visible to the build (UV_THREADPOOL_SIZE for native tooling); capped in generation. */
+  buildCpus?: number;
 }
 
 /** File name the runner copies `RUNNER_BUILD_CA_FILE` to inside the build context. */

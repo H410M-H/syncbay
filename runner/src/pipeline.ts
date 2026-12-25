@@ -160,6 +160,41 @@ export function buildMemoryMb(totalMemBytes: number = os.totalmem(), env: NodeJS
   return 0;
 }
 
+/** Safe single token for a BuildKit cache attribute value (bucket/region/prefix/key). */
+const cacheToken = (v: string | undefined) => (/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test((v || "").trim()) ? (v || "").trim() : "");
+
+/**
+ * BuildKit layer-cache args. With RUNNER_BUILDX_CACHE_S3_BUCKET set, the cache lives in S3
+ * (per-service prefix) so a replacement/second runner starts warm and the micro's disk is not
+ * the cache; credentials come from the runner's environment / instance role. Otherwise the
+ * per-service local directory. Clean rebuilds import nothing (--no-cache rebuilds layers)
+ * but still export, so the next build is warm. mode=min: mode=max rewrites the whole cache
+ * every build, slower than the build itself on a micro.
+ */
+export function buildxCacheArgs(
+  serviceKey: string,
+  cleanBuild: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+  localCacheDir?: string
+): { args: string; description: string } {
+  const key = cacheToken(serviceKey) || "default";
+  const bucket = cacheToken(env.RUNNER_BUILDX_CACHE_S3_BUCKET);
+  if (bucket) {
+    const region = cacheToken(env.RUNNER_BUILDX_CACHE_S3_REGION || env.AWS_REGION || env.AWS_DEFAULT_REGION) || "us-east-1";
+    const prefix = cacheToken(env.RUNNER_BUILDX_CACHE_S3_PREFIX) || "syncbay/buildcache";
+    const base = `type=s3,bucket=${bucket},region=${region},prefix=${prefix}/${key}/`;
+    return {
+      args: `${cleanBuild ? "" : ` --cache-from ${base}`} --cache-to ${base},mode=min`,
+      description: `BuildKit S3 cache s3://${bucket}/${prefix}/${key}/`,
+    };
+  }
+  if (!localCacheDir) return { args: "", description: "" };
+  return {
+    args: `${cleanBuild ? "" : ` --cache-from type=local,src=${shq(localCacheDir)}`} --cache-to type=local,dest=${shq(localCacheDir)},mode=min`,
+    description: `BuildKit local cache at ${localCacheDir}`,
+  };
+}
+
 /** Base images pulled at daemon start so the first customer build does not pay the download. */
 export const PREWARM_BASE_IMAGES = ["node:22-bookworm-slim", "nginx:1.27-alpine", "python:3.12-slim"];
 
@@ -1305,6 +1340,7 @@ server.listen(port, "0.0.0.0", () => {
             buildArgs: Object.keys(templateBuildEnv.env),
             cacheKey: workspaceKey,
             buildMemoryMb: buildMemoryMb(),
+            buildCpus: os.cpus().length,
           });
           const generatedPath = path.join(sourceDir, GENERATED_DOCKERFILE);
           await writeOwnFile(generatedPath, generated);
@@ -1364,14 +1400,15 @@ server.listen(port, "0.0.0.0", () => {
           buildRes = { stdout: "", stderr: "", exitCode: 0 };
           for (const file of cleanupAfterBuild) await fs.rm(file, { force: true }).catch(() => null);
         } else {
-          if (chosen !== "nixpacks" && !options.cleanBuild && process.env.RUNNER_BUILDX_CACHE !== "false") {
+          if (chosen !== "nixpacks" && process.env.RUNNER_BUILDX_CACHE !== "false") {
             const builder = await ensureContainerBuilder(this.executor, log);
             if (builder) {
               const cacheBaseDir = process.env.RUNNER_BUILDX_CACHE_DIR ?? path.join(os.homedir(), ".syncbay", "buildcache");
               const serviceCacheDir = path.join(cacheBaseDir, workspaceKey);
-              await fs.mkdir(serviceCacheDir, { recursive: true });
-              buildxLocalCacheArgs = ` --cache-from type=local,src=${shq(serviceCacheDir)} --cache-to type=local,dest=${shq(serviceCacheDir)},mode=min`;
-              log(`BuildKit local cache at ${serviceCacheDir}`);
+              if (!process.env.RUNNER_BUILDX_CACHE_S3_BUCKET) await fs.mkdir(serviceCacheDir, { recursive: true });
+              const cache = buildxCacheArgs(workspaceKey, Boolean(options.cleanBuild), process.env, serviceCacheDir);
+              buildxLocalCacheArgs = cache.args;
+              if (cache.description) log(cache.description);
             }
             buildCmd = buildCmd.replace(buildPrefix, dockerBuildPrefix(builder));
           } else {

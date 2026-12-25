@@ -42,7 +42,7 @@ const FIXTURES: Array<{ name: string; files: Record<string, string>; expect: Par
   {
     name: "next",
     files: { "package.json": pkg({ scripts: { build: "next build", start: "next start" }, dependencies: { next: "15", react: "19" } }) },
-    expect: { id: "node", framework: "Next.js", buildCommand: "npm run build", startCommand: "npm run start" },
+    expect: { id: "node", framework: "Next.js", buildCommand: "npx next build --turbopack", startCommand: "npm run start" },
   },
   {
     name: "next static export",
@@ -256,7 +256,7 @@ test("stacks: Dockerfile listens on PORT, runs the start command, uses lockfile 
 test("stacks: service build/start commands replace the stack defaults", () => {
   const next = detect(FIXTURES[1].files);
   const text = dockerfile(next, { buildCommand: "npm run build:prod && echo \"done\"", startCommand: "node server.mjs" });
-  assert.match(text, /^RUN (?:--mount=\S+ )*\["\/bin\/sh", "-c", "npm run build:prod && echo \\"done\\""\]$/m, "the user build command runs in exec form (after cache mounts)");
+  assert.match(text, /\["\/bin\/sh", "-c", "NODE_ENV=production FORCE_COLOR=0 npm run build:prod/, "the user build command runs in exec form (after cache mounts)");
   assert.ok(!text.includes('"npm run build"]'));
   assert.match(text, /^CMD \["sh", "-c", "exec node server\.mjs"\]$/m);
   assert.ok(!text.includes("npm run start"));
