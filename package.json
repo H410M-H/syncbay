@@ -48,7 +48,8 @@
     "test:aws": "node node_modules/tsx/dist/cli.mjs tests/verify-aws.ts",
     "test:aws-infra": "node node_modules/tsx/dist/cli.mjs tests/verify-aws-infra.ts",
     "test:status": "node node_modules/tsx/dist/cli.mjs tests/verify-status.ts",
-    "test:stuck": "node node_modules/tsx/dist/cli.mjs tests/verify-stuck-deployments.ts"
+    "test:stuck": "node node_modules/tsx/dist/cli.mjs tests/verify-stuck-deployments.ts",
+    "test:billing-limits": "node node_modules/tsx/dist/cli.mjs tests/verify-billing-limits.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"

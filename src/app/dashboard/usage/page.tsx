@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useDashboard } from "../dashboard-shell";
 import { BackButton } from "@/components/ui/back-button";
 import { formatExpiry, getBrandMetadata } from "@/lib/billing/card-display";
-import { USAGE_RATES_CENTS, formatRateDollars } from "@/lib/billing/pricing";
+import { SUBSCRIPTION_PLANS, USAGE_RATES_CENTS, formatRateDollars } from "@/lib/billing/pricing";
 import { StripeCardSetup } from "@/components/billing/stripe-card-setup";
 import { CreditTopUpModal } from "@/components/billing/credit-top-up-modal";
 import type { CreditPackKey } from "@/lib/billing/polar-products";
@@ -69,6 +69,21 @@ export default function UsagePage() {
   const stripeReady = !!stripeConfig?.configured && !!stripeConfig?.publishableKey;
 
   // Billing Mutations (no procedure ever receives card data)
+  const { data: subscription, refetch: refetchSubscription } = trpc.billing.getSubscription.useQuery(
+    { workspaceId: workspaceId! },
+    { enabled: !!workspaceId }
+  );
+  const subscribeMutation = trpc.billing.createSubscriptionCheckout.useMutation({
+    onSuccess: ({ url }) => { window.location.assign(url); },
+    onError: (err) => setBillingNotice({ type: "error", message: err.message || "Unable to start subscription checkout." }),
+  });
+  const cancelSubMutation = trpc.billing.cancelSubscription.useMutation({
+    onSuccess: async (res) => {
+      setBillingNotice({ type: "success", message: res.message });
+      await refetchSubscription();
+    },
+    onError: (err) => setBillingNotice({ type: "error", message: err.message || "Unable to cancel subscription." }),
+  });
   const setDefaultMutation = trpc.billing.setDefaultCard.useMutation();
   const removeCardMutation = trpc.billing.removeCard.useMutation();
   const payInvoiceMutation = trpc.billing.payInvoice.useMutation();
@@ -157,6 +172,14 @@ export default function UsagePage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
+    if (params.get("subscription") === "success") {
+      setBillingNotice({ type: "success", message: "Subscription checkout complete. Your plan and included credits update once the payment webhook confirms." });
+      void refetchSubscription();
+      const url = new URL(window.location.href);
+      url.searchParams.delete("subscription");
+      url.searchParams.delete("session_id");
+      window.history.replaceState({}, "", url.pathname + url.search);
+    }
     if (params.get("checkout") === "success") {
       setBillingNotice({
         type: "success",
@@ -168,7 +191,7 @@ export default function UsagePage() {
       url.searchParams.delete("checkout_id");
       window.history.replaceState({}, "", url.pathname + url.search);
     }
-  }, [refetchBillingSummary]);
+  }, [refetchBillingSummary, refetchSubscription]);
 
   const handlePayInvoice = async (invoiceId: string) => {
     if (!workspaceId) return;
@@ -331,6 +354,63 @@ export default function UsagePage() {
         <Link href="/pricing" className="btn btn-primary btn-sm">
           Compare All Plans &amp; Tiers →
         </Link>
+      </div>
+
+
+      {/* ── Subscription Plans (Stripe Checkout; Polar packs above for credits) ── */}
+      <div className="card" style={{ marginBottom: "24px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
+          <div>
+            <h3 style={{ fontSize: "1.2rem", fontWeight: 700, margin: 0 }}>Subscription Plan</h3>
+            <p style={{ fontSize: "0.875rem", color: "var(--text-secondary)", marginTop: "4px" }}>
+              Current: <strong>{subscription?.plan?.name ?? "Free"}</strong>
+              {subscription?.status ? ` (${subscription.status})` : ""}
+              {subscription?.currentPeriodEnd ? ` · renews/ends ${new Date(subscription.currentPeriodEnd).toLocaleDateString()}` : ""}
+              {" "}· Limits: {subscription?.plan?.maxServices === -1 ? "unlimited" : subscription?.plan?.maxServices ?? 1} services,{" "}
+              {subscription?.plan?.maxMembers === -1 ? "unlimited" : subscription?.plan?.maxMembers ?? 1} members,{" "}
+              custom domains {subscription?.plan?.customDomains ? "included" : "not included"}.
+            </p>
+          </div>
+          {subscription?.hasSubscription && canManageBilling && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={cancelSubMutation.isPending}
+              onClick={() => { if (workspaceId && confirm("Cancel subscription at period end?")) cancelSubMutation.mutate({ workspaceId }); }}>
+              {cancelSubMutation.isPending ? "Cancelling…" : "Cancel at period end"}
+            </button>
+          )}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "12px" }}>
+          {SUBSCRIPTION_PLANS.map((plan) => {
+            const isCurrent = (subscription?.planKey ?? "free") === plan.key;
+            const isPaid = ["hobby", "pro", "max", "team"].includes(plan.key);
+            return (
+              <div key={plan.key} style={{ padding: "16px", borderRadius: "var(--radius-md)", border: isCurrent ? "1.5px solid var(--brand-primary)" : "1px solid var(--border-subtle)", background: "var(--bg-overlay)" }}>
+                <div style={{ fontWeight: 700 }}>{plan.name}{plan.badge ? ` · ${plan.badge}` : ""}</div>
+                <div style={{ fontSize: "1.4rem", fontWeight: 800, margin: "6px 0" }}>
+                  {plan.monthlyPriceCents === 0 ? "Free" : plan.monthlyPriceCents === -1 ? "Custom" : `$${plan.monthlyPriceCents / 100}/mo`}
+                </div>
+                <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", lineHeight: 1.6 }}>
+                  {plan.includedCreditsCents === -1 ? "Unlimited credits" : `$${plan.includedCreditsCents / 100} credits/mo`}<br />
+                  {plan.maxServices === -1 ? "Unlimited services" : `${plan.maxServices} services`} · {plan.maxMembers === -1 ? "unlimited members" : `${plan.maxMembers} member${plan.maxMembers > 1 ? "s" : ""}`}<br />
+                  Custom domains: {plan.customDomains ? "yes" : "no"} · {plan.supportLevel}
+                </div>
+                {plan.key === "enterprise" ? (
+                  <a href="mailto:sales@syncbay.app" className="btn btn-secondary btn-sm" style={{ width: "100%", justifyContent: "center", marginTop: "12px" }}>Contact Sales</a>
+                ) : (
+                  <button type="button" className={isCurrent ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"}
+                    style={{ width: "100%", justifyContent: "center", marginTop: "12px" }}
+                    disabled={isCurrent || !isPaid || !canManageBilling || !workspaceId || subscribeMutation.isPending}
+                    onClick={() => workspaceId && subscribeMutation.mutate({ workspaceId, planKey: plan.key as "hobby" | "pro" | "max" | "team" })}>
+                    {isCurrent ? "Current plan" : subscribeMutation.isPending ? "Redirecting…" : `Upgrade to ${plan.name}`}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {!canManageBilling && <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "10px" }}>Only workspace Owners and Admins can change the subscription.</p>}
+        <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "10px" }}>
+          Subscriptions check out via Stripe; prepaid credit packs check out via Polar (sandbox when POLAR_ENV=sandbox). Included credits are granted once per billing period by webhook.
+        </p>
       </div>
 
       {/* ── Spending Cap Gauge Card with 80% Alert Threshold ── */}

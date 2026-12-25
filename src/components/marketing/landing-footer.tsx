@@ -51,6 +51,7 @@ const FOOTER_COLUMNS = [
       { label: "Templates on GitHub", href: "https://github.com/MSNS-DEV", external: true },
       { label: "R&D Roadmap", href: "/roadmap" },
       { label: "Capability Matrix", href: "#comparison" },
+      { label: "Compare Competitors", href: "/compare" },
     ],
   },
   {

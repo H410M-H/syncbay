@@ -55,6 +55,9 @@ export default function PricingPage() {
             <a href="#calculator" className="hover:text-white transition-colors">
               Cost Estimator
             </a>
+            <Link href="/compare" className="hover:text-white transition-colors">
+              Compare
+            </Link>
             <a href="#about" className="hover:text-white transition-colors">
               Who Builds Syncbay
             </a>
@@ -315,7 +318,7 @@ export default function PricingPage() {
                       </a>
                     ) : (
                       <Link
-                        href="/auth/signin"
+                        href={plan.key === "free" ? "/auth/signin" : `/dashboard/usage?plan=${plan.key}`}
                         className="block text-center py-3 px-4 rounded-xl text-xs font-bold transition-all"
                         style={
                           isPro

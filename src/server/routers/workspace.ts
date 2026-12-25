@@ -5,6 +5,7 @@ import { TRPCError } from "@trpc/server";
 import { WorkspaceRole } from "@prisma/client";
 import { EmailService } from "@/lib/email";
 import { getAppUrl } from "@/lib/env";
+import { assertMemberLimit } from "@/lib/billing/plan-limits";
 
 export const workspaceRouter = createTRPCRouter({
   /** List all workspaces the current user belongs to */
@@ -104,6 +105,7 @@ export const workspaceRouter = createTRPCRouter({
       if (!membership || (membership.role !== "OWNER" && membership.role !== "ADMIN")) {
         throw new TRPCError({ code: "FORBIDDEN", message: "Only workspace owners and admins can invite members" });
       }
+      await assertMemberLimit(ctx.db, input.workspaceId, true);
 
       const invite = await ctx.db.workspaceInvite.create({
         data: {
@@ -458,6 +460,7 @@ export const workspaceRouter = createTRPCRouter({
       });
 
       if (!existing) {
+        await assertMemberLimit(ctx.db, invite.workspaceId);
         await ctx.db.workspaceMember.create({
           data: {
             workspaceId: invite.workspaceId,

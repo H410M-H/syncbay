@@ -31,6 +31,7 @@ import {
   cancelSubscription,
   mapStripeSubscriptionStatus,
 } from "@/lib/billing/subscription-engine";
+import { effectivePlan } from "@/lib/billing/pricing";
 import {
   CREDIT_PACKS,
   getPolarProductIdForPack,
@@ -390,7 +391,8 @@ export const billingRouter = createTRPCRouter({
     });
     if (!ws) throw new TRPCError({ code: "NOT_FOUND" });
     return {
-      planKey: ws.subscriptionPlanKey ?? "hobby",
+      planKey: effectivePlan(ws.subscriptionPlanKey, ws.subscriptionStatus).key,
+      plan: effectivePlan(ws.subscriptionPlanKey, ws.subscriptionStatus),
       status: ws.subscriptionStatus ?? null,
       currentPeriodEnd: ws.subscriptionCurrentPeriodEnd ?? null,
       hasSubscription: !!ws.stripeSubscriptionId,

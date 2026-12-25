@@ -140,3 +140,21 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     supportLevel: "Dedicated SLA",
   },
 ];
+
+export const FREE_PLAN = SUBSCRIPTION_PLANS[0];
+
+/** Unknown/null plan keys are Free — never silently Hobby. */
+export function getSubscriptionPlan(planKey?: string | null): SubscriptionPlan {
+  return SUBSCRIPTION_PLANS.find((plan) => plan.key === planKey) ?? FREE_PLAN;
+}
+
+/** Paid limits apply only while Stripe reports the subscription usable. */
+export function effectivePlan(planKey?: string | null, status?: string | null): SubscriptionPlan {
+  const plan = getSubscriptionPlan(planKey);
+  if (plan.key === "free" || plan.key === "enterprise") return plan;
+  return status === "active" || status === "trialing" || status === "past_due" ? plan : FREE_PLAN;
+}
+
+export function limitReached(limit: number, current: number): boolean {
+  return limit !== -1 && current >= limit;
+}
