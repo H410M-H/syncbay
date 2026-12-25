@@ -1,0 +1,52 @@
+# Syncbay EC2 free-tier runner: daemon + Caddy, host networking.
+# Runner starts customer apps on host ports 10000-60000 and reaches them on
+# 127.0.0.1; only 80/443 are open in the security group.
+name: syncbay-runner
+
+services:
+  runner:
+    build:
+      context: ../../../runner
+    image: syncbay-runner:latest
+    restart: unless-stopped
+    network_mode: host
+    env_file: /etc/syncbay/runner.env
+    environment:
+      NODE_ENV: production
+      RUNNER_HOST: 127.0.0.1
+      RUNNER_PORT: "8080"
+      TUNNEL_DRIVER: local
+      RUNNER_DB_MODE: ${RUNNER_DB_MODE:-docker}
+      RUNNER_DB_PORT_RANGE: ${RUNNER_DB_PORT_RANGE:-54320-54399}
+      RUNNER_STATE_DIR: /var/lib/syncbay-runner
+      RUNNER_MAX_CONCURRENT_BUILDS: ${RUNNER_MAX_CONCURRENT_BUILDS:-1}
+      RUNNER_PROXY_AUTH: required
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - runner-state:/var/lib/syncbay-runner
+      - runner-workspace:/app/.runner_workspace
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    network_mode: host
+    env_file: /etc/syncbay/runner.env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      runner:
+        condition: service_healthy
+
+volumes:
+  runner-state:
+  runner-workspace:
+  caddy-data:
+  caddy-config:

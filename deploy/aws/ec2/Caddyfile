@@ -1,0 +1,12 @@
+# runner.syncbay.app only. Wildcard service TLS terminates at the Vercel edge,
+# which signs x-target-port requests to this runner (see README.md).
+{$RUNNER_DOMAIN:runner.syncbay.app} {
+	tls {$RUNNER_TLS:admin@syncbay.app}
+	encode gzip
+	request_body {
+		max_size 512MB
+	}
+	reverse_proxy 127.0.0.1:8080 {
+		flush_interval -1
+	}
+}
