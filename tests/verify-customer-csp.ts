@@ -15,6 +15,7 @@
 
 import assert from "node:assert";
 import nextConfig from "../next.config";
+import { readFileSync } from "node:fs";
 
 let passed = 0;
 function step(name: string, fn: () => void) {
@@ -64,6 +65,12 @@ async function run() {
     ]) {
       assert.ok(!pattern.test(host), `${host} should not match`);
     }
+  });
+
+  step("customer documents are no-cache (no stale CSP doc on Android)", () => {
+    const proxy = readFileSync(new URL("../src/proxy.ts", import.meta.url), "utf8");
+    assert.ok(proxy.includes('"private, no-cache, must-revalidate"'));
+    assert.ok(proxy.includes('rewritten.headers.delete("content-security-policy")'));
   });
 
   console.log(`\n${passed} checks passed`);
