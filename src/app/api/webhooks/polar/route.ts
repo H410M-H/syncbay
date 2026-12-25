@@ -11,8 +11,8 @@ export async function POST(req: Request) {
   if (!webhookSecret) {
     console.error("[polar-webhook] POLAR_WEBHOOK_SECRET is not configured.");
     return NextResponse.json(
-      { error: "Webhook secret not configured" },
-      { status: 500 }
+      { error: "Polar webhooks are not configured" },
+      { status: 503 }
     );
   }
 

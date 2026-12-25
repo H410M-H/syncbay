@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { validateBearerToken, checkScope } from "@/lib/api/auth-token";
 import { claimDefaultHostname } from "@/lib/domains/claim";
+import { assertServiceLimit } from "@/lib/billing/plan-limits";
 
 export const dynamic = "force-dynamic";
 
@@ -89,6 +90,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Project not found" }, { status: 404 });
     }
 
+    await assertServiceLimit(db, auth.workspaceId);
     const targetEnv =
       project.environments.find((e) => e.name === (body.environment || "production")) ||
       project.environments[0];
@@ -122,6 +124,6 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: err.message.includes("token") ? 401 : 400 });
+    return NextResponse.json({ error: err.message }, { status: err.message.includes("token") ? 401 : err.message.includes("limit reached") ? 403 : 400 });
   }
 }
