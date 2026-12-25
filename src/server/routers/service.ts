@@ -8,6 +8,7 @@ import { logEventBus } from "@/lib/telemetry/event-bus";
 import { restartServiceInstance, stopServiceInstances } from "@/lib/orchestrator/lifecycle";
 import { setServicePaused } from "@/lib/orchestrator/service-actions";
 import { surfaceRunnerConfigErrors } from "@/server/runner-preflight";
+import { assertServiceLimit } from "@/lib/billing/plan-limits";
 
 /** A directory inside the repository: relative, no "..", no NUL (the runner checks again). */
 export const repoRootDir = z
@@ -153,6 +154,7 @@ export const serviceRouter = createTRPCRouter({
         include: { project: true },
       });
       if (!env) throw new TRPCError({ code: "NOT_FOUND", message: "Environment not found or insufficient permissions" });
+      await assertServiceLimit(ctx.db, env.project.workspaceId);
 
       const service = await ctx.db.service.create({
         data: {

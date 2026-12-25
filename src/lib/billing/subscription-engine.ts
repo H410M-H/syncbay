@@ -101,6 +101,12 @@ export interface CheckoutParams {
   cancelUrl: string;
 }
 
+/** Appends session_id without producing a second "?" when successUrl already has a query. */
+export function withCheckoutSessionId(successUrl: string): string {
+  const sep = successUrl.includes("?") ? "&" : "?";
+  return `${successUrl}${sep}session_id={CHECKOUT_SESSION_ID}`;
+}
+
 /** Creates a Stripe Checkout Session for a subscription. Returns the redirect URL. */
 export async function createSubscriptionCheckout(params: CheckoutParams): Promise<{ url: string; sessionId: string }> {
   const stripe = requireStripe();
@@ -113,7 +119,7 @@ export async function createSubscriptionCheckout(params: CheckoutParams): Promis
     mode: "subscription",
     customer: params.stripeCustomerId,
     line_items: [{ price: priceId, quantity: 1 }],
-    success_url: params.successUrl + "?session_id={CHECKOUT_SESSION_ID}",
+    success_url: withCheckoutSessionId(params.successUrl),
     cancel_url: params.cancelUrl,
     metadata: { workspaceId: params.workspaceId, planKey: params.planKey },
     subscription_data: {

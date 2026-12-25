@@ -14,6 +14,7 @@ import { getCustomDomainTlsStatus } from "@/lib/edge/edge-router";
 import { registerServiceRouteAsync, removeServiceRouteAsync } from "@/lib/edge/service-registry";
 import { resolveDomainUpstream } from "@/lib/edge/domain-upstream";
 import { requestTunnelReload } from "@/lib/tunnel/tunnel-sync";
+import { assertCustomDomainsAllowed } from "@/lib/billing/plan-limits";
 
 export const domainRouter = createTRPCRouter({
   /**
@@ -102,9 +103,11 @@ export const domainRouter = createTRPCRouter({
             },
           },
         },
+        include: { environment: { include: { project: { select: { workspaceId: true } } } } },
       });
 
       if (!service) throw new TRPCError({ code: "NOT_FOUND", message: "Service not found" });
+      await assertCustomDomainsAllowed(ctx.db, service.environment.project.workspaceId);
 
       // DR-06: Hostname must be globally unique
       const existing = await ctx.db.domain.findUnique({

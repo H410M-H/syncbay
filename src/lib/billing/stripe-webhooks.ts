@@ -13,6 +13,7 @@ import type { PrismaClient } from "@prisma/client";
 import type Stripe from "stripe";
 import { applyPaymentIntent, applyStripeInvoice, completeSetupIntent } from "./payment-engine";
 import { mapStripeSubscriptionStatus } from "./subscription-engine";
+import { getSubscriptionPlan } from "./pricing";
 
 type Db = PrismaClient;
 
@@ -39,6 +40,49 @@ async function claimEvent(db: Db, event: Stripe.Event): Promise<"claimed" | "dup
     data: { receivedAt: new Date() },
   });
   return takeover.count === 1 ? "claimed" : "in_progress";
+}
+
+
+/**
+ * Grants a plan's included monthly credits once per subscription period.
+ * Idempotent: the CreditTransaction unique key encodes subscription + period
+ * end, so checkout/updated redeliveries cannot double-grant. 1 credit = 1 cent.
+ */
+export async function grantIncludedCredits(
+  db: Db,
+  workspaceId: string,
+  planKey: string,
+  stripeSubscriptionId: string,
+  periodEnd: Date | null
+): Promise<boolean> {
+  const plan = getSubscriptionPlan(planKey);
+  if (plan.includedCreditsCents <= 0 || !periodEnd) return false;
+  const key = `stripe-subscription:${stripeSubscriptionId}:${periodEnd.toISOString()}`;
+  try {
+    await db.$transaction(async (tx) => {
+      await tx.creditTransaction.create({
+        data: {
+          workspaceId,
+          polarOrderId: key,
+          packKey: `plan_${plan.key}`,
+          amountCents: plan.monthlyPriceCents,
+          creditsAdded: plan.includedCreditsCents,
+          status: "COMPLETED",
+        },
+      });
+      await tx.workspace.update({
+        where: { id: workspaceId },
+        data: {
+          creditBalance: { increment: plan.includedCreditsCents },
+          creditBalanceCents: { increment: plan.includedCreditsCents },
+        },
+      });
+    });
+    return true;
+  } catch (err) {
+    if ((err as { code?: string }).code === "P2002") return false;
+    throw err;
+  }
 }
 
 async function dispatch(db: Db, stripe: Stripe, event: Stripe.Event): Promise<StripeEventResult> {
@@ -93,6 +137,9 @@ async function dispatch(db: Db, stripe: Stripe, event: Stripe.Event): Promise<St
             subscriptionCurrentPeriodEnd: periodEnd,
           },
         });
+        if (sub.status === "active" || sub.status === "trialing") {
+          await grantIncludedCredits(db, workspaceId, planKey, subId, periodEnd);
+        }
       } catch (err) {
         // If workspace update fails we still want Stripe to know we got the event
         console.error("[stripe-webhook] failed to update workspace subscription", err);
@@ -116,6 +163,9 @@ async function dispatch(db: Db, stripe: Stripe, event: Stripe.Event): Promise<St
             subscriptionPlanKey: sub.metadata?.planKey ?? undefined,
           },
         });
+        if ((sub.status === "active" || sub.status === "trialing") && sub.metadata?.planKey) {
+          await grantIncludedCredits(db, ws.id, sub.metadata.planKey, sub.id, new Date((sub as any).current_period_end * 1000));
+        }
         return { status: "processed" };
       }
       await db.workspace.update({
@@ -126,6 +176,9 @@ async function dispatch(db: Db, stripe: Stripe, event: Stripe.Event): Promise<St
           subscriptionPlanKey: sub.metadata?.planKey ?? undefined,
         },
       });
+      if ((sub.status === "active" || sub.status === "trialing") && sub.metadata?.planKey) {
+        await grantIncludedCredits(db, workspaceId, sub.metadata.planKey, sub.id, new Date((sub as any).current_period_end * 1000));
+      }
       return { status: "processed" };
     }
 

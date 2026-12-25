@@ -315,7 +315,7 @@ export default function PricingPage() {
                       </a>
                     ) : (
                       <Link
-                        href="/auth/signin"
+                        href={plan.key === "free" ? "/auth/signin" : `/dashboard/usage?plan=${plan.key}`}
                         className="block text-center py-3 px-4 rounded-xl text-xs font-bold transition-all"
                         style={
                           isPro
