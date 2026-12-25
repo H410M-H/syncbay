@@ -507,6 +507,8 @@ import "./stacks.test.ts";
 import "./db-images.test.ts";
 // Signed proxied traffic, live-target check, container re-adoption (runner/src/proxy-auth.ts)
 import "./proxy-auth.test.ts";
+// Customer-traffic proxy robustness: retries, mid-body resets, HEAD/OPTIONS
+import "./proxy-robust.test.ts";
 
 test("RunnerDaemon: /health answers during a verbose hung build; oversized body is 413", async () => {
   const secret = "daemon-health-key";

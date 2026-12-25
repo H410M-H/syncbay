@@ -1,12 +1,49 @@
 # runner.syncbay.app only. Wildcard service TLS terminates at the Vercel edge,
 # which signs x-target-port requests to this runner (see README.md).
+{
+	# Customer traffic arrives here already TLS-terminated at Vercel; HTTP/3 on
+	# this hop only adds a UDP path that mobile networks in some regions drop,
+	# and browsers then stall before falling back. h1/h2 is the reliable pair.
+	servers {
+		protocols h1 h2
+	}
+}
+
 {$RUNNER_DOMAIN:runner.syncbay.app} {
 	tls {$RUNNER_TLS:admin@syncbay.app}
-	encode gzip
+	# zstd first (Chrome/Android), gzip fallback; skip tiny bodies where the
+	# framing costs more than it saves on a slow mobile link. Already-encoded
+	# upstream responses (Next.js br/gzip) pass through untouched.
+	encode zstd gzip {
+		minimum_length 256
+	}
 	request_body {
 		max_size 512MB
 	}
 	reverse_proxy 127.0.0.1:8080 {
 		flush_interval -1
+		# One upstream, but a dial/reset before any response byte is retried for
+		# idempotent methods only — a stale pooled connection or a daemon
+		# restart must not surface as Chrome's "This page couldn't load".
+		# Non-idempotent requests (build dispatch, customer POSTs) never replay.
+		lb_retries 2
+		lb_try_duration 5s
+		lb_try_interval 250ms
+		lb_retry_match {
+			method GET HEAD OPTIONS
+		}
+		transport http {
+			dial_timeout 5s
+			# The daemon bounds app header waits at 30s; give it margin, but do
+			# not let a hung upstream hold a browser request indefinitely.
+			response_header_timeout 60s
+			# Expire pooled connections before the daemon's 125s keep-alive, so
+			# Caddy never reuses a socket the daemon has already closed.
+			keepalive 90s
+			keepalive_idle_conns 32
+			keepalive_idle_conns_per_host 32
+			read_buffer 64KB
+			write_buffer 64KB
+		}
 	}
 }

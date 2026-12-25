@@ -103,6 +103,61 @@ export function sanitizeHealthPath(value: unknown): string | undefined {
 export const MAX_API_BODY_BYTES = 10 * 1024 * 1024;
 export const MAX_PROXY_BODY_BYTES = 64 * 1024 * 1024;
 export const BODY_READ_TIMEOUT_MS = 60_000;
+
+/**
+ * Customer-traffic proxy budgets. The path is browser → Vercel wildcard rewrite →
+ * runner Caddy (TLS) → this daemon → app container, often from a high-RTT mobile
+ * network, so every hop's idle timeout must expire in a known order: Caddy's
+ * upstream pool (90 s, deploy/aws/ec2/Caddyfile) closes first, then this server
+ * (125 s). The previous 5 s keep-alive meant Caddy routinely reused a socket the
+ * daemon had already closed; the resulting reset surfaced in Chrome as
+ * "This page couldn't load" while a fresh curl connection returned 200.
+ */
+export const PROXY_UPSTREAM_HEADER_TIMEOUT_MS = 30_000;
+export const PROXY_IDEMPOTENT_RETRIES = 2;
+const PROXY_RETRY_DELAYS_MS = [150, 400];
+const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+/** Connection-level failures that happen before any response byte: safe to replay idempotent requests. */
+const RETRYABLE_PROXY_ERRORS = new Set(["ECONNRESET", "ECONNREFUSED", "EPIPE", "ETIMEDOUT", "EAI_AGAIN"]);
+
+/**
+ * Shared keep-alive pool to app containers: a page load is dozens of asset
+ * requests, and a fresh TCP handshake per asset (previous behaviour, Node's
+ * default agent) multiplies latency and reset exposure on the last hop.
+ * Pooled sockets can still go stale (apps close idle sockets after ~5 s), which
+ * is why idempotent requests retry below instead of failing the page load.
+ */
+const proxyAgent = new http.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 1_000,
+  maxSockets: 64,
+  maxFreeSockets: 16,
+  timeout: 60_000,
+});
+
+/** Hop-by-hop headers (RFC 9110 §7.6.1) must never be forwarded by a proxy. */
+const HOP_BY_HOP_HEADERS = [
+  "connection",
+  "keep-alive",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "proxy-authorization",
+  "proxy-authenticate",
+];
+
+export function stripHopByHopHeaders(headers: http.IncomingHttpHeaders): http.OutgoingHttpHeaders {
+  const out: http.OutgoingHttpHeaders = { ...headers };
+  // Headers named by the Connection header are hop-by-hop too.
+  const named = String(headers["connection"] || "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  for (const name of [...HOP_BY_HOP_HEADERS, ...named]) delete out[name];
+  return out;
+}
 /** Persisted job logs are capped so the synchronous disk save stays small and fast. */
 export const MAX_PERSISTED_LOG_LINES = 1000;
 
@@ -248,9 +303,13 @@ export class RunnerDaemon {
       // Slow-loris / hung-socket budgets. /health is answered before any body read,
       // so these only bound clients that never finish sending a request; long-lived
       // SSE log streams and proxied responses are not cut by them.
-      this.server.headersTimeout = 15_000;
-      this.server.requestTimeout = 120_000;
-      this.server.keepAliveTimeout = 5_000;
+      // Caddy (the only client of this port in production) pools upstream
+      // connections for 90 s; keep ours open longer so it never reuses a
+      // socket we already closed — that race is a connection reset, which
+      // browsers show as a page that "couldn't load" (see proxy budgets above).
+      this.server.headersTimeout = 130_000;
+      this.server.requestTimeout = 300_000;
+      this.server.keepAliveTimeout = 125_000;
 
       this.server.on("error", (err) => {
         if (!this.isShuttingDown) reject(err);
@@ -379,24 +438,32 @@ export class RunnerDaemon {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Syncbay-Signature, X-Syncbay-Timestamp, X-Syncbay-Nonce");
 
+    // A request carrying x-target-port (or ?__sb_port=) is application traffic (edge proxy,
+    // control-plane health probe, cron): handled before the daemon's own routes, so `/health`
+    // reaches the app, not the daemon. It must be signed for that port and target a live app.
+    // This includes OPTIONS: a customer's CORS preflight belongs to their app, and answering
+    // it here (the old behaviour) broke cross-origin calls to deployed services.
+    const rawTarget = req.headers["x-target-port"] ?? url.searchParams.get("__sb_port") ?? undefined;
+    if (rawTarget !== undefined) {
+      return this.handleProxiedRequest(req, res, rawTarget);
+    }
+
     if (method === "OPTIONS") {
       res.writeHead(204);
       res.end();
       return;
     }
 
-    // A request carrying x-target-port (or ?__sb_port=) is application traffic (edge proxy,
-    // control-plane health probe, cron): handled before the daemon's own routes, so `/health`
-    // reaches the app, not the daemon. It must be signed for that port and target a live app.
-    const rawTarget = req.headers["x-target-port"] ?? url.searchParams.get("__sb_port") ?? undefined;
-    if (rawTarget !== undefined) {
-      return this.handleProxiedRequest(req, res, rawTarget);
-    }
-
     // Health Check Endpoint — answered before any body read and without touching
     // build state beyond counters, so it stays responsive while builds run.
-    if (pathname === "/health" && method === "GET") {
+    if (pathname === "/health" && (method === "GET" || method === "HEAD")) {
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      // HEAD probes (uptime monitors, load balancers) get headers only; this
+      // used to fall through to a 404, reading as "runner down".
+      if (method === "HEAD") {
+        res.end();
+        return;
+      }
       res.end(
         JSON.stringify({
           status: "ok",
@@ -555,65 +622,140 @@ export class RunnerDaemon {
   }
 
   private proxyRequest(req: http.IncomingMessage, res: http.ServerResponse, targetPort: number, body: string): void {
-    const options = {
-      hostname: '127.0.0.1',
-      port: targetPort,
-      path: req.url,
-      method: req.method,
-      headers: { ...req.headers }
-    };
+    const method = (req.method || "GET").toUpperCase();
+    const headers = stripHopByHopHeaders(req.headers);
     // remove headers that might cause issues
-    delete options.headers["host"];
-    delete options.headers["x-target-port"];
-    delete options.headers[PROXY_AUTH_HEADER];
+    delete headers["host"];
+    delete headers["x-target-port"];
+    delete headers[PROXY_AUTH_HEADER];
+    // The body is buffered, so its length is known exactly; a forwarded
+    // content-length from the edge can disagree after decompression and hang
+    // or truncate the upstream request.
+    if (body) headers["content-length"] = String(Buffer.byteLength(body));
+    else if (method === "GET" || method === "HEAD") delete headers["content-length"];
+    else headers["content-length"] = "0";
     // Never hand Syncbay session cookies to a customer app (they are scoped to .syncbay.app).
-    const cookie = String(options.headers["cookie"] || "")
+    const cookie = String(headers["cookie"] || "")
       .split(";")
       .map((part) => part.trim())
       .filter((part) => part && !/^(?:__Secure-|__Host-)?(?:next-auth\.|authjs\.)|^sb_staff/i.test(part.split("=")[0].trim()))
       .join("; ");
-    if (cookie) options.headers["cookie"] = cookie;
-    else delete options.headers["cookie"];
+    if (cookie) headers["cookie"] = cookie;
+    else delete headers["cookie"];
     const traffic = this.traffic.track(targetPort, Buffer.byteLength(body || ""), this.trafficIdentity);
 
-    const proxyReq = http.request(options, (proxyRes) => {
-      clearTimeout(upstreamTimer);
-      traffic.response(proxyRes.statusCode || 500);
-      proxyRes.on("data", (chunk: Buffer) => traffic.bytesOut(chunk.length));
-      res.writeHead(proxyRes.statusCode || 500, proxyRes.headers);
-      proxyRes.pipe(res, { end: true });
+    let attempt = 0;
+    let clientGone = false;
+    let activeReq: http.ClientRequest | null = null;
+    // Client went away: stop pulling from the app and stop retrying. (res, not
+    // req: req "close" also fires once the request body has been fully read.)
+    res.on("close", () => {
+      clientGone = true;
+      if (!res.writableEnded) activeReq?.destroy();
+    });
+    res.on("error", () => {
+      clientGone = true;
+      activeReq?.destroy();
     });
 
-    // Bound the wait for upstream response headers (a hung app must not pile up
-    // sockets on the daemon); streaming bodies after headers are not cut.
-    const upstreamTimer = setTimeout(() => {
-      proxyReq.destroy(new Error("upstream did not respond within 30s"));
-    }, 30_000);
-    upstreamTimer.unref?.();
-    // Client went away mid-response: stop pulling from the app. (res, not req:
-    // req "close" also fires once the request body has been fully read.)
-    res.on("close", () => {
-      clearTimeout(upstreamTimer);
-      if (!res.writableEnded) proxyReq.destroy();
-    });
-    proxyReq.on("error", (err) => {
-      clearTimeout(upstreamTimer);
+    const fail = (err: Error) => {
       traffic.failed();
+      if (clientGone || res.writableEnded) return;
+      if (res.headersSent) {
+        // Mid-body failure: the status line is already with the client, so the
+        // only honest answer is to cut the connection. The previous code called
+        // writeHead again here, which throws ERR_HTTP_HEADERS_SENT inside the
+        // error handler and took the whole daemon (every customer site) down.
+        res.destroy(err);
+        return;
+      }
       // Browsers get a page that retries on its own (the health monitor restarts crashed apps);
       // API clients keep the JSON error. 503 rather than 502 so CDNs pass the page through.
       if (String(req.headers["accept"] || "").includes("text/html")) {
-        res.writeHead(503, { "Content-Type": "text/html; charset=utf-8", "Retry-After": "15", "Cache-Control": "no-store" });
-        res.end(APP_UNAVAILABLE_PAGE);
+        res.writeHead(503, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Retry-After": "15",
+          "Cache-Control": "no-store",
+          "x-syncbay-proxy": "upstream_error",
+        });
+        res.end(method === "HEAD" ? undefined : APP_UNAVAILABLE_PAGE);
         return;
       }
-      res.writeHead(502, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Bad Gateway", message: err.message, targetPort }));
-    });
+      res.writeHead(502, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        "x-syncbay-proxy": "upstream_error",
+      });
+      res.end(method === "HEAD" ? undefined : JSON.stringify({ error: "Bad Gateway", message: err.message, targetPort }));
+    };
 
-    if (body) {
-      proxyReq.write(body);
-    }
-    proxyReq.end();
+    const runAttempt = () => {
+      if (clientGone) return;
+      const proxyReq = http.request(
+        {
+          hostname: "127.0.0.1",
+          port: targetPort,
+          path: req.url,
+          method,
+          headers,
+          agent: proxyAgent,
+        },
+        (proxyRes) => {
+          clearTimeout(upstreamTimer);
+          traffic.response(proxyRes.statusCode || 500);
+          proxyRes.on("data", (chunk: Buffer) => traffic.bytesOut(chunk.length));
+          // A reset mid-body must not crash the daemon (unhandled "error") or
+          // hang the client: cut the downstream connection so the browser
+          // retries instead of waiting on a truncated page forever.
+          proxyRes.on("error", (err) => {
+            if (!res.writableEnded) res.destroy(err);
+          });
+          proxyRes.on("aborted", () => {
+            if (!res.writableEnded) res.destroy(new Error("upstream aborted the response"));
+          });
+          if (!res.headersSent && !clientGone) {
+            res.writeHead(proxyRes.statusCode || 500, stripHopByHopHeaders(proxyRes.headers));
+          }
+          proxyRes.pipe(res, { end: true });
+        }
+      );
+      activeReq = proxyReq;
+
+      // Bound the wait for upstream response headers (a hung app must not pile up
+      // sockets on the daemon); streaming bodies after headers are not cut.
+      const upstreamTimer = setTimeout(() => {
+        const err = new Error(`upstream did not respond within ${PROXY_UPSTREAM_HEADER_TIMEOUT_MS / 1000}s`) as NodeJS.ErrnoException;
+        err.code = "SYNCBAY_UPSTREAM_TIMEOUT";
+        proxyReq.destroy(err);
+      }, PROXY_UPSTREAM_HEADER_TIMEOUT_MS);
+      upstreamTimer.unref?.();
+
+      proxyReq.on("error", (err: NodeJS.ErrnoException) => {
+        clearTimeout(upstreamTimer);
+        // Replay only when nothing reached the client, the method is idempotent,
+        // and the failure is connection-level (stale pooled socket, app
+        // restarting). This is the intermittent "page couldn't load" case: the
+        // same URL succeeds on a fresh connection a moment later.
+        const retryable =
+          !clientGone &&
+          !res.headersSent &&
+          IDEMPOTENT_METHODS.has(method) &&
+          attempt < PROXY_IDEMPOTENT_RETRIES &&
+          (RETRYABLE_PROXY_ERRORS.has(err.code || "") || /socket hang up/i.test(err.message));
+        if (retryable) {
+          const delay = PROXY_RETRY_DELAYS_MS[Math.min(attempt, PROXY_RETRY_DELAYS_MS.length - 1)];
+          attempt++;
+          setTimeout(runAttempt, delay).unref?.();
+          return;
+        }
+        fail(err);
+      });
+
+      if (body) proxyReq.write(body);
+      proxyReq.end();
+    };
+
+    runAttempt();
   }
 
   /**
