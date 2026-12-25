@@ -11,7 +11,7 @@ import * as http from "node:http";
 import test from "node:test";
 import { PortManager } from "../src/port-manager.ts";
 import { BuildPipeline, MockPipelineExecutor } from "../src/pipeline.ts";
-import { RunnerDaemon, stripHopByHopHeaders } from "../src/index.ts";
+import { normalizeAcceptEncoding, RunnerDaemon, stripHopByHopHeaders } from "../src/index.ts";
 import { PROXY_AUTH_HEADER, signProxyAuth } from "../src/proxy-auth.ts";
 
 const SECRET = "proxy-robust-test-key";
@@ -156,6 +156,42 @@ test("proxy: HEAD /health answers headers only; proxied OPTIONS reaches the app"
     assert.strictEqual(preflight.headers.get("access-control-allow-origin"), "https://example.com");
     await preflight.arrayBuffer();
     assert.deepStrictEqual(seen, ["OPTIONS"], "preflight reached the customer app, not the daemon");
+  } finally {
+    await new Promise((r) => app.close(r));
+    await daemon.stop();
+  }
+});
+
+test("normalizeAcceptEncoding pins upstream to gzip/identity, honours q=0 refusals", () => {
+  assert.strictEqual(normalizeAcceptEncoding("gzip, deflate, br, zstd"), "gzip, identity");
+  assert.strictEqual(normalizeAcceptEncoding("br, zstd"), "gzip, identity");
+  assert.strictEqual(normalizeAcceptEncoding(undefined), "gzip, identity");
+  assert.strictEqual(normalizeAcceptEncoding("gzip;q=0, br"), "identity");
+  assert.strictEqual(normalizeAcceptEncoding("identity;q=0, *;q=0.5"), "gzip");
+});
+
+test("proxy: browser br/zstd Accept-Encoding never reaches the customer app", async () => {
+  const { daemon, base, appPort, headers } = await startDaemon(36900);
+  const seen: Array<string | undefined> = [];
+  const app = await listenApp(appPort, (req, res) => {
+    seen.push(req.headers["accept-encoding"]);
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.end("app");
+  });
+  const get = (acceptEncoding: string) =>
+    new Promise<number>((resolve, reject) => {
+      const req = http.get(`${base}/`, { headers: { ...headers, "accept-encoding": acceptEncoding } }, (res) => {
+        res.resume();
+        res.on("end", () => resolve(res.statusCode || 0));
+      });
+      req.on("error", reject);
+    });
+  try {
+    // Chrome/Android advertises zstd+br; the Vercel rewrite hop in front of
+    // the runner cannot decode those bodies and drops them (empty page).
+    assert.strictEqual(await get("gzip, deflate, br, zstd"), 200);
+    assert.strictEqual(await get("gzip;q=0, br"), 200);
+    assert.deepStrictEqual(seen, ["gzip, identity", "identity"]);
   } finally {
     await new Promise((r) => app.close(r));
     await daemon.stop();

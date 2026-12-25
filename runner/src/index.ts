@@ -158,6 +158,32 @@ export function stripHopByHopHeaders(headers: http.IncomingHttpHeaders): http.Ou
   for (const name of [...HOP_BY_HOP_HEADERS, ...named]) delete out[name];
   return out;
 }
+
+/**
+ * The only content codings allowed on the runner → app hop.
+ *
+ * Customer traffic arrives through a Vercel edge rewrite, and Vercel cannot
+ * decode a zstd/br upstream body: it dropped the body and Chrome showed an
+ * empty "This page couldn't load" while curl returned 200. The control
+ * plane already normalizes Accept-Encoding to "gzip, identity"
+ * (src/lib/edge/forward-headers.ts) and Caddy encodes gzip only; repeating
+ * it here means a direct-to-runner request, or any ingress that forwards the
+ * browser's `gzip, deflate, br, zstd` verbatim, still cannot make a
+ * customer app (Next.js) answer br/zstd. An explicit `gzip;q=0` refusal is
+ * honoured with identity only.
+ */
+export function normalizeAcceptEncoding(value: string | string[] | undefined): string {
+  const header = Array.isArray(value) ? value.join(",") : value || "";
+  const refused = (coding: string) =>
+    header.split(",").some((part) => {
+      const [name, ...params] = part.split(";").map((s) => s.trim().toLowerCase());
+      return name === coding && params.some((p) => /^q=0(?:\.0+)?$/.test(p));
+    });
+  if (refused("gzip")) return "identity";
+  if (refused("identity")) return "gzip";
+  return "gzip, identity";
+}
+
 /** Persisted job logs are capped so the synchronous disk save stays small and fast. */
 export const MAX_PERSISTED_LOG_LINES = 1000;
 
@@ -624,6 +650,10 @@ export class RunnerDaemon {
   private proxyRequest(req: http.IncomingMessage, res: http.ServerResponse, targetPort: number, body: string): void {
     const method = (req.method || "GET").toUpperCase();
     const headers = stripHopByHopHeaders(req.headers);
+    // Pin upstream content negotiation to gzip/identity (see
+    // normalizeAcceptEncoding): br/zstd bodies are dropped by the Vercel
+    // rewrite hop in front of this runner.
+    headers["accept-encoding"] = normalizeAcceptEncoding(req.headers["accept-encoding"]);
     // remove headers that might cause issues
     delete headers["host"];
     delete headers["x-target-port"];

@@ -11,10 +11,15 @@
 
 {$RUNNER_DOMAIN:runner.syncbay.app} {
 	tls {$RUNNER_TLS:admin@syncbay.app}
-	# zstd first (Chrome/Android), gzip fallback; skip tiny bodies where the
-	# framing costs more than it saves on a slow mobile link. Already-encoded
-	# upstream responses (Next.js br/gzip) pass through untouched.
-	encode zstd gzip {
+	# gzip ONLY on this hop. Customer traffic reaches Caddy through the
+	# Vercel edge rewrite, and Vercel cannot decode a zstd/br upstream body:
+	# it dropped the body and Chrome showed an empty "page couldn't load"
+	# while curl (which negotiates differently) returned 200. The control
+	# plane and runner daemon also normalize Accept-Encoding to
+	# "gzip, identity" so customer apps cannot answer br/zstd themselves;
+	# Vercel re-encodes for the browser on the last hop. Skip tiny bodies
+	# where the framing costs more than it saves on a slow mobile link.
+	encode gzip {
 		minimum_length 256
 	}
 	request_body {
