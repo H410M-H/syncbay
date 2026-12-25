@@ -72,7 +72,7 @@ test("artifact reuse: same-commit redeploy retags the existing image and skips d
     onLog: (l) => logs.push(l),
   } as any);
   assert.strictEqual(result.success, true, result.error);
-  assert.ok(!exec.commands.some((c) => c.startsWith("docker build")), `no build ran: ${exec.commands.join(" | ")}`);
+  assert.ok(!exec.commands.some((c) => (c.startsWith("docker build -t") || c.startsWith("docker buildx build"))), `no build ran: ${exec.commands.join(" | ")}`);
   assert.ok(exec.commands.some((c) => c.includes("docker tag syncbay-web:sha-abcdef123456")));
   assert.match(logs.join("\n"), /Reusing existing image .* skipping build/);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -97,7 +97,7 @@ test("clean rebuild never reuses the artifact", async () => {
     workDir: dir,
   } as any);
   assert.strictEqual(result.success, true, result.error);
-  const build = exec.commands.find((c) => c.startsWith("docker build"))!;
+  const build = exec.commands.find((c) => (c.startsWith("docker build -t") || c.startsWith("docker buildx build")))!;
   assert.ok(build.includes("--no-cache"), build);
   assert.ok(!build.includes("type=local"), "clean rebuild bypasses the local layer cache");
   fs.rmSync(dir, { recursive: true, force: true });

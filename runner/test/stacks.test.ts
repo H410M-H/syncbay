@@ -439,7 +439,7 @@ test("stacks pipeline: auto builds a detected stack with the generated Dockerfil
   assert.strictEqual(result.strategy, "template");
   assert.strictEqual(result.stack, "python/FastAPI");
   assert.strictEqual(result.containerPort, 8000, "the stack's port is used when the service sets none");
-  const build = exec.commands.find((c) => c.startsWith("docker build"))!;
+  const build = exec.commands.find((c) => (c.startsWith("docker build -t") || c.startsWith("docker buildx build")))!;
   assert.ok(build.includes(`-f '${path.join(dir, "Dockerfile.syncbay")}'`), build);
   assert.ok(build.includes("--network host"));
   assert.ok(exec.commands.some((c) => c.startsWith("docker run") && c.includes(":8000 ")));
@@ -468,7 +468,7 @@ test("stacks pipeline: a forced builder that cannot run fails clearly", async ()
   const result = await runMock(exec, { workDir: dir, environmentVariables: { SYNCBAY_BUILDER: "dockerfile" } });
   assert.strictEqual(result.success, false);
   assert.match(result.error || "", /SYNCBAY_BUILDER=dockerfile, but there is no Dockerfile/);
-  assert.ok(!exec.commands.some((c) => c.startsWith("docker build")));
+  assert.ok(!exec.commands.some((c) => (c.startsWith("docker build -t") || c.startsWith("docker buildx build"))));
 });
 
 test("stacks pipeline: a user Dockerfile wins in auto mode", async () => {
@@ -478,7 +478,7 @@ test("stacks pipeline: a user Dockerfile wins in auto mode", async () => {
   const result = await runMock(exec, { workDir: dir, onLog: (l: string) => logs.push(l) });
   assert.strictEqual(result.success, true, result.error);
   assert.strictEqual(result.strategy, "dockerfile");
-  const build = exec.commands.find((c) => c.startsWith("docker build"))!;
+  const build = exec.commands.find((c) => (c.startsWith("docker build -t") || c.startsWith("docker buildx build")))!;
   assert.ok(build.includes(`'${path.join(dir, "Dockerfile")}'`) && !build.includes("Dockerfile.syncbay"), build);
   assert.match(logs.join("\n"), /set SYNCBAY_BUILDER=template/);
   const forced = await runMock(exec, { workDir: dir, environmentVariables: { SYNCBAY_BUILDER: "template" } });
