@@ -184,6 +184,67 @@ export function normalizeAcceptEncoding(value: string | string[] | undefined): s
   return "gzip, identity";
 }
 
+/**
+ * Internal routing params that must never reach a customer app or a browser.
+ *
+ * The control plane used to add ?__sb_port=<port> to the runner rewrite and
+ * this daemon forwarded req.url verbatim, so the app saw the internal port
+ * in its own URL. A Next.js app canonicalises RSC requests with a 307 that
+ * preserves the query string, leaking /?__sb_port=10004&_rsc=… to the
+ * browser; the client router then hard-navigated/looped on that URL and
+ * Chrome showed "This page couldn't load" ~2 s after the styled page
+ * rendered, while every asset returned 200 to curl. The edge no longer adds
+ * the param (the signed x-target-port header carries it), and stripping it
+ * here too covers older control planes and direct signed requests. Other
+ * params keep their raw encoding and order.
+ */
+const INTERNAL_PROXY_PARAMS = new Set(["__sb_port", "__sb_host"]);
+
+export function stripInternalProxyParams(pathWithQuery: string): string {
+  const q = pathWithQuery.indexOf("?");
+  if (q === -1) return pathWithQuery;
+  const path = pathWithQuery.slice(0, q);
+  const kept = pathWithQuery
+    .slice(q + 1)
+    .split("&")
+    .filter((pair) => {
+      if (!pair) return false;
+      const key = pair.split("=", 1)[0];
+      let decoded = key;
+      try {
+        decoded = decodeURIComponent(key.replace(/\+/g, " "));
+      } catch {
+        /* keep raw key */
+      }
+      return !INTERNAL_PROXY_PARAMS.has(decoded);
+    });
+  return kept.length ? `${path}?${kept.join("&")}` : path;
+}
+
+/**
+ * A redirect Location from a customer app, made safe for the browser:
+ * internal params are stripped, and an absolute URL pointing at the app's
+ * own loopback address/port (apps that build redirects from their listen
+ * address) becomes relative so it stays on the public service host instead
+ * of sending the browser to 127.0.0.1:<port>. Genuine external redirects
+ * keep their origin.
+ */
+export function sanitizeProxyLocation(location: string, targetPort: number): string {
+  const trimmed = location.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return stripInternalProxyParams(trimmed);
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return stripInternalProxyParams(trimmed);
+  }
+  const host = parsed.hostname.toLowerCase();
+  const internal =
+    host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]" || parsed.port === String(targetPort);
+  const pathWithQuery = stripInternalProxyParams(`${parsed.pathname}${parsed.search}`);
+  return internal ? `${pathWithQuery}${parsed.hash}` : `${parsed.origin}${pathWithQuery}${parsed.hash}`;
+}
+
 /** Persisted job logs are capped so the synchronous disk save stays small and fast. */
 export const MAX_PERSISTED_LOG_LINES = 1000;
 
@@ -658,6 +719,10 @@ export class RunnerDaemon {
     delete headers["host"];
     delete headers["x-target-port"];
     delete headers[PROXY_AUTH_HEADER];
+    // Internal routing metadata, not app input: the upstream URL/port would
+    // otherwise be visible to (and reflectable by) customer code.
+    delete headers["x-syncbay-port"];
+    delete headers["x-syncbay-upstream"];
     // The body is buffered, so its length is known exactly; a forwarded
     // content-length from the edge can disagree after decompression and hang
     // or truncate the upstream request.
@@ -725,7 +790,10 @@ export class RunnerDaemon {
         {
           hostname: "127.0.0.1",
           port: targetPort,
-          path: req.url,
+          // Never forward ?__sb_port/__sb_host: the app must see only the
+          // public URL, or its redirects (Next RSC canonicalisation) leak
+          // the internal port back to the browser. See stripInternalProxyParams.
+          path: stripInternalProxyParams(req.url || "/"),
           method,
           headers,
           agent: proxyAgent,
@@ -744,7 +812,12 @@ export class RunnerDaemon {
             if (!res.writableEnded) res.destroy(new Error("upstream aborted the response"));
           });
           if (!res.headersSent && !clientGone) {
-            res.writeHead(proxyRes.statusCode || 500, stripHopByHopHeaders(proxyRes.headers));
+            const responseHeaders = stripHopByHopHeaders(proxyRes.headers);
+            // Redirects must not leak internal params or the app's loopback
+            // address/port to the browser (see sanitizeProxyLocation).
+            const location = responseHeaders["location"];
+            if (typeof location === "string") responseHeaders["location"] = sanitizeProxyLocation(location, targetPort);
+            res.writeHead(proxyRes.statusCode || 500, responseHeaders);
           }
           proxyRes.pipe(res, { end: true });
         }

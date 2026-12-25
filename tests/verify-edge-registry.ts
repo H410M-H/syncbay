@@ -255,7 +255,7 @@ async function run() {
     const remoteProxy = await proxy(req("native-remote-production.syncbay.app"));
     const remoteRewrite = remoteProxy.headers.get("x-middleware-rewrite") || "";
     assert.ok(remoteRewrite.startsWith("https://runner.example.test/"), `remote proc_ traffic must use the runner, got ${remoteRewrite}`);
-    assert.ok(remoteRewrite.includes("__sb_port=10012"), "remote proc_ traffic must preserve the assigned port");
+    assert.ok(!remoteRewrite.includes("__sb_port"), "assigned port travels in the signed header, never the URL (RSC redirects leaked it to browsers)");
     delete process.env.RUNNER_URL;
 
     const shop = await resolveServiceRoute("SHOP.example.com");

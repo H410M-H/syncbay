@@ -11,7 +11,7 @@ import * as http from "node:http";
 import test from "node:test";
 import { PortManager } from "../src/port-manager.ts";
 import { BuildPipeline, MockPipelineExecutor } from "../src/pipeline.ts";
-import { normalizeAcceptEncoding, RunnerDaemon, stripHopByHopHeaders } from "../src/index.ts";
+import { normalizeAcceptEncoding, RunnerDaemon, sanitizeProxyLocation, stripHopByHopHeaders, stripInternalProxyParams } from "../src/index.ts";
 import { PROXY_AUTH_HEADER, signProxyAuth } from "../src/proxy-auth.ts";
 
 const SECRET = "proxy-robust-test-key";
@@ -192,6 +192,50 @@ test("proxy: browser br/zstd Accept-Encoding never reaches the customer app", as
     assert.strictEqual(await get("gzip, deflate, br, zstd"), 200);
     assert.strictEqual(await get("gzip;q=0, br"), 200);
     assert.deepStrictEqual(seen, ["gzip, identity", "identity"]);
+  } finally {
+    await new Promise((r) => app.close(r));
+    await daemon.stop();
+  }
+});
+
+test("stripInternalProxyParams removes only internal params, keeps raw order/encoding", () => {
+  assert.strictEqual(stripInternalProxyParams("/?__sb_port=10004&_rsc=abc"), "/?_rsc=abc");
+  assert.strictEqual(stripInternalProxyParams("/cart?x=1&__sb_host=a.syncbay.app&y=%2F"), "/cart?x=1&y=%2F");
+  assert.strictEqual(stripInternalProxyParams("/?__sb_port=10004"), "/");
+  assert.strictEqual(stripInternalProxyParams("/plain"), "/plain");
+  assert.strictEqual(stripInternalProxyParams("/?_rsc=abc"), "/?_rsc=abc");
+});
+
+test("sanitizeProxyLocation strips internal params and internalises loopback redirects", () => {
+  assert.strictEqual(sanitizeProxyLocation("/?__sb_port=10004&_rsc=abc", 10004), "/?_rsc=abc");
+  assert.strictEqual(sanitizeProxyLocation("http://127.0.0.1:10004/login?next=%2F&__sb_port=10004", 10004), "/login?next=%2F");
+  assert.strictEqual(sanitizeProxyLocation("https://example.com/cb?__sb_port=10004&ok=1", 10004), "https://example.com/cb?ok=1");
+  assert.strictEqual(sanitizeProxyLocation("/dashboard", 10004), "/dashboard");
+});
+
+test("proxy: app never sees __sb_port; RSC-style redirect Location does not leak it", async () => {
+  const { daemon, base, appPort, headers } = await startDaemon(37100);
+  const seen: Array<{ url?: string; port?: string; upstream?: string }> = [];
+  const app = await listenApp(appPort, (req, res) => {
+    seen.push({ url: req.url, port: req.headers["x-syncbay-port"] as string, upstream: req.headers["x-syncbay-upstream"] as string });
+    if ((req.url || "").includes("_rsc=")) {
+      // Next.js RSC canonicalisation: 307 preserving the query it received.
+      res.writeHead(307, { Location: req.url || "/" });
+      res.end();
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.end("app");
+  });
+  try {
+    const r = await fetch(`${base}/?__sb_port=${appPort}&__sb_host=web.syncbay.app&_rsc=abc`, {
+      headers: { ...headers, "x-syncbay-port": String(appPort), "x-syncbay-upstream": "https://runner.example.test" },
+      redirect: "manual",
+    });
+    assert.strictEqual(r.status, 307);
+    assert.strictEqual(r.headers.get("location"), "/?_rsc=abc", "no internal port in browser-visible redirect");
+    await r.arrayBuffer();
+    assert.deepStrictEqual(seen, [{ url: "/?_rsc=abc", port: undefined, upstream: undefined }]);
   } finally {
     await new Promise((r) => app.close(r));
     await daemon.stop();
