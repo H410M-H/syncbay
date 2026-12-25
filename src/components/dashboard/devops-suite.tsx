@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { trpc } from "@/lib/trpc-client";
+import { pushToast, confirmAction } from "@/components/ui/toast";
 
 interface DevOpsSuiteProps {
   serviceId: string;
@@ -178,7 +179,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
       await refetchCrons();
       setTimeout(() => setCronActionMsg(null), 3000);
     } catch (err: any) {
-      alert(`Failed to create cron: ${err.message}`);
+      pushToast("error", `Failed to create cron: ${err.message}`);
     }
   };
 
@@ -189,7 +190,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
       await refetchCrons();
       setTimeout(() => setCronActionMsg(null), 4000);
     } catch (err: any) {
-      alert(`Trigger failed: ${err.message}`);
+      pushToast("error", `Trigger failed: ${err.message}`);
     }
   };
 
@@ -198,17 +199,17 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
       await toggleCronMutation.mutateAsync({ cronId, enabled: !currentEnabled });
       await refetchCrons();
     } catch (err: any) {
-      alert(`Toggle failed: ${err.message}`);
+      pushToast("error", `Toggle failed: ${err.message}`);
     }
   };
 
   const handleDeleteCron = async (cronId: string) => {
-    if (!confirm("Are you sure you want to delete this scheduled cron job?")) return;
+    if (!(await confirmAction("Are you sure you want to delete this scheduled cron job?"))) return;
     try {
       await deleteCronMutation.mutateAsync({ cronId });
       await refetchCrons();
     } catch (err: any) {
-      alert(`Delete failed: ${err.message}`);
+      pushToast("error", `Delete failed: ${err.message}`);
     }
   };
 
@@ -222,7 +223,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
       await refetchWaf();
       setTimeout(() => setWafSavedMsg(null), 3000);
     } catch (err: any) {
-      alert(`Failed to update WAF: ${err.message}`);
+      pushToast("error", `Failed to update WAF: ${err.message}`);
     }
   };
 
@@ -238,7 +239,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
       setIpToAdd("");
       await refetchWaf();
     } catch (err: any) {
-      alert(`Failed to add IP: ${err.message}`);
+      pushToast("error", `Failed to add IP: ${err.message}`);
     }
   };
 
@@ -251,7 +252,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
       });
       await refetchWaf();
     } catch (err: any) {
-      alert(`Failed to remove IP: ${err.message}`);
+      pushToast("error", `Failed to remove IP: ${err.message}`);
     }
   };
 
@@ -263,12 +264,12 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
       setCanaryStatusMsg(`Canary traffic split adjusted to ${w}% (Stable: ${100 - w}%)`);
       setTimeout(() => setCanaryStatusMsg(null), 3000);
     } catch (err: any) {
-      alert(`Failed to update weight: ${err.message}`);
+      pushToast("error", `Failed to update weight: ${err.message}`);
     }
   };
 
   const handlePromoteCanary = async () => {
-    if (!confirm("Promote canary deployment to 100% full production traffic?")) return;
+    if (!(await confirmAction("Promote canary deployment to 100% full production traffic?"))) return;
     try {
       await promoteCanaryMutation.mutateAsync({ serviceId });
       await refetchCanary();
@@ -276,12 +277,12 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
       setCanaryStatusMsg("Canary promoted to 100% Production!");
       setTimeout(() => setCanaryStatusMsg(null), 3500);
     } catch (err: any) {
-      alert(`Promote failed: ${err.message}`);
+      pushToast("error", `Promote failed: ${err.message}`);
     }
   };
 
   const handleRollbackCanary = async () => {
-    if (!confirm("Trigger immediate emergency rollback to stable deployment?")) return;
+    if (!(await confirmAction("Trigger immediate emergency rollback to stable deployment?"))) return;
     try {
       await rollbackCanaryMutation.mutateAsync({ serviceId });
       await refetchCanary();
@@ -289,7 +290,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
       setCanaryStatusMsg("Emergency Rollback Executed: 100% traffic shifted to stable deployment.");
       setTimeout(() => setCanaryStatusMsg(null), 3500);
     } catch (err: any) {
-      alert(`Rollback failed: ${err.message}`);
+      pushToast("error", `Rollback failed: ${err.message}`);
     }
   };
 
@@ -885,7 +886,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
                     <button
                       onClick={() => {
                         navigator.clipboard.writeText(diagnosticReport.automatedFixCommand!);
-                        alert("Fix command copied to clipboard!");
+                        pushToast("success", "Fix command copied to clipboard!");
                       }}
                       className="btn btn-secondary btn-sm"
                     >
@@ -950,7 +951,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
               </div>
 
               <button
-                onClick={() => alert("Framework configurations and environment presets applied successfully!")}
+                onClick={() => pushToast("success", "Framework configurations and environment presets applied successfully!")}
                 className="btn btn-primary btn-sm"
               >
                 ✓ Apply Recommended Configurations

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { trpc } from "@/lib/trpc-client";
 import { useDashboard } from "../dashboard-shell";
 import { BackButton } from "@/components/ui/back-button";
+import { pushToast, confirmAction } from "@/components/ui/toast";
 
 function BucketPanel({ bucketId, endpoint }: { bucketId: string; endpoint?: string | null }) {
   const { data, isLoading, error, refetch } = trpc.bucket.listObjects.useQuery({ bucketId, limit: 50 });
@@ -149,14 +150,14 @@ export default function BucketsPage() {
       });
       setGeneratedPresignedUrl(res.url);
     } catch (err: any) {
-      alert(err.message || "Failed to generate presigned URL");
+      pushToast("error", err.message || "Failed to generate presigned URL");
     } finally {
       setGeneratingUrl(false);
     }
   };
 
   const handleDelete = async (bucketId: string) => {
-    if (!confirm("Are you sure you want to delete this storage bucket? All files will be purged.")) {
+    if (!(await confirmAction("Are you sure you want to delete this storage bucket? All files will be purged."))) {
       return;
     }
     setDeletingId(bucketId);
@@ -164,7 +165,7 @@ export default function BucketsPage() {
       await deleteMutation.mutateAsync({ bucketId });
       await refetchBuckets();
     } catch (err: any) {
-      alert(err.message || "Failed to delete bucket");
+      pushToast("error", err.message || "Failed to delete bucket");
     } finally {
       setDeletingId(null);
     }

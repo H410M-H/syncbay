@@ -102,3 +102,47 @@ export function ToastStack({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: 
     </div>
   );
 }
+
+/** Global toast/confirm bus so any dashboard component can notify without alert()/confirm(). */
+type ConfirmRequest = { message: string; resolve: (ok: boolean) => void };
+let toastListener: ((tone: ToastTone, message: string) => void) | null = null;
+let confirmListener: ((req: ConfirmRequest) => void) | null = null;
+
+export function pushToast(tone: ToastTone, message: string) {
+  if (toastListener) toastListener(tone, message);
+}
+export function confirmAction(message: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (!confirmListener) return resolve(false);
+    confirmListener({ message, resolve });
+  });
+}
+
+export function ToastHost() {
+  const { toasts, push, dismiss } = useToasts();
+  const [confirmReq, setConfirmReq] = useState<ConfirmRequest | null>(null);
+  useEffect(() => {
+    toastListener = push;
+    confirmListener = (req) => setConfirmReq(req);
+    return () => { toastListener = null; confirmListener = null; };
+  }, [push]);
+  const answer = (ok: boolean) => { confirmReq?.resolve(ok); setConfirmReq(null); };
+  return (
+    <>
+      <ToastStack toasts={toasts} onDismiss={dismiss} />
+      {confirmReq && (
+        <div role="dialog" aria-modal="true" aria-label="Confirm action"
+          style={{ position: "fixed", inset: 0, zIndex: 1200, background: "rgba(0,0,0,0.7)", display: "grid", placeItems: "center", padding: "16px" }}
+          onClick={() => answer(false)}>
+          <div className="card" style={{ width: "100%", maxWidth: "420px" }} onClick={(e) => e.stopPropagation()}>
+            <p style={{ margin: "0 0 16px", lineHeight: 1.5 }}>{confirmReq.message}</p>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", flexWrap: "wrap" }}>
+              <button type="button" className="btn btn-secondary" autoFocus onClick={() => answer(false)}>Cancel</button>
+              <button type="button" className="btn btn-danger" onClick={() => answer(true)}>Confirm</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

@@ -8,6 +8,8 @@ import { trpc } from "@/lib/trpc-client";
 import { primaryServiceHostname } from "@/lib/domains/service-hosts";
 import { useDashboard } from "../../dashboard-shell";
 import { BackButton } from "@/components/ui/back-button";
+import { pushToast, confirmAction } from "@/components/ui/toast";
+import { classifyHostname } from "@/lib/domains/alias";
 
 export default function ServiceDetailsPage(props: { params: Promise<{ id: string }> }) {
   const params = use(props.params);
@@ -34,7 +36,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
       await triggerDeployMutation.mutateAsync({ serviceId, commitMessage: "Manual deploy from service page" });
       await refetch();
     } catch (e: any) {
-      alert(`Deploy failed: ${e.message}`);
+      pushToast("error", `Deploy failed: ${e.message}`);
     } finally {
       setTriggeringDeploy(false);
     }
@@ -61,6 +63,8 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
   const handleAddDomain = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newHostname.trim()) return;
+    const classified = classifyHostname(newHostname);
+    if (classified.kind === "invalid") { pushToast("error", classified.reason); return; }
     try {
       setAddingDomain(true);
       await createDomainMutation.mutateAsync({ serviceId, hostname: newHostname.trim() });
@@ -68,7 +72,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
       refetchDomains();
       refetch();
     } catch (err: any) {
-      alert(`Failed to add custom domain: ${err.message}`);
+      pushToast("error", err.message || "Failed to add domain");
     } finally {
       setAddingDomain(false);
     }
@@ -80,26 +84,26 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
       const res = await verifyDomainMutation.mutateAsync({ domainId });
       refetchDomains();
       if (res.status === "ACTIVE") {
-        alert(res.cloudflareConfigured ? "Domain verified! SSL certificate is active." : "Domain verified via DNS.");
+        pushToast("success", res.cloudflareConfigured ? "Domain verified! SSL certificate is active." : "Domain verified via DNS.");
       } else {
         const details = res.errors?.length ? `\n\n${res.errors.join("\n")}` : "";
-        alert(`Domain status: ${res.status}. Please check your DNS records and try again in a few moments.${details}`);
+        pushToast("error", `Domain status: ${res.status}. Please check your DNS records and try again in a few moments.${details}`);
       }
     } catch (err: any) {
-      alert(`Verification failed: ${err.message}`);
+      pushToast("error", `Verification failed: ${err.message}`);
     } finally {
       setVerifyingDomainId(null);
     }
   };
 
   const handleDeleteDomain = async (domainId: string, hostname: string) => {
-    if (!confirm(`Are you sure you want to remove ${hostname}?`)) return;
+    if (!(await confirmAction(`Are you sure you want to remove ${hostname}?`))) return;
     try {
       await deleteDomainMutation.mutateAsync({ domainId });
       refetchDomains();
       refetch();
     } catch (err: any) {
-      alert(`Failed to remove domain: ${err.message}`);
+      pushToast("error", `Failed to remove domain: ${err.message}`);
     }
   };
 
@@ -109,7 +113,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
       await updateServiceMutation.mutateAsync({ serviceId, autoDeployOnPush: enabled });
       await refetch();
     } catch (err: any) {
-      alert(`Failed to update GitHub deployment mode: ${err.message}`);
+      pushToast("error", `Failed to update GitHub deployment mode: ${err.message}`);
     } finally {
       setUpdatingDeployMode(false);
     }
@@ -121,7 +125,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
       refetch();
       setViewLogsDeployId(deploymentId);
     } catch (e: any) {
-      alert(`Redeploy failed: ${e.message}`);
+      pushToast("error", `Redeploy failed: ${e.message}`);
     }
   };
 
@@ -674,7 +678,7 @@ function LogsModal({
             onClick={() => {
               const text = filteredLogs.map((l) => `[${l.timestamp}] [${l.stream}] ${l.message}`).join("\n");
               navigator.clipboard.writeText(text);
-              alert("Copied logs to clipboard");
+              pushToast("success", "Copied logs to clipboard");
             }}
             className="btn btn-ghost btn-sm"
             style={{ fontSize: "0.75rem" }}

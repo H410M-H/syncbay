@@ -15,6 +15,7 @@ import { registerServiceRouteAsync, removeServiceRouteAsync } from "@/lib/edge/s
 import { resolveDomainUpstream } from "@/lib/edge/domain-upstream";
 import { requestTunnelReload } from "@/lib/tunnel/tunnel-sync";
 import { assertCustomDomainsAllowed } from "@/lib/billing/plan-limits";
+import { classifyHostname } from "@/lib/domains/alias";
 
 export const domainRouter = createTRPCRouter({
   /**
@@ -44,7 +45,7 @@ export const domainRouter = createTRPCRouter({
 
       return domains.map((d) => ({
         ...d,
-        verificationRecords: d.isGenerated ? null : generateVerificationRecords(d.hostname),
+        verificationRecords: d.isGenerated || d.hostname.endsWith(".syncbay.app") ? null : generateVerificationRecords(d.hostname),
       }));
     }),
 
@@ -74,16 +75,9 @@ export const domainRouter = createTRPCRouter({
         });
       }
 
-      if (
-        cleanHostname === "syncbay.app" ||
-        cleanHostname.endsWith(".syncbay.app") ||
-        cleanHostname === "localhost" ||
-        cleanHostname.endsWith(".localhost")
-      ) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "Cannot register syncbay.app or localhost subdomains as custom domains",
-        });
+      const classified = classifyHostname(cleanHostname);
+      if (classified.kind === "invalid") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: classified.reason });
       }
 
       const service = await ctx.db.service.findFirst({
@@ -107,6 +101,40 @@ export const domainRouter = createTRPCRouter({
       });
 
       if (!service) throw new TRPCError({ code: "NOT_FOUND", message: "Service not found" });
+
+      // Platform alias (dev-portfolio.syncbay.app): route it to this service
+      // immediately. No DNS verification, Cloudflare hostname, or custom-domain
+      // plan allowance — the wildcard already reaches the control plane.
+      if (classified.kind === "platform-alias") {
+        const holder = await ctx.db.domain.findUnique({ where: { hostname: cleanHostname } });
+        if (holder && holder.serviceId !== input.serviceId) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: `"${cleanHostname}" is already used by another service. Choose a different subdomain.`,
+          });
+        }
+        const alias = holder
+          ? await ctx.db.domain.update({
+              where: { id: holder.id },
+              data: { status: "ACTIVE", verifiedAt: holder.verifiedAt ?? new Date() },
+            })
+          : await ctx.db.domain.create({
+              data: {
+                serviceId: input.serviceId,
+                hostname: cleanHostname,
+                isGenerated: false,
+                status: "ACTIVE",
+                verifiedAt: new Date(),
+              },
+            });
+        const upstream = await resolveDomainUpstream(service as any).catch(() => null);
+        if (upstream) {
+          await registerServiceRouteAsync(alias.hostname, upstream.targetPort, upstream.status, upstream.upstreamUrl, upstream.isLocal).catch(() => null);
+        }
+        await requestTunnelReload(`domain:${alias.hostname}:alias`).catch(() => null);
+        return { ...alias, verificationRecords: null, cfRecord: null, kind: "platform-alias" as const };
+      }
+
       await assertCustomDomainsAllowed(ctx.db, service.environment.project.workspaceId);
 
       // DR-06: Hostname must be globally unique
@@ -149,6 +177,7 @@ export const domainRouter = createTRPCRouter({
         ...domain,
         verificationRecords: verification,
         cfRecord,
+        kind: "custom" as const,
       };
     }),
 

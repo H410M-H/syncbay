@@ -10,6 +10,7 @@ import { SUBSCRIPTION_PLANS, USAGE_RATES_CENTS, formatRateDollars } from "@/lib/
 import { StripeCardSetup } from "@/components/billing/stripe-card-setup";
 import { CreditTopUpModal } from "@/components/billing/credit-top-up-modal";
 import type { CreditPackKey } from "@/lib/billing/polar-products";
+import { pushToast, confirmAction } from "@/components/ui/toast";
 
 export default function UsagePage() {
   const dashboard = useDashboard();
@@ -156,7 +157,7 @@ export default function UsagePage() {
 
   const handleRemoveCard = async (methodId: string, last4: string) => {
     if (!workspaceId) return;
-    if (!confirm(`Are you sure you want to remove card ending in •••• ${last4}?`)) return;
+    if (!(await confirmAction(`Are you sure you want to remove card ending in •••• ${last4}?`))) return;
 
     try {
       await removeCardMutation.mutateAsync({ workspaceId, paymentMethodId: methodId });
@@ -373,7 +374,7 @@ export default function UsagePage() {
           </div>
           {subscription?.hasSubscription && canManageBilling && (
             <button type="button" className="btn btn-secondary btn-sm" disabled={cancelSubMutation.isPending}
-              onClick={() => { if (workspaceId && confirm("Cancel subscription at period end?")) cancelSubMutation.mutate({ workspaceId }); }}>
+              onClick={async () => { if (workspaceId && (await confirmAction("Cancel subscription at period end?"))) cancelSubMutation.mutate({ workspaceId }); }}>
               {cancelSubMutation.isPending ? "Cancelling…" : "Cancel at period end"}
             </button>
           )}
