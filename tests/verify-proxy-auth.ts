@@ -97,7 +97,7 @@ async function run() {
     const rewrite = new URL(res.headers.get("x-middleware-rewrite") || "");
     assert.strictEqual(rewrite.origin, "https://runner.example.test");
     assert.strictEqual(rewrite.pathname, "/cart");
-    assert.deepStrictEqual(rewrite.searchParams.getAll("__sb_port"), ["10555"], "visitor __sb_port replaced");
+    assert.deepStrictEqual(rewrite.searchParams.getAll("__sb_port"), [], "no __sb_port in rewrite URL (signed header carries the port; query leaked into browser via RSC redirects)");
     assert.strictEqual(rewrite.searchParams.get("x"), "1");
     const fwd = forwardedHeaders(res);
     assert.strictEqual(fwd.get("x-target-port"), "10555");

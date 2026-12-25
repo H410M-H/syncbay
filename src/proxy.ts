@@ -287,7 +287,14 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
           const proxyHeaders = viaRunner ? await runnerProxyHeaders(targetPort) : { "x-target-port": String(targetPort) };
           for (const [name, value] of Object.entries(proxyHeaders)) requestHeaders.set(name, value);
           requestHeaders.set("x-syncbay-port", String(targetPort));
-          target.searchParams.set("__sb_port", String(targetPort));
+          // The port travels in the signed x-target-port header only, never in
+          // the query string: the runner forwarded ?__sb_port= to the app, and
+          // a Next.js app's RSC canonicalisation redirect preserved it into
+          // the browser URL (/?__sb_port=10004&_rsc=…), leaking the internal
+          // port and sending the client router into a redirect/hard-nav loop
+          // that surfaced as Chrome "This page couldn't load" ~2 s after the
+          // styled page rendered. The signed header is proof enough — a
+          // query-only request without it is refused by the runner anyway.
         }
 
         const rewritten = NextResponse.rewrite(target, {
