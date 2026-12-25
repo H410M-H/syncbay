@@ -5,6 +5,7 @@ import { trpc } from "@/lib/trpc-client";
 import { WorkspaceRole } from "@prisma/client";
 import { useDashboard } from "../dashboard-shell";
 import { BackButton } from "@/components/ui/back-button";
+import { pushToast, confirmAction } from "@/components/ui/toast";
 
 export default function MembersPage() {
   const dashboard = useDashboard();
@@ -78,13 +79,13 @@ export default function MembersPage() {
       });
       await refetchWorkspaces();
     } catch (err: any) {
-      alert(`Failed to update role: ${err.message}`);
+      pushToast("error", `Failed to update role: ${err.message}`);
     }
   };
 
   const handleRemoveMember = async (userId: string, name: string) => {
     if (!workspaceId) return;
-    if (!confirm(`Are you sure you want to remove ${name} from ${activeWorkspace?.name}?`)) return;
+    if (!(await confirmAction(`Are you sure you want to remove ${name} from ${activeWorkspace?.name}?`))) return;
 
     try {
       await removeMemberMutation.mutateAsync({
@@ -93,17 +94,17 @@ export default function MembersPage() {
       });
       await refetchWorkspaces();
     } catch (err: any) {
-      alert(`Failed to remove member: ${err.message}`);
+      pushToast("error", `Failed to remove member: ${err.message}`);
     }
   };
 
   const handleRevokeInvite = async (inviteId: string) => {
-    if (!confirm("Are you sure you want to revoke this invitation?")) return;
+    if (!(await confirmAction("Are you sure you want to revoke this invitation?"))) return;
     try {
       await revokeInviteMutation.mutateAsync({ inviteId });
       await refetchInvites();
     } catch (err: any) {
-      alert(`Failed to revoke invitation: ${err.message}`);
+      pushToast("error", `Failed to revoke invitation: ${err.message}`);
     }
   };
 

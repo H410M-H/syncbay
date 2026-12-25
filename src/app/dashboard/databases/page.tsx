@@ -5,6 +5,7 @@ import Link from "next/link";
 import { trpc } from "@/lib/trpc-client";
 import { useDashboard } from "../dashboard-shell";
 import { BackButton } from "@/components/ui/back-button";
+import { pushToast, confirmAction } from "@/components/ui/toast";
 
 export default function DatabasesPage() {
   const dashboard = useDashboard();
@@ -75,7 +76,7 @@ export default function DatabasesPage() {
   };
 
   const handleDelete = async (databaseId: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete ${name}? All stored tables and data will be permanently wiped.`)) {
+    if (!(await confirmAction(`Are you sure you want to delete ${name}? All stored tables and data will be permanently wiped.`))) {
       return;
     }
     setDeletingId(databaseId);
@@ -83,7 +84,7 @@ export default function DatabasesPage() {
       await deleteMutation.mutateAsync({ databaseId, confirmName: name });
       await refetchDatabases();
     } catch (err: any) {
-      alert(err.message || "Failed to delete database");
+      pushToast("error", err.message || "Failed to delete database");
     } finally {
       setDeletingId(null);
     }

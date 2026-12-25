@@ -5,6 +5,7 @@ import Link from "next/link";
 import { trpc } from "@/lib/trpc-client";
 import { useDashboard } from "../dashboard-shell";
 import { BackButton } from "@/components/ui/back-button";
+import { pushToast, confirmAction } from "@/components/ui/toast";
 
 export default function CronsPage() {
   const dashboard = useDashboard();
@@ -69,7 +70,7 @@ export default function CronsPage() {
       setTriggerResult(res);
       await refetchCrons();
     } catch (err: any) {
-      alert(err.message || "Failed to trigger cron job");
+      pushToast("error", err.message || "Failed to trigger cron job");
     } finally {
       setTriggeringId(null);
     }
@@ -80,17 +81,17 @@ export default function CronsPage() {
       await toggleMutation.mutateAsync({ cronId, enabled: !currentEnabled });
       await refetchCrons();
     } catch (err: any) {
-      alert(err.message || "Failed to update cron job");
+      pushToast("error", err.message || "Failed to update cron job");
     }
   };
 
   const handleDelete = async (cronId: string) => {
-    if (!confirm("Are you sure you want to delete this scheduled cron task?")) return;
+    if (!(await confirmAction("Are you sure you want to delete this scheduled cron task?"))) return;
     try {
       await deleteMutation.mutateAsync({ cronId });
       await refetchCrons();
     } catch (err: any) {
-      alert(err.message || "Failed to delete cron job");
+      pushToast("error", err.message || "Failed to delete cron job");
     }
   };
 

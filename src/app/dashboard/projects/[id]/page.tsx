@@ -15,6 +15,8 @@ import { ActionMenu } from "@/components/ui/action-menu";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ProjectSetupNotice } from "@/components/dashboard/project-setup-notice";
 import { ServiceLiveGauges, ServiceTrafficPanel } from "@/components/analytics/service-traffic";
+import { pushToast, confirmAction } from "@/components/ui/toast";
+import { classifyHostname } from "@/lib/domains/alias";
 
 type ConsoleTab =
   | "services"
@@ -130,20 +132,29 @@ function ProjectConsoleContent() {
   // Inline URL editing state (services tab)
   const [editingUrlServiceId, setEditingUrlServiceId] = useState<string | null>(null);
   const [editingUrlValue, setEditingUrlValue] = useState<string>("");
+  const [editingUrlError, setEditingUrlError] = useState<string>("");
   const [pendingRedeployServiceId, setPendingRedeployServiceId] = useState<string | null>(null);
 
   const handleSaveUrlDomain = async (serviceId: string) => {
     const hostname = editingUrlValue.trim().toLowerCase();
     if (!hostname) return;
+    const classified = classifyHostname(hostname);
+    if (classified.kind === "invalid") { setEditingUrlError(classified.reason); return; }
+    setEditingUrlError("");
     try {
-      await createDomainMutation.mutateAsync({ serviceId, hostname });
+      const res: any = await createDomainMutation.mutateAsync({ serviceId, hostname });
       setEditingUrlServiceId(null);
       setEditingUrlValue("");
-      setPendingRedeployServiceId(serviceId);
-      setActionNotice(`Domain "${hostname}" added. Redeploy to route traffic to it.`);
+      if (res?.kind === "platform-alias") {
+        setActionNotice(`"${hostname}" is live for this service now — no DNS setup needed.`);
+        pushToast("success", `${hostname} assigned to this service.`);
+      } else {
+        setPendingRedeployServiceId(serviceId);
+        setActionNotice(`Domain "${hostname}" added. Add the DNS records shown, then verify.`);
+      }
       await refetchProject();
     } catch (e: any) {
-      alert(`Failed to add domain: ${e.message}`);
+      setEditingUrlError(e.message || "Failed to add domain");
     }
   };
 
@@ -154,7 +165,7 @@ function ProjectConsoleContent() {
       setTimeout(() => setActionNotice(null), 4000);
       refetchProject();
     } catch (e: any) {
-      alert(`Restart failed: ${e.message}`);
+      pushToast("error", `Restart failed: ${e.message}`);
     }
   };
 
@@ -176,7 +187,7 @@ function ProjectConsoleContent() {
       setScalingServiceId(null);
       refetchProject();
     } catch (e: any) {
-      alert(`Update failed: ${e.message}`);
+      pushToast("error", `Update failed: ${e.message}`);
     }
   };
 
@@ -482,7 +493,7 @@ function ProjectConsoleContent() {
       await refetchProject();
       handleTabChange("logs");
     } catch (e: any) {
-      alert(`Failed to trigger deploy: ${e.message}`);
+      pushToast("error", `Failed to trigger deploy: ${e.message}`);
     }
   };
 
@@ -492,7 +503,7 @@ function ProjectConsoleContent() {
       await refetchProject();
       handleTabChange("logs");
     } catch (e: any) {
-      alert(`Redeploy failed: ${e.message}`);
+      pushToast("error", `Redeploy failed: ${e.message}`);
     }
   };
 
@@ -501,7 +512,7 @@ function ProjectConsoleContent() {
       await cancelDeployMutation.mutateAsync({ deploymentId });
       await refetchProject();
     } catch (e: any) {
-      alert(`Cancel failed: ${e.message}`);
+      pushToast("error", `Cancel failed: ${e.message}`);
     }
   };
 
@@ -512,12 +523,12 @@ function ProjectConsoleContent() {
       setActionNotice("Traffic rolled back to this deployment");
       setTimeout(() => setActionNotice(null), 4000);
     } catch (e: any) {
-      alert(`Rollback failed: ${e.message}`);
+      pushToast("error", `Rollback failed: ${e.message}`);
     }
   };
 
   const handleDeleteDeployment = async (deploymentId: string) => {
-    if (!confirm(`Are you sure you want to permanently delete deployment ${deploymentId.slice(0, 8)}? This cannot be undone.`)) {
+    if (!(await confirmAction(`Are you sure you want to permanently delete deployment ${deploymentId.slice(0, 8)}? This cannot be undone.`))) {
       return;
     }
     try {
@@ -526,7 +537,7 @@ function ProjectConsoleContent() {
       setActionNotice(`Deployment ${deploymentId.slice(0, 8)} deleted successfully.`);
       setTimeout(() => setActionNotice(null), 4000);
     } catch (e: any) {
-      alert(`Delete failed: ${e.message}`);
+      pushToast("error", `Delete failed: ${e.message}`);
     }
   };
 
@@ -535,17 +546,17 @@ function ProjectConsoleContent() {
       await setPausedMutation.mutateAsync({ serviceId, paused: !currentPaused });
       await refetchProject();
     } catch (e: any) {
-      alert(`Failed to pause/resume service: ${e.message}`);
+      pushToast("error", `Failed to pause/resume service: ${e.message}`);
     }
   };
 
   const handleDeleteService = async (serviceId: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete service "${name}"?`)) return;
+    if (!(await confirmAction(`Are you sure you want to delete service "${name}"?`))) return;
     try {
       await deleteServiceMutation.mutateAsync({ serviceId });
       await refetchProject();
     } catch (e: any) {
-      alert(`Failed to delete service: ${e.message}`);
+      pushToast("error", `Failed to delete service: ${e.message}`);
     }
   };
 
@@ -563,7 +574,7 @@ function ProjectConsoleContent() {
       setVarValue("");
       await refetchProject();
     } catch (e: any) {
-      alert(`Failed to save variable: ${e.message}`);
+      pushToast("error", `Failed to save variable: ${e.message}`);
     }
   };
 
@@ -572,13 +583,15 @@ function ProjectConsoleContent() {
       await deleteVariableMutation.mutateAsync({ variableId });
       await refetchProject();
     } catch (e: any) {
-      alert(`Failed to delete variable: ${e.message}`);
+      pushToast("error", `Failed to delete variable: ${e.message}`);
     }
   };
 
   const handleCreateDomain = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeService || !domainHostname.trim()) return;
+    const classified = classifyHostname(domainHostname);
+    if (classified.kind === "invalid") { setDomainError(classified.reason); return; }
     setDomainError("");
     try {
       await createDomainMutation.mutateAsync({
@@ -598,17 +611,17 @@ function ProjectConsoleContent() {
       await verifyDomainMutation.mutateAsync({ domainId });
       await refetchProject();
     } catch (e: any) {
-      alert(`Verification failed: ${e.message}`);
+      pushToast("error", `Verification failed: ${e.message}`);
     }
   };
 
   const handleDeleteDomain = async (domainId: string) => {
-    if (!confirm("Are you sure you want to remove this domain?")) return;
+    if (!(await confirmAction("Are you sure you want to remove this domain?"))) return;
     try {
       await deleteDomainMutation.mutateAsync({ domainId });
       await refetchProject();
     } catch (e: any) {
-      alert(`Failed to remove domain: ${e.message}`);
+      pushToast("error", `Failed to remove domain: ${e.message}`);
     }
   };
 
@@ -633,36 +646,36 @@ function ProjectConsoleContent() {
   };
 
   const handleDeleteVolume = async (volumeId: string) => {
-    if (!confirm("Are you sure you want to unmount and delete this persistent volume?")) return;
+    if (!(await confirmAction("Are you sure you want to unmount and delete this persistent volume?"))) return;
     try {
       await deleteVolumeMutation.mutateAsync({ volumeId });
       await refetchProject();
     } catch (e: any) {
-      alert(`Failed to delete volume: ${e.message}`);
+      pushToast("error", `Failed to delete volume: ${e.message}`);
     }
   };
 
   const handleDeleteDatabase = async (databaseId: string, name: string) => {
     const confirmation = prompt(`To delete this database, type its exact name "${name}":`);
     if (confirmation !== name) {
-      if (confirmation !== null) alert("Name does not match.");
+      if (confirmation !== null) pushToast("error", "Name does not match.");
       return;
     }
     try {
       await deleteDatabaseMutation.mutateAsync({ databaseId, confirmName: name });
       await refetchProject();
     } catch (e: any) {
-      alert(`Failed to delete database: ${e.message}`);
+      pushToast("error", `Failed to delete database: ${e.message}`);
     }
   };
 
   const handleDeleteBucket = async (bucketId: string) => {
-    if (!confirm("Are you sure you want to delete this storage bucket?")) return;
+    if (!(await confirmAction("Are you sure you want to delete this storage bucket?"))) return;
     try {
       await deleteBucketMutation.mutateAsync({ bucketId });
       await refetchProject();
     } catch (e: any) {
-      alert(`Failed to delete bucket: ${e.message}`);
+      pushToast("error", `Failed to delete bucket: ${e.message}`);
     }
   };
 
@@ -676,7 +689,7 @@ function ProjectConsoleContent() {
       });
       setPresignedUrlResult(res.url);
     } catch (e: any) {
-      alert(`Failed to generate presigned URL: ${e.message}`);
+      pushToast("error", `Failed to generate presigned URL: ${e.message}`);
     }
   };
 
@@ -936,13 +949,15 @@ function ProjectConsoleContent() {
                           </a>
                         )}
                         {editingUrlServiceId === svc.id ? (
-                          <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                          <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", maxWidth: "100%" }}>
                             <input
                               type="text"
                               className="input"
-                              placeholder="app.example.com"
+                              placeholder="dev-portfolio.syncbay.app or app.example.com"
+                              aria-label="Service domain"
+                              aria-invalid={!!editingUrlError}
                               value={editingUrlValue}
-                              onChange={(e) => setEditingUrlValue(e.target.value)}
+                              onChange={(e) => { setEditingUrlValue(e.target.value); setEditingUrlError(""); }}
                               style={{ width: "180px", padding: "4px 8px", fontSize: "0.8125rem", height: "auto" }}
                               onKeyDown={(e) => { if (e.key === "Enter") handleSaveUrlDomain(svc.id); if (e.key === "Escape") setEditingUrlServiceId(null); }}
                               autoFocus
@@ -960,6 +975,13 @@ function ProjectConsoleContent() {
                             >
                               Cancel
                             </button>
+                            {editingUrlError ? (
+                              <span role="alert" style={{ flexBasis: "100%", color: "#f87171", fontSize: "0.75rem" }}>{editingUrlError}</span>
+                            ) : (
+                              <span style={{ flexBasis: "100%", color: "var(--text-muted)", fontSize: "0.75rem" }}>
+                                A syncbay.app subdomain goes live instantly; your own domain needs DNS verification.
+                              </span>
+                            )}
                           </div>
                         ) : (
                           <button
@@ -1497,7 +1519,7 @@ function ProjectConsoleContent() {
                   onClick={() => {
                     const text = filteredLogs.map((l) => `[${l.timestamp}] [${l.stream}] ${l.message}`).join("\n");
                     navigator.clipboard.writeText(text);
-                    alert("Copied logs to clipboard");
+                    pushToast("success", "Copied logs to clipboard");
                   }}
                   className="btn btn-ghost btn-sm"
                   style={{ fontSize: "0.75rem" }}
@@ -1883,7 +1905,7 @@ function ProjectConsoleContent() {
                       <button
                         onClick={() => {
                           navigator.clipboard.writeText(db.connectionUrl);
-                          alert("Connection URL copied to clipboard");
+                          pushToast("success", "Connection URL copied to clipboard");
                         }}
                         className="btn btn-secondary btn-sm"
                       >
@@ -2137,7 +2159,7 @@ function ProjectConsoleContent() {
 
                         <td>
                           <span className="badge badge-queued" style={{ fontSize: "0.6875rem" }}>
-                            {dom.isGenerated ? "Auto Domain" : "Custom Domain"}
+                            {dom.isGenerated ? "Auto Domain" : dom.hostname.endsWith(".syncbay.app") ? "Syncbay Subdomain" : "Custom Domain"}
                           </span>
                         </td>
 
@@ -2448,9 +2470,9 @@ function ProjectConsoleContent() {
           onClick={() => setShowDomainModal(false)}
         >
           <div className="card" style={{ width: "100%", maxWidth: "480px" }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginBottom: "8px" }}>Add Custom Domain</h3>
+            <h3 style={{ marginBottom: "8px" }}>Add Domain</h3>
             <p style={{ fontSize: "0.875rem", marginBottom: "16px" }}>
-              Attach a custom domain to service <strong>{activeService?.name}</strong>.
+              Attach a syncbay.app subdomain (instant) or your own custom domain to service <strong>{activeService?.name}</strong>.
             </p>
 
             {domainError && (
@@ -2474,7 +2496,7 @@ function ProjectConsoleContent() {
                 <input
                   type="text"
                   className="input"
-                  placeholder="app.example.com"
+                  placeholder="dev-portfolio.syncbay.app or app.example.com"
                   value={domainHostname}
                   onChange={(e) => setDomainHostname(e.target.value)}
                   required

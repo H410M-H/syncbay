@@ -7,6 +7,7 @@ import { ApiTokenScope } from "@prisma/client";
 import { useDashboard } from "../dashboard-shell";
 import { signIn } from "next-auth/react";
 import { BackButton } from "@/components/ui/back-button";
+import { pushToast, confirmAction } from "@/components/ui/toast";
 
 // ── Plugin key helpers (client-only localStorage) ────────────────────────────
 interface PluginKey {
@@ -195,7 +196,7 @@ export default function SettingsPage() {
   };
 
   const handleRevokeToken = async (tokenId: string) => {
-    if (!confirm("Revoke this token? Any integrations using it will immediately lose access.")) return;
+    if (!(await confirmAction("Revoke this token? Any integrations using it will immediately lose access."))) return;
     try {
       await revokeTokenMutation.mutateAsync({ tokenId });
       // Local "revoked" state → show badge, fade after 30 s, then refresh
@@ -209,7 +210,7 @@ export default function SettingsPage() {
         }, 1000);
       }, 29_000);
     } catch (err: any) {
-      alert(`Failed to revoke token: ${err.message}`);
+      pushToast("error", `Failed to revoke token: ${err.message}`);
     }
   };
 
@@ -390,7 +391,7 @@ export default function SettingsPage() {
               {showPatInput ? "Cancel" : "Use Access Token (PAT)"}
             </button>
             {ghStatus?.isConnected && (
-              <button type="button" onClick={async () => { if (confirm("Disconnect GitHub account?")) { await disconnectGhMutation.mutateAsync(); await refetchGhStatus(); } }} disabled={disconnectGhMutation.isPending} className="btn btn-ghost btn-sm" style={{ color: "var(--status-crashed)" }}>
+              <button type="button" onClick={async () => { if (await confirmAction("Disconnect GitHub account?")) { await disconnectGhMutation.mutateAsync(); await refetchGhStatus(); } }} disabled={disconnectGhMutation.isPending} className="btn btn-ghost btn-sm" style={{ color: "var(--status-crashed)" }}>
                 Disconnect
               </button>
             )}
@@ -624,7 +625,7 @@ export default function SettingsPage() {
                         {!pk.revokedAt && (
                           <>
                             <button onClick={() => copyText(pk.rawKey, () => {})} className="btn btn-ghost btn-sm" title="Copy full key">📋</button>
-                            <button onClick={() => { if (confirm(`Revoke plugin key "${pk.name}"?`)) revokePluginKey(pk.id); }} className="btn btn-danger btn-sm">Revoke</button>
+                            <button onClick={async () => { if (await confirmAction(`Revoke plugin key "${pk.name}"?`)) revokePluginKey(pk.id); }} className="btn btn-danger btn-sm">Revoke</button>
                           </>
                         )}
                       </td>

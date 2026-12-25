@@ -5,6 +5,7 @@ import { recordServiceRequest } from "@/lib/scale/activity";
 import { enforceWaf } from "@/lib/edge/waf";
 import { selectCanaryUpstream } from "@/lib/edge/canary";
 import { runnerProxyHeaders, stripRunnerProxyHeaders } from "@/lib/edge/proxy-auth-edge";
+import { RESERVED_PLATFORM_SUBDOMAINS } from "@/lib/domains/alias";
 
 /**
  * Syncbay edge proxy, exported through Next.js middleware.
@@ -39,21 +40,6 @@ const CONTROL_PLANE_HOSTS = new Set(["syncbay.app", "www.syncbay.app", "cname.sy
  * one: it must have an explicit record to the runner host (EC2/Caddy), which always
  * wins over the wildcard.
  */
-const RESERVED_PLATFORM_SUBDOMAINS = new Set([
-  "runner",
-  "api",
-  "app",
-  "dashboard",
-  "admin",
-  "auth",
-  "mail",
-  "ftp",
-  "ns1",
-  "ns2",
-  "status",
-  "docs",
-  "blog",
-]);
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);

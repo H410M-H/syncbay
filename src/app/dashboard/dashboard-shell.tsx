@@ -5,6 +5,7 @@ import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { trpc } from "@/lib/trpc-client";
 import { useState, useRef, useEffect, createContext, useContext } from "react";
+import { pushToast, ToastHost } from "@/components/ui/toast";
 
 export interface DashboardContextType {
   user: {
@@ -52,7 +53,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
   // Collapsible & Mobile states
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [isSidebarHoverExpanded, setIsSidebarHoverExpanded] = useState(false);
+  const sidebarRef = useRef<HTMLElement>(null);
 
   // Invite modal state
   const [inviteEmail, setInviteEmail] = useState("");
@@ -226,6 +227,21 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  // Auto-collapse the sidebar when clicking anywhere outside it (desktop);
+  // the mobile drawer closes on outside click via its overlay.
+  useEffect(() => {
+    if (isCollapsed) return;
+    const onDown = (e: MouseEvent) => {
+      if (window.innerWidth <= 768) return;
+      if (sidebarRef.current && !sidebarRef.current.contains(e.target as Node)) {
+        setIsCollapsed(true);
+        localStorage.setItem("syncbay_sidebar_collapsed", "true");
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [isCollapsed]);
+
   // Determine current active workspace from path e.g. /dashboard/[slug]
   const pathSegments = pathname.split("/").filter(Boolean);
   const slugInPath =
@@ -329,7 +345,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
   };
 
   // Effective collapsed state: pinned collapsed but hover-expanded shows full sidebar
-  const effectiveCollapsed = isCollapsed && !isSidebarHoverExpanded;
+  const effectiveCollapsed = isCollapsed;
 
   const isNavActive = (href: string) => {
     if (href === "/dashboard") {
@@ -357,6 +373,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
       }}
     >
       <div className={`app-shell ${isCollapsed ? "sidebar-collapsed" : ""}`}>
+        <ToastHost />
         {/* ── Topbar ── */}
         <header className="topbar">
           {/* Mobile Hamburger Toggle Button */}
@@ -372,6 +389,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
             }}
             id="mobile-nav-toggle"
             aria-label="Toggle Navigation Drawer"
+            aria-expanded={mobileOpen}
           >
             <span style={{ fontSize: "1.25rem" }}>☰</span>
           </button>
@@ -561,12 +579,19 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
         </header>
 
         {/* ── Modern Collapsible Desktop Sidebar ── */}
-        <nav
-          className={`sidebar ${effectiveCollapsed ? "is-collapsed" : ""}`}
-          onMouseEnter={() => { if (isCollapsed) setIsSidebarHoverExpanded(true); }}
-          onMouseLeave={() => setIsSidebarHoverExpanded(false)}
-          style={isSidebarHoverExpanded ? { position: "absolute", zIndex: 50, top: 0, left: 0, height: "100%", boxShadow: "4px 0 24px rgba(0,0,0,0.5)" } : undefined}
-        >
+        <nav ref={sidebarRef} aria-label="Dashboard" className={`sidebar ${effectiveCollapsed ? "is-collapsed" : ""}`}>
+          {/* Collapse toggle — always at the TOP of the sidebar */}
+          <button type="button" onClick={toggleCollapse} className="btn btn-ghost btn-sm sidebar-toggle"
+            aria-expanded={!effectiveCollapsed}
+            aria-label={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={effectiveCollapsed ? "Expand Sidebar (Ctrl+B)" : "Collapse Sidebar (Ctrl+B)"}
+            style={{ width: "100%", justifyContent: effectiveCollapsed ? "center" : "space-between", color: "var(--text-muted)", padding: "8px", minHeight: "40px", marginBottom: "8px" }}>
+            <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <span aria-hidden="true">{effectiveCollapsed ? "▶" : "◀"}</span>
+              {!effectiveCollapsed && <span style={{ fontSize: "0.8125rem" }}>Collapse</span>}
+            </span>
+            {!effectiveCollapsed && <span style={{ fontSize: "0.7rem", opacity: 0.6, background: "var(--bg-overlay)", padding: "2px 6px", borderRadius: "4px" }}>Ctrl+B</span>}
+          </button>
           {/* Dynamic Workspace Selector */}
           {!effectiveCollapsed ? (
             <div style={{ position: "relative", marginBottom: "12px" }} ref={sidebarDropdownRef}>
@@ -1139,28 +1164,6 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
               )}
             </div>
 
-            {/* Expand / Collapse Sidebar Toggle Button */}
-            <button
-              onClick={toggleCollapse}
-              className="btn btn-ghost btn-sm"
-              style={{
-                width: "100%",
-                justifyContent: effectiveCollapsed ? "center" : "space-between",
-                color: "var(--text-muted)",
-                padding: "8px",
-              }}
-              title={effectiveCollapsed ? "Expand Sidebar (⌘B)" : "Collapse Sidebar (⌘B)"}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <span>{effectiveCollapsed ? "▶" : "◀"}</span>
-                {!effectiveCollapsed && <span style={{ fontSize: "0.8125rem" }}>Collapse</span>}
-              </div>
-              {!effectiveCollapsed && (
-                <span style={{ fontSize: "0.7rem", opacity: 0.6, background: "var(--bg-overlay)", padding: "2px 6px", borderRadius: "4px" }}>
-                  ⌘B
-                </span>
-              )}
-            </button>
           </div>
         </nav>
 
@@ -1550,7 +1553,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
                     <button
                       onClick={() => {
                         navigator.clipboard.writeText(inviteResult.link);
-                        alert("Invitation link copied to clipboard!");
+                        pushToast("success", "Invitation link copied to clipboard!");
                       }}
                       className="btn btn-primary btn-sm"
                     >
