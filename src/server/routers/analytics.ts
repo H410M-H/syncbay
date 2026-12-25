@@ -52,7 +52,7 @@ let runnerHealthCache: { at: number; value: Promise<RunnerHealth> } | null = nul
 function cachedRunnerHealth(): Promise<RunnerHealth> {
   const now = Date.now();
   if (!runnerHealthCache || now - runnerHealthCache.at > RUNNER_HEALTH_TTL_MS) {
-    runnerHealthCache = { at: now, value: checkRunnerHealth().catch((err: Error) => ({ online: false, error: err.message })) };
+    runnerHealthCache = { at: now, value: checkRunnerHealth().catch((err: Error) => ({ online: false, status: "offline" as const, error: err.message })) };
   }
   return runnerHealthCache.value;
 }

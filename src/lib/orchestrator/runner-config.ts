@@ -14,17 +14,73 @@
 
 export type RunnerMode = "webhook" | "ssh" | "queue" | "local" | "simulated";
 
+/** Canonical driver names accepted in `RUNNER_DRIVER` (aliases below map onto these). */
+export type RunnerDriverName = "webhook" | "ssh" | "queue" | "local" | "mock";
+
+/**
+ * Deployment-target names operators put in `RUNNER_DRIVER` by mistake. `ec2` (the runner
+ * host) is the webhook driver reached over `RUNNER_URL`; before this map existed it only
+ * worked by accident while `RUNNER_URL` was set, and silently selected the in-process
+ * (simulated, on serverless) driver when it was not.
+ */
+const RUNNER_DRIVER_ALIASES: Record<string, RunnerDriverName> = {
+  ec2: "webhook",
+  aws: "webhook",
+  cloud: "webhook",
+  remote: "webhook",
+  push: "webhook",
+  http: "webhook",
+  https: "webhook",
+  pull: "queue",
+  "in-process": "local",
+  inprocess: "local",
+  simulated: "mock",
+};
+
+export interface NormalizedRunnerDriver {
+  /** Canonical driver, or null when unset/unknown. */
+  driver: RunnerDriverName | null;
+  /** The raw value as configured (trimmed, lower-cased), or null when unset. */
+  raw: string | null;
+  /** True when `raw` was an alias for `driver` rather than the canonical name. */
+  alias: boolean;
+  /** True when `raw` is set but is neither a canonical name nor a known alias. */
+  unknown: boolean;
+}
+
+/** Normalises a `RUNNER_DRIVER` / explicit driver-type value. Pure; reads no environment. */
+export function normalizeRunnerDriver(value: string | null | undefined): NormalizedRunnerDriver {
+  const raw = (value || "").trim().toLowerCase() || null;
+  if (!raw) return { driver: null, raw: null, alias: false, unknown: false };
+  if (raw === "webhook" || raw === "ssh" || raw === "queue" || raw === "local" || raw === "mock") {
+    return { driver: raw, raw, alias: false, unknown: false };
+  }
+  const aliased = RUNNER_DRIVER_ALIASES[raw];
+  if (aliased) return { driver: aliased, raw, alias: true, unknown: false };
+  return { driver: null, raw, alias: false, unknown: true };
+}
+
 export interface RunnerConfigStatus {
   mode: RunnerMode;
   /** Host (and port) of RUNNER_URL, or the SSH host. Never a path, credentials or secret. */
   urlHost: string | null;
   secretConfigured: boolean;
+  /** `RUNNER_DRIVER` exactly as configured (lower-cased), or null when unset. Never a secret. */
+  configuredDriver: string | null;
+  /** Non-fatal configuration notes (accepted aliases, ignored legacy names). */
+  warnings: string[];
   /** Set when deploys cannot work with this configuration; an actionable message. */
   problem?: string;
 }
 
 export interface RunnerHealth {
   online: boolean;
+  /** Coarse probe outcome: reachable, unreachable/timed out, or nothing configured to probe. */
+  status: "online" | "offline" | "timeout" | "not_configured";
+  /** Runner configuration problem, when deploys cannot work as configured. */
+  configProblem?: string;
+  /** Non-fatal configuration notes (accepted aliases, ignored legacy names). */
+  warnings?: string[];
   latencyMs?: number;
   uptime?: number;
   activeJobs?: number;
@@ -106,18 +162,66 @@ export function runnerSecretConfigured(): boolean {
 }
 
 /** Same precedence as `getRunnerDriver()` with no explicit driver type. `mock` is the local driver with a mock pipeline. */
-function selectedDriver(): "webhook" | "ssh" | "queue" | "local" | "mock" {
-  const normalized = (process.env.RUNNER_DRIVER || "").toLowerCase();
-  if (normalized === "mock") return "mock";
-  if (normalized === "local" || process.env.RUNNER_FORCE_LOCAL === "true") return "local";
-  const queueMode = (process.env.RUNNER_QUEUE_MODE || "").toLowerCase();
+function selectedDriver(): RunnerDriverName {
+  const { driver } = normalizeRunnerDriver(process.env.RUNNER_DRIVER);
+  if (driver === "mock") return "mock";
+  if (driver === "local" || process.env.RUNNER_FORCE_LOCAL === "true") return "local";
+  const queueMode = (process.env.RUNNER_QUEUE_MODE || "").trim().toLowerCase();
   const pullMode = queueMode === "pull" || queueMode === "true";
-  if (normalized === "webhook" || (process.env.RUNNER_URL && !pullMode && normalized !== "queue" && normalized !== "ssh")) {
+  if (driver === "webhook" || (process.env.RUNNER_URL && !pullMode && driver !== "queue" && driver !== "ssh" && !driver)) {
     return "webhook";
   }
-  if (normalized === "queue" || (pullMode && normalized !== "ssh")) return "queue";
-  if (normalized === "ssh") return "ssh";
+  if (driver === "queue" || (pullMode && driver !== "ssh")) return "queue";
+  if (driver === "ssh") return "ssh";
   return "local";
+}
+
+/**
+ * Whether a failed remote dispatch may fall back to the in-process local driver.
+ *
+ * `RUNNER_FALLBACK_LOCAL` is the canonical switch. The legacy `RUNNER_FALLBACK` name is
+ * honoured when the canonical one is unset: `local` enables the fallback, anything naming
+ * a remote target (`amplify`, `ec2`, `webhook`, …) or `none`/`off`/`false` disables it —
+ * there is no Amplify/EC2 fallback driver, so the deployment must fail honestly instead
+ * of silently running in-process. On a serverless control plane (Vercel/Amplify) the
+ * local driver is simulated, so the fallback defaults OFF there and in production;
+ * it only defaults on for a self-hosted/dev control plane.
+ */
+export function runnerFallbackLocalEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.RUNNER_FORCE_REMOTE === "true") return false;
+  const explicit = (env.RUNNER_FALLBACK_LOCAL || "").trim().toLowerCase();
+  if (explicit) return explicit !== "false" && explicit !== "0" && explicit !== "off" && explicit !== "no";
+  const legacy = (env.RUNNER_FALLBACK || "").trim().toLowerCase();
+  if (legacy) return legacy === "local" || legacy === "in-process" || legacy === "inprocess";
+  const serverless = Boolean(env.VERCEL || env.AWS_LAMBDA_FUNCTION_NAME);
+  return !serverless && env.NODE_ENV !== "production";
+}
+
+/** Non-fatal notes about accepted-but-noncanonical runner env values. */
+function configWarnings(): string[] {
+  const warnings: string[] = [];
+  const { driver, raw, alias } = normalizeRunnerDriver(process.env.RUNNER_DRIVER);
+  if (alias && raw && driver) {
+    warnings.push(
+      `RUNNER_DRIVER=${raw} is treated as RUNNER_DRIVER=${driver}; set the canonical value (webhook | queue | ssh | local | mock) ${where()} ${apply()}`
+    );
+  }
+  const legacyFallback = (process.env.RUNNER_FALLBACK || "").trim().toLowerCase();
+  if (legacyFallback && !(process.env.RUNNER_FALLBACK_LOCAL || "").trim()) {
+    warnings.push(
+      `RUNNER_FALLBACK=${legacyFallback} is not a Syncbay setting; it is interpreted as RUNNER_FALLBACK_LOCAL=${runnerFallbackLocalEnabled()}. ` +
+        `Set RUNNER_FALLBACK_LOCAL=false in production ${where()} ${apply()}`
+    );
+  }
+  return warnings;
+}
+
+/** The message for a `RUNNER_DRIVER` value that is neither canonical nor a known alias. */
+export function unknownDriverMessage(raw: string): string {
+  return (
+    `Runner not configured: RUNNER_DRIVER=${raw} ${where()} is not a known runner driver. ` +
+    `Set RUNNER_DRIVER to webhook (EC2/remote runner over RUNNER_URL), queue (pull-mode runners), ssh, local or mock ${apply()}`
+  );
 }
 
 /** True when deploys go to a remote runner (webhook, SSH or pull queue), not the in-process driver. */
@@ -184,16 +288,29 @@ export function getRunnerConfigStatus(): RunnerConfigStatus {
   const prod = isProduction();
   const host = runnerUrlHost();
   const urlHost = host ?? null;
+  const normalized = normalizeRunnerDriver(process.env.RUNNER_DRIVER);
+  const base = { urlHost, secretConfigured, configuredDriver: normalized.raw, warnings: configWarnings() };
 
-  if (driver === "mock") return { mode: "simulated", urlHost, secretConfigured };
+  // An unrecognised driver name must never silently select local/simulated deploys.
+  if (normalized.unknown && normalized.raw) {
+    return { mode: "simulated", ...base, problem: unknownDriverMessage(normalized.raw) };
+  }
+
+  if (driver === "mock") return { mode: "simulated", ...base };
   if (driver === "local") {
     // The in-process pipeline uses MockPipelineExecutor on serverless hosts without RUNNER_URL.
     const simulated = isServerless() && !process.env.RUNNER_URL;
-    return { mode: simulated ? "simulated" : "local", urlHost, secretConfigured };
+    const status: RunnerConfigStatus = { mode: simulated ? "simulated" : "local", ...base };
+    if (simulated && prod && !normalized.raw && process.env.RUNNER_FORCE_LOCAL !== "true") {
+      status.problem =
+        `Runner not configured: no runner is set ${where()}, so deployments would only be simulated. ` +
+        `Set RUNNER_DRIVER=webhook, RUNNER_URL to the runner's public URL and the same RUNNER_SECRET on both sides (see ${RUNNER_DOC}) ${apply()}`;
+    }
+    return status;
   }
 
   if (driver === "webhook") {
-    const status: RunnerConfigStatus = { mode: "webhook", urlHost, secretConfigured };
+    const status: RunnerConfigStatus = { mode: "webhook", ...base };
     if (host === undefined) {
       status.problem = `Runner not configured: RUNNER_URL ${where()} is not a valid http(s) URL. Set it to the runner's public URL (https://<RUNNER_DOMAIN> see ${RUNNER_DOC}) ${apply()}`;
     } else if (prod && !process.env.RUNNER_URL && !secretConfigured) {
@@ -209,7 +326,7 @@ export function getRunnerConfigStatus(): RunnerConfigStatus {
 
   if (driver === "ssh") {
     const sshHost = process.env.RUNNER_SSH_HOST?.trim() || null;
-    const status: RunnerConfigStatus = { mode: "ssh", urlHost: sshHost, secretConfigured };
+    const status: RunnerConfigStatus = { mode: "ssh", ...base, urlHost: sshHost };
     if (prod && !sshHost) {
       status.problem = `Runner not configured: RUNNER_DRIVER=ssh is set but RUNNER_SSH_HOST is missing ${where()}. Set RUNNER_SSH_HOST (and RUNNER_SSH_USER / RUNNER_SSH_KEY_PATH) to the runner host ${apply()}`;
     } else if (prod && !secretConfigured) {
@@ -219,7 +336,7 @@ export function getRunnerConfigStatus(): RunnerConfigStatus {
   }
 
   // Pull queue: runners claim jobs from the control plane with HMAC-signed requests.
-  const status: RunnerConfigStatus = { mode: "queue", urlHost, secretConfigured };
+  const status: RunnerConfigStatus = { mode: "queue", ...base };
   if (prod && !secretConfigured) status.problem = missingSecretMessage(driver);
   return status;
 }
@@ -233,41 +350,69 @@ export function assertRunnerConfigured(): RunnerConfigStatus {
 
 const finite = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
+/** Health-probe budget: short by design so a hung runner never stalls a status read. */
+export function runnerHealthTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.RUNNER_HEALTH_TIMEOUT_MS);
+  return Number.isFinite(n) && n > 0 ? Math.min(10_000, Math.max(500, n)) : HEALTH_TIMEOUT_MS;
+}
+
 /**
- * Probes the runner daemon's unauthenticated `GET {RUNNER_URL}/health` (3 s timeout).
+ * Probes the runner daemon's unauthenticated `GET {RUNNER_URL}/health` (3 s timeout,
+ * `RUNNER_HEALTH_TIMEOUT_MS` to tune). The daemon answers /health before reading any
+ * request body and independently of running builds, so a timeout here means the daemon
+ * or its ingress (DNS/Caddy/tunnel) is down — not that a build is busy.
  * Without RUNNER_URL there is nothing to probe: the in-process driver counts as online, every
  * other mode reports why it cannot be checked.
  */
 export async function checkRunnerHealth(): Promise<RunnerHealth> {
+  const config = getRunnerConfigStatus();
+  const meta = {
+    ...(config.problem ? { configProblem: config.problem } : {}),
+    ...(config.warnings.length ? { warnings: config.warnings } : {}),
+  };
   const base = runnerBaseUrl();
   if (!base) {
-    const { mode } = getRunnerConfigStatus();
-    if (mode === "local") return { online: true };
-    if (mode === "simulated") return { online: false, error: "No runner configured: deployments are simulated" };
-    if (mode === "queue") return { online: false, error: "Pull-mode runners connect to the control plane; set RUNNER_URL to probe one" };
-    if (mode === "ssh") return { online: false, error: "SSH runners have no HTTP health endpoint; set RUNNER_URL to probe one" };
-    return { online: false, error: "RUNNER_URL is not set" };
+    const { mode } = config;
+    if (mode === "local") return { online: true, status: "online", ...meta };
+    if (mode === "simulated") return { online: false, status: "not_configured", error: "No runner configured: deployments are simulated", ...meta };
+    if (mode === "queue") return { online: false, status: "not_configured", error: "Pull-mode runners connect to the control plane; set RUNNER_URL to probe one", ...meta };
+    if (mode === "ssh") return { online: false, status: "not_configured", error: "SSH runners have no HTTP health endpoint; set RUNNER_URL to probe one", ...meta };
+    return { online: false, status: "not_configured", error: "RUNNER_URL is not set", ...meta };
   }
-  if (runnerUrlHost() === undefined) return { online: false, error: "RUNNER_URL is not a valid http(s) URL" };
+  if (runnerUrlHost() === undefined) {
+    return { online: false, status: "not_configured", error: "RUNNER_URL is not a valid http(s) URL", ...meta };
+  }
 
+  const timeoutMs = runnerHealthTimeoutMs();
   const started = Date.now();
   try {
     const res = await fetch(`${base}/health`, {
       method: "GET",
       headers: { accept: "application/json" },
       cache: "no-store",
-      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const latencyMs = Date.now() - started;
     if (!res.ok) {
-      const hint = res.status === 530 ? " (Cloudflare tunnel is not connected)" : res.status === 502 || res.status === 503 ? " (runner daemon is not answering)" : "";
-      return { online: false, latencyMs, error: `Runner /health returned HTTP ${res.status}${hint}` };
+      await res.body?.cancel().catch(() => undefined);
+      const hint =
+        res.status === 530
+          ? " (Cloudflare tunnel is not connected)"
+          : res.status === 502 || res.status === 503 || res.status === 504
+            ? " (runner daemon or its reverse proxy is not answering; check the runner host and that RUNNER_URL DNS points at it, not at the control plane)"
+            : res.status === 404
+              ? " (host answered but is not a Syncbay runner; RUNNER_URL DNS may be captured by the *.syncbay.app wildcard)"
+              : "";
+      return { online: false, status: "offline", latencyMs, error: `Runner /health returned HTTP ${res.status}${hint}`, ...meta };
     }
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!body || body.status !== "ok") return { online: false, latencyMs, error: "Runner /health did not answer like a Syncbay runner" };
+    if (!body || body.status !== "ok") {
+      return { online: false, status: "offline", latencyMs, error: "Runner /health did not answer like a Syncbay runner", ...meta };
+    }
     const version = typeof body.version === "string" ? body.version.slice(0, 32) : null;
     return {
       online: true,
+      status: "online",
       latencyMs,
       uptime: finite(body.uptime),
       activeJobs: finite(body.activeJobs),
@@ -275,14 +420,19 @@ export async function checkRunnerHealth(): Promise<RunnerHealth> {
       version,
       outdated: isRunnerOutdated(version),
       update: parseUpdate(body.update),
+      ...meta,
     };
   } catch (err) {
     const e = err as { name?: string; message?: string; cause?: { code?: string } };
     const timedOut = e?.name === "TimeoutError" || e?.name === "AbortError";
     return {
       online: false,
+      status: timedOut ? "timeout" : "offline",
       latencyMs: Date.now() - started,
-      error: timedOut ? `Runner /health timed out after ${HEALTH_TIMEOUT_MS} ms` : `Runner unreachable: ${e?.cause?.code || e?.message || String(err)}`,
+      error: timedOut
+        ? `Runner /health timed out after ${timeoutMs} ms (daemon or ingress down; builds do not block /health)`
+        : `Runner unreachable: ${e?.cause?.code || e?.message || String(err)}`,
+      ...meta,
     };
   }
 }

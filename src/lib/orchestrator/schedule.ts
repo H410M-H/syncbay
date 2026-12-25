@@ -39,8 +39,9 @@ export async function scheduleDeployment(
   // User-facing routes preflight the runner config (assertRunnerConfigured) before creating the
   // deployment. Webhooks and crons still schedule; the engine then fails the deployment with the
   // same actionable message, which is also logged here.
-  const { problem } = getRunnerConfigStatus();
+  const { problem, warnings } = getRunnerConfigStatus();
   if (problem) console.warn(`[schedule] deployment ${deploymentId}: ${problem}`);
+  for (const warning of warnings) console.warn(`[schedule] deployment ${deploymentId}: ${warning}`);
   const { serviceId: _sid, ...persisted } = options;
   await enqueueDeploymentJob({ deploymentId, buildId, serviceId, options: persisted as Record<string, unknown> });
   runAfterResponse(async () => {

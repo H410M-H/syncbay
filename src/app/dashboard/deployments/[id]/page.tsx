@@ -7,12 +7,10 @@ import { trpc } from "@/lib/trpc-client";
 import { primaryServiceHostname } from "@/lib/domains/service-hosts";
 import { BackButton } from "@/components/ui/back-button";
 import { ActionMenu } from "@/components/ui/action-menu";
+import { deploymentStatus } from "@/lib/status";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
-const statusClass = (status: string) =>
-  status === "ACTIVE" ? "badge-active" :
-  status === "BUILDING" || status === "DEPLOYING" ? "badge-building" :
-  status === "FAILED" || status === "CRASHED" ? "badge-failed" :
-  status === "QUEUED" ? "badge-queued" : "badge-sleeping";
+const statusClass = (status: string) => deploymentStatus(status).badgeClass;
 
 interface LogEntry {
   id: string;
@@ -38,6 +36,8 @@ export default function DeploymentDetailPage() {
   const [logFilter, setLogFilter] = useState<"all" | "stdout" | "stderr" | "system">("all");
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<null | { title: string; description: string; label: string; danger?: boolean; run: () => Promise<void> }>(null);
+  const [actionBusy, setActionBusy] = useState(false);
 
   // Queries
   const deploymentQuery = trpc.deployment.byId.useQuery(
@@ -156,6 +156,7 @@ export default function DeploymentDetailPage() {
   }, [logsQuery.data, liveLogs, deploymentId]);
 
   const runAction = async (action: () => Promise<any>, successMessage: string) => {
+    setActionBusy(true);
     try {
       const res = await action();
       setNotice(successMessage);
@@ -168,13 +169,12 @@ export default function DeploymentDetailPage() {
       }
     } catch (error: any) {
       setNotice(error?.message || "Action failed");
+    } finally {
+      setActionBusy(false);
     }
   };
 
   const handleDeleteDeployment = async () => {
-    if (!confirm(`Are you sure you want to permanently delete deployment ${deploymentId.slice(0, 8)}? This cannot be undone.`)) {
-      return;
-    }
     setIsDeleting(true);
     try {
       await deleteMutation.mutateAsync({ deploymentId });
@@ -192,12 +192,14 @@ export default function DeploymentDetailPage() {
     }
   };
 
-  const copyToClipboard = (text: string, label: string) => {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(text);
+  const copyToClipboard = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
       setCopiedNotice(`${label} copied to clipboard!`);
-      setTimeout(() => setCopiedNotice(null), 2500);
+    } catch {
+      setCopiedNotice(`Could not copy ${label} — copy it manually.`);
     }
+    setTimeout(() => setCopiedNotice(null), 2500);
   };
 
   if (deploymentQuery.isLoading) {
@@ -291,7 +293,7 @@ export default function DeploymentDetailPage() {
               label: "Cancel Deployment",
               icon: "🛑",
               danger: true,
-              onSelect: () => runAction(() => cancelMutation.mutateAsync({ deploymentId }), "Deployment cancelled"),
+              onSelect: () => setConfirmAction({ title: "Cancel this deployment?", description: "The build/deploy will stop. Any currently live version keeps serving.", label: "Cancel deployment", danger: true, run: () => runAction(() => cancelMutation.mutateAsync({ deploymentId }), "Deployment cancelled") }),
             },
             !isRunning && {
               key: "redeploy",
@@ -305,11 +307,11 @@ export default function DeploymentDetailPage() {
               icon: "⚡",
               onSelect: () => runAction(() => redeployMutation.mutateAsync({ deploymentId, rebuild: true }), "Clean rebuild triggered"),
             },
-            !isRunning && {
+            !isRunning && deployment.status === "SUPERSEDED" && {
               key: "rollback",
               label: "Roll Back Traffic to This",
               icon: "⏪",
-              onSelect: () => runAction(() => rollbackMutation.mutateAsync({ deploymentId }), "Traffic rolled back to this deployment"),
+              onSelect: () => setConfirmAction({ title: "Roll back traffic?", description: "Live traffic will switch to this deployment.", label: "Roll back", run: () => runAction(() => rollbackMutation.mutateAsync({ deploymentId }), "Traffic rolled back to this deployment") }),
             },
             { key: "copy-id", label: "Copy Deployment ID", icon: "📋", separatorBefore: true, onSelect: () => copyToClipboard(deployment.id, "Deployment ID") },
             deployment.build?.commitSha && {
@@ -332,7 +334,7 @@ export default function DeploymentDetailPage() {
               danger: true,
               separatorBefore: true,
               disabled: isDeleting,
-              onSelect: handleDeleteDeployment,
+              onSelect: () => setConfirmAction({ title: "Delete this deployment?", description: "This permanently deletes the deployment record and cannot be undone.", label: "Delete deployment", danger: true, run: handleDeleteDeployment }),
             },
           ]}
         />
@@ -347,6 +349,12 @@ export default function DeploymentDetailPage() {
       {copiedNotice && (
         <div className="card" role="status" style={{ marginBottom: "16px", borderColor: "#10b981", color: "#10b981" }}>
           ✔ {copiedNotice}
+        </div>
+      )}
+
+      {(deployment as any).errorMessage && (
+        <div className="card" role="alert" style={{ marginBottom: "16px", borderColor: "var(--status-crashed)", color: "#fca5a5", overflowWrap: "anywhere" }}>
+          <strong>Deployment error:</strong> {(deployment as any).errorMessage}
         </div>
       )}
 
@@ -629,6 +637,16 @@ export default function DeploymentDetailPage() {
           )}
         </pre>
       </section>
-    </main>
+          <ConfirmDialog
+        open={!!confirmAction}
+        title={confirmAction?.title ?? ""}
+        description={confirmAction?.description}
+        confirmLabel={confirmAction?.label}
+        danger={confirmAction?.danger}
+        busy={actionBusy || isDeleting}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={async () => { const a = confirmAction; setConfirmAction(null); await a?.run(); }}
+      />
+</main>
   );
 }

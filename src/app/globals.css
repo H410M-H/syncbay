@@ -38,6 +38,7 @@
   --status-failed:    #ef4444;
   --status-sleeping:  #7C3AED;
   --status-queued:    #6b7280;
+  --status-crashed:   #f87171;
 
   /* Spacing */
   --radius-sm:  8px;
@@ -340,7 +341,12 @@ a:hover { color: #67e8f9; }
 }
 .btn-ghost:hover { background: var(--bg-hover); color: var(--text-primary); }
 
-.btn-sm { padding: 6px 14px; font-size: 0.8125rem; }
+.btn-sm { padding: 6px 14px; font-size: 0.8125rem; min-height: 36px; }
+.btn-xs { padding: 4px 10px; font-size: 0.75rem; min-height: 32px; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; transform: none !important; box-shadow: none; pointer-events: none; }
+.btn:focus-visible, a:focus-visible, button:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.btn-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .btn-lg { padding: 14px 28px; font-size: 1rem; }
 
 .btn-danger {
@@ -372,6 +378,9 @@ a:hover { color: #67e8f9; }
 .badge-sleeping  { background: rgba(124,58,237,0.12); color: #a78bfa; border: 1px solid rgba(124,58,237,0.25); }
 .badge-queued    { background: rgba(107,114,128,0.12);color: #9ca3af; border: 1px solid rgba(107,114,128,0.25);}
 .badge-crashed   { background: rgba(239,68,68,0.15);  color: #fca5a5; border: 1px solid rgba(239,68,68,0.30); }
+.badge-danger    { background: rgba(239,68,68,0.12);  color: #f87171; border: 1px solid rgba(239,68,68,0.25); }
+.badge-secondary { background: rgba(148,163,184,0.12); color: #cbd5e1; border: 1px solid rgba(148,163,184,0.25); }
+.badge-deploying { background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.25); }
 
 .status-dot {
   width: 7px; height: 7px;
@@ -383,6 +392,7 @@ a:hover { color: #67e8f9; }
 .status-dot-failed   { background: var(--status-failed); }
 .status-dot-sleeping { background: var(--status-sleeping); }
 .status-dot-queued   { background: var(--status-queued); }
+.status-dot-crashed  { background: var(--status-crashed); box-shadow: 0 0 8px var(--status-crashed); }
 
 @keyframes pulse-green {
   0%, 100% { opacity: 1; }

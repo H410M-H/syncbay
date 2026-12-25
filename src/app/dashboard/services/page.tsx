@@ -6,6 +6,10 @@ import { trpc } from "@/lib/trpc-client";
 import { primaryServiceHostname } from "@/lib/domains/service-hosts";
 import { useDashboard } from "../dashboard-shell";
 import { BackButton } from "@/components/ui/back-button";
+import { serviceStatus } from "@/lib/status";
+import { QueryState } from "@/components/ui/query-state";
+import { useToasts, ToastStack } from "@/components/ui/toast";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 export default function ServicesPage() {
   const dashboard = useDashboard();
@@ -22,6 +26,7 @@ export default function ServicesPage() {
   const {
     data: services,
     isLoading: servicesLoading,
+    error: servicesError,
     refetch: refetchServices,
   } = trpc.service.list.useQuery(
     { workspaceId },
@@ -32,6 +37,8 @@ export default function ServicesPage() {
   const [pausingId, setPausingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [viewLogsDeployId, setViewLogsDeployId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const { toasts, push: pushToast, dismiss: dismissToast } = useToasts();
 
   const restartMutation = trpc.service.restart.useMutation();
   const pauseMutation = trpc.service.setPaused.useMutation();
@@ -43,7 +50,7 @@ export default function ServicesPage() {
       await restartMutation.mutateAsync({ serviceId });
       await refetchServices();
     } catch (err: any) {
-      alert(err.message || "Failed to restart service");
+      pushToast("error", err.message || "Failed to restart service");
     } finally {
       setRestartingId(null);
     }
@@ -55,22 +62,19 @@ export default function ServicesPage() {
       await pauseMutation.mutateAsync({ serviceId, paused: !currentPaused });
       await refetchServices();
     } catch (err: any) {
-      alert(err.message || "Failed to toggle service state");
+      pushToast("error", err.message || "Failed to toggle service state");
     } finally {
       setPausingId(null);
     }
   };
 
   const handleDelete = async (serviceId: string) => {
-    if (!confirm("Are you sure you want to delete this service? All active edge routes will be deactivated.")) {
-      return;
-    }
     setDeletingId(serviceId);
     try {
       await deleteMutation.mutateAsync({ serviceId });
       await refetchServices();
     } catch (err: any) {
-      alert(err.message || "Failed to delete service");
+      pushToast("error", err.message || "Failed to delete service");
     } finally {
       setDeletingId(null);
     }
@@ -124,7 +128,9 @@ export default function ServicesPage() {
         ))}
       </div>
 
-      {servicesLoading || wsLoading ? (
+      {servicesError ? (
+        <QueryState error={servicesError} onRetry={() => refetchServices()} />
+      ) : servicesLoading || wsLoading ? (
         <div style={{ textAlign: "center", padding: "64px" }}>
           <div className="loading-bar" style={{ width: "200px", margin: "0 auto 16px" }} />
           <p style={{ color: "var(--text-muted)" }}>Loading microservices...</p>
@@ -188,10 +194,10 @@ export default function ServicesPage() {
                       <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                         <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>{svc.name}</h3>
                         <span
-                          className={`badge ${isPaused ? "badge-queued" : "badge-active"}`}
+                          className={`badge ${serviceStatus(svc).badgeClass}`}
                           style={{ fontSize: "0.7rem" }}
                         >
-                          {isPaused ? "SLEEPING" : "ACTIVE"}
+                          {serviceStatus(svc).label}
                         </span>
                         <span className="badge badge-secondary" style={{ fontSize: "0.7rem" }}>
                           {svc.sourceType || "Nixpacks"}
@@ -216,7 +222,7 @@ export default function ServicesPage() {
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <div className="btn-row">
                     <button
                       onClick={() => handleRestart(svc.id)}
                       disabled={restartingId === svc.id}
@@ -258,7 +264,7 @@ export default function ServicesPage() {
                       Details →
                     </Link>
                     <button
-                      onClick={() => handleDelete(svc.id)}
+                      onClick={() => setDeleteTarget(svc.id)}
                       disabled={deletingId === svc.id}
                       className="btn btn-danger btn-sm"
                       style={{ fontSize: "0.75rem" }}
@@ -304,6 +310,17 @@ export default function ServicesPage() {
       {viewLogsDeployId && (
         <LogsModal deployId={viewLogsDeployId} onClose={() => setViewLogsDeployId(null)} />
       )}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Delete this service?"
+        description="All active edge routes will be deactivated. This cannot be undone."
+        confirmLabel="Delete service"
+        danger
+        busy={!!deletingId}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={async () => { if (deleteTarget) { await handleDelete(deleteTarget); setDeleteTarget(null); } }}
+      />
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

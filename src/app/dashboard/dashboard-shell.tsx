@@ -1237,10 +1237,10 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           <Link href="/dashboard/crons" className="nav-item" onClick={() => setMobileOpen(false)}>
             <span className="nav-icon">⏱️</span> Smart Crons
           </Link>
-          <Link href="/dashboard/shell" className="nav-item" onClick={() => setMobileOpen(false)}>
+          <Link href="/dashboard/projects" className="nav-item" onClick={() => setMobileOpen(false)}>
             <span className="nav-icon">💻</span> Web Shell
           </Link>
-          <Link href="/dashboard/studio" className="nav-item" onClick={() => setMobileOpen(false)}>
+          <Link href="/dashboard/databases" className="nav-item" onClick={() => setMobileOpen(false)}>
             <span className="nav-icon">📊</span> Query Studio
           </Link>
           <Link href="/dashboard/settings" className="nav-item" onClick={() => setMobileOpen(false)}>

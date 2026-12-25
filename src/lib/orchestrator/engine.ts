@@ -21,6 +21,7 @@ import {
   type BuildStatusResult,
 } from "@/lib/orchestrator/runner-driver";
 import { onDeploymentActive, onDeploymentFailed, resolveProbeTargets } from "@/lib/orchestrator/lifecycle";
+import { runnerFallbackLocalEnabled } from "@/lib/orchestrator/runner-config";
 import { deployPollBudgetMs, markJobDispatched, releaseOrchestratorLease, renewOrchestratorLease } from "@/lib/orchestrator/job-queue";
 import { redactSecrets } from "@/lib/telemetry/redact";
 
@@ -53,6 +54,22 @@ async function findLiveRoute(serviceId: string, exceptDeploymentId: string): Pro
     if (!live?.assignedPort) return null;
     const isLocal = live.runnerDriver === "local" || Boolean(live.cfContainerId?.startsWith("proc_") && !process.env.RUNNER_URL);
     return { port: live.assignedPort, isLocal };
+  } catch {
+    return null;
+  }
+}
+
+const TERMINAL_STATUSES = ["ACTIVE", "FAILED", "CANCELLED", "CRASHED", "SUPERSEDED", "SLEEPING"];
+
+/**
+ * True when another actor (stuck timeout, cancel) already moved this deployment to a
+ * terminal state. A late-finishing orchestrator must not overwrite that verdict —
+ * e.g. resurrecting a deployment the recovery sweep failed as stuck.
+ */
+async function deploymentAlreadyTerminal(deploymentId: string): Promise<string | null> {
+  try {
+    const current = await db.deployment.findUnique({ where: { id: deploymentId }, select: { status: true } });
+    return current && TERMINAL_STATUSES.includes(current.status) ? current.status : null;
   } catch {
     return null;
   }
@@ -94,6 +111,13 @@ export async function executeDeployment(
   };
 
   try {
+    // A deployment another actor already settled (stuck timeout, cancel) is never
+    // resurrected by a late resume/rerun; retries create a new deployment row.
+    const settled = await deploymentAlreadyTerminal(deploymentId);
+    if (settled === "FAILED" || settled === "CANCELLED" || settled === "SUPERSEDED") {
+      log(`[syncbay] Deployment already ${settled}; not executing it again`, "system");
+      return { status: settled, url: undefined, port: undefined, containerId: undefined };
+    }
     if (options.resume) {
       log(`[syncbay] Resuming deployment for service ${serviceId} (runner job ${options.resume.runnerJobId})`, "system");
     } else {
@@ -286,11 +310,15 @@ export async function executeDeployment(
       // fallback can be disabled with RUNNER_FALLBACK_LOCAL=false (or RUNNER_FORCE_REMOTE=true).
       const isAuthError =
         dispatchErr instanceof AuthenticationError || dispatchErr?.code === "AUTHENTICATION_ERROR";
-      const fallbackEnabled =
-        (process.env.RUNNER_FALLBACK_LOCAL ?? "true").toLowerCase() !== "false" &&
-        process.env.RUNNER_FORCE_REMOTE !== "true";
+      // RUNNER_FALLBACK_LOCAL is canonical (legacy RUNNER_FALLBACK=amplify/ec2/none also
+      // disables it); on a serverless/production control plane the local driver is
+      // simulated, so the fallback defaults off there — see runner-config.ts.
+      const fallbackEnabled = runnerFallbackLocalEnabled();
       if (isAuthError) {
         log(`[runner:error] Remote runner rejected authentication (${dispatchErr.message}). Check RUNNER_SECRET on both sides; not falling back to local.`, "stderr");
+      }
+      if (driver.type !== "local" && !fallbackEnabled && !isAuthError) {
+        log(`[runner:error] Remote runner dispatch failed (${dispatchErr.message}). Local fallback is disabled (RUNNER_FALLBACK_LOCAL=false in production); failing the deployment instead of simulating it.`, "stderr");
       }
       if (driver.type !== "local" && fallbackEnabled && !isAuthError) {
         log(`[runner:warn] Remote runner dispatch failed (${dispatchErr.message}). Activating local runner driver fallback...`, "system");
@@ -439,6 +467,13 @@ export async function executeDeployment(
       );
     }
 
+    const alreadyTerminal = await deploymentAlreadyTerminal(deploymentId);
+    if (alreadyTerminal) {
+      log(`[syncbay] Deployment was already marked ${alreadyTerminal} (stuck timeout or cancel); not promoting it to ACTIVE`, "system");
+      if (containerId) await driver.stopContainer(containerId).catch(() => null);
+      return { status: alreadyTerminal, url: `https://${defaultUrl}`, port: undefined, containerId };
+    }
+
     // Shift traffic & promote to ACTIVE in Edge Service Registry
     const isLocalDriver = driver.type === "local";
     for (const host of targetHostnames) {
@@ -496,6 +531,10 @@ export async function executeDeployment(
   } catch (error: any) {
     log(`[error] Deployment failed: ${error.message}`, "stderr");
     logEventBus.recordError(deploymentId, error.message);
+
+    // Another actor already settled this deployment (stuck timeout / cancel): keep
+    // its status, errorMessage and routes instead of overwriting them here.
+    if (await deploymentAlreadyTerminal(deploymentId)) throw error;
 
     await setInFlightRoutes("FAILED");
 
