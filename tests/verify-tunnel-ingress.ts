@@ -365,6 +365,7 @@ async function runTunnelIngressVerification() {
       deletedAt: null,
       environment: {
         project: {
+          workspaceId: "ws_domain_test",
           workspace: {
             members: [{ userId: testUserId, role: "OWNER" }],
           },
@@ -374,6 +375,10 @@ async function runTunnelIngressVerification() {
   };
 
   const mockDb: any = {
+    workspace: {
+      // Custom domains require Pro+; this fixture workspace is on an active Pro plan.
+      findUnique: async () => ({ subscriptionPlanKey: "pro", subscriptionStatus: "active" }),
+    },
     service: {
       findFirst: async () => dbStore.service,
     },
