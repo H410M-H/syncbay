@@ -74,6 +74,9 @@ per-minute caller with the `CRON_SECRET` bearer. Vercel Hobby cron is limited
 to daily schedules, so do **not** add a per-minute `crons` entry to
 `vercel.json` on Hobby — use an external scheduler (EventBridge Scheduler,
 GitHub Actions schedule, or similar) GETting
-`https://www.syncbay.app/api/cron/tick`. Stuck deployments no longer depend on
+`https://www.syncbay.app/api/cron/tick`. The EC2 runner daemon is that caller: it
+ticks every 60 s authenticated with `RUNNER_SECRET` (accepted by cron auth alongside
+`CRON_SECRET`), so no extra secret lives on the runner host. Dashboard deployment
+reads also trigger the sweep opportunistically. Stuck deployments no longer depend on
 it: deployment status/list reads run the stuck timeout opportunistically
 (throttled), but the cron is still required for resume/health/wake work.

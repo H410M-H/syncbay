@@ -51,6 +51,7 @@ function matches(row: Row, where: any): boolean {
       if ("notIn" in cond && cond.notIn.includes(value)) return false;
       if ("not" in cond && value === cond.not) return false;
       if ("lt" in cond && !(new Date(value).getTime() < new Date(cond.lt).getTime())) return false;
+      if ("gt" in cond && !(new Date(value).getTime() > new Date(cond.gt).getTime())) return false;
       if ("startsWith" in cond && !(typeof value === "string" && value.startsWith(cond.startsWith))) return false;
     } else if (value !== cond) return false;
   }
@@ -74,9 +75,11 @@ function makeClient(seed: { deployments?: Row[]; builds?: Row[]; jobs?: Row[]; s
   const client: any = {
     calls,
     deployment: {
-      findMany: async ({ where, take }: any) => {
+      findMany: async ({ where, take, orderBy }: any) => {
         calls.deploymentFindMany++;
-        return deployments.filter((d) => matches(d, where)).slice(0, take ?? 50);
+        const rows = deployments.filter((d) => matches(d, where));
+        if (orderBy?.createdAt) rows.sort((a, b) => (orderBy.createdAt === "desc" ? 1 : -1) * (+new Date(b.createdAt) - +new Date(a.createdAt)));
+        return rows.slice(0, take ?? 50);
       },
       findUnique: async ({ where }: any) => deployments.find((d) => d.id === where.id) || null,
       findFirst: async ({ where }: any) => {
@@ -199,7 +202,7 @@ async function main() {
       services: [serviceRow],
       deployments: [
         { id: "dep_stuck2", serviceId: "svc_web", buildId: "b1", status: "DEPLOYING", createdAt: ago(29 * MIN), startedAt: ago(29 * MIN) },
-        { id: "dep_pull", serviceId: "svc_web", buildId: "b2", status: "BUILDING", createdAt: ago(5 * MIN), startedAt: ago(5 * MIN) },
+        { id: "dep_pull", serviceId: "svc_other", buildId: "b2", status: "BUILDING", createdAt: ago(5 * MIN), startedAt: ago(5 * MIN) },
       ],
       builds: [{ id: "b1", status: "RUNNING" }, { id: "b2", status: "RUNNING" }],
       jobs: [
@@ -318,6 +321,66 @@ async function main() {
     const control = await proxy(req("www.syncbay.app", "/dashboard"));
     assert.strictEqual(control.headers.get("x-middleware-rewrite"), null, "control plane passes through");
     ok("unknown⇒404 graceful, runner misroute⇒503 diagnosis, multi-label⇒404, www passes");
+  }
+
+  console.log("\n[7] Duplicate in-flight dedupe + in-flight supersede + orphan resume + cron auth");
+  {
+    const { supersedeDuplicateInFlight } = await import("../src/lib/orchestrator/recovery");
+    const { cancelSupersededDeployments } = await import("../src/lib/orchestrator/job-queue");
+    const { client, deployments, jobs } = makeClient({
+      services: [serviceRow],
+      deployments: [
+        { id: "dep_old", serviceId: "svc_web", buildId: "b1", status: "DEPLOYING", createdAt: ago(35 * MIN), startedAt: ago(35 * MIN) },
+        { id: "dep_mid", serviceId: "svc_web", buildId: "b2", status: "DEPLOYING", createdAt: ago(12 * MIN), startedAt: ago(12 * MIN) },
+        { id: "dep_new", serviceId: "svc_web", buildId: "b3", status: "DEPLOYING", createdAt: ago(2 * MIN), startedAt: ago(2 * MIN) },
+      ],
+      builds: ["b1", "b2", "b3"].map((id) => ({ id, status: "RUNNING" })),
+      jobs: [
+        { id: "j1", deploymentId: "dep_old", kind: "deploy", mode: "push", status: "RUNNING", driverType: "webhook", runnerJobId: "r1", attempts: 0, maxAttempts: 3 },
+        { id: "j2", deploymentId: "dep_mid", kind: "deploy", mode: "push", status: "RUNNING", driverType: "webhook", runnerJobId: "r2", attempts: 0, maxAttempts: 3 },
+      ],
+    });
+    const { superseded } = await supersedeDuplicateInFlight({ client, now });
+    assert.deepStrictEqual([...superseded].sort(), ["dep_mid", "dep_old"]);
+    const byId = Object.fromEntries(deployments.map((d) => [d.id, d]));
+    assert.strictEqual(byId.dep_new.status, "DEPLOYING", "newest in-flight kept");
+    assert.strictEqual(byId.dep_old.status, "SUPERSEDED");
+    assert.strictEqual(jobs.find((j) => j.id === "j1")!.status, "CANCELLED");
+
+    // Scheduling a newer deploy supersedes a BUILDING one and returns its runner job to stop.
+    const second = makeClient({
+      deployments: [
+        { id: "dep_building", serviceId: "svc_web", buildId: "b1", status: "BUILDING", createdAt: ago(5 * MIN) },
+        { id: "dep_keep", serviceId: "svc_web", buildId: "b2", status: "QUEUED", createdAt: ago(0) },
+      ],
+      jobs: [{ id: "j1", deploymentId: "dep_building", kind: "deploy", mode: "push", status: "RUNNING", driverType: "webhook", runnerJobId: "r-build", attempts: 0, maxAttempts: 3 }],
+    });
+    const stopped = await cancelSupersededDeployments("svc_web", "dep_keep", second.client);
+    assert.deepStrictEqual(stopped, [{ id: "dep_building", status: "BUILDING", runnerJobId: "r-build", driverType: "webhook" }]);
+    assert.strictEqual(second.deployments[0].status, "SUPERSEDED");
+
+    // Orphan with lapsed lease resumes immediately (no updatedAt grace delay).
+    const third = makeClient({
+      services: [serviceRow],
+      deployments: [{ id: "dep_orphan", serviceId: "svc_web", buildId: "b1", status: "DEPLOYING", createdAt: ago(3 * MIN), startedAt: ago(3 * MIN) }],
+      jobs: [{ id: "j1", deploymentId: "dep_orphan", buildId: "b1", serviceId: "svc_web", kind: "deploy", mode: "push", status: "RUNNING", driverType: "webhook", runnerJobId: "r1", orchestratorLeaseUntil: null, updatedAt: ago(5_000), createdAt: ago(3 * MIN), startedAt: ago(3 * MIN), heartbeatAt: ago(MIN), attempts: 0, maxAttempts: 3, options: {} }],
+      logs: [{ deploymentId: "dep_orphan", line: "[build] compiling", ts: ago(MIN) }],
+    });
+    const executed: string[] = [];
+    const report = await recoverStaleDeployments({ client: third.client, now, execute: (async (id: string) => { executed.push(id); return { status: "ACTIVE" }; }) as any });
+    assert.deepStrictEqual(report.resumed, ["dep_orphan"]);
+    assert.deepStrictEqual(executed, ["dep_orphan"]);
+
+    // Cron auth accepts the runner secret (runner daemon is the per-minute caller).
+    process.env.CRON_SECRET = "cron-secret";
+    process.env.RUNNER_SECRET = "runner-secret";
+    const { isAuthorizedCronRequest } = await import("../src/lib/crons/cron-auth");
+    assert.strictEqual(isAuthorizedCronRequest(new Headers({ authorization: "Bearer runner-secret" })), true);
+    assert.strictEqual(isAuthorizedCronRequest(new Headers({ authorization: "Bearer cron-secret" })), true);
+    assert.strictEqual(isAuthorizedCronRequest(new Headers({ authorization: "Bearer nope" })), false);
+    delete process.env.CRON_SECRET;
+    delete process.env.RUNNER_SECRET;
+    ok("duplicates superseded (newest kept), BUILDING superseded with runner job, orphan resumed, runner-secret cron auth");
   }
 
   console.log("\n🎉 ALL STUCK-DEPLOYMENT CHECKS PASSED");

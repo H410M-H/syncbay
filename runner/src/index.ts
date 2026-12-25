@@ -67,6 +67,8 @@ export interface JobState {
   strategy?: "dockerfile" | "template" | "nixpacks";
   stack?: string;
   startedAt: string;
+  /** Last log/progress time; exposed so the control plane can tell building from hung. */
+  lastProgressAt?: string;
   completedAt?: string;
   error?: string;
   exitCode?: number;
@@ -136,6 +138,8 @@ export class RunnerDaemon {
   private updateStatusCache: { at: number; value: ReturnType<typeof readUpdateStatus> } | null = null;
   private jobs: Map<string, JobState> = new Map();
   private pollTimer: NodeJS.Timeout | null = null;
+  private cronTimer: NodeJS.Timeout | null = null;
+  private readonly jobAbort = new Map<string, AbortController>();
   private pullConsumer: JobPullConsumer | null = null;
   private isShuttingDown: boolean = false;
   /** Nonces of accepted signed requests (all methods); see runner/src/request-auth.ts. */
@@ -279,6 +283,7 @@ export class RunnerDaemon {
           console.warn(`[runner-daemon] Tunnel driver warning: ${err.message}`);
         });
 
+        this.startCronTicker();
         if (this.queueMode) {
           console.log(`[runner-daemon] Starting queue poller loop (interval: ${this.pollIntervalMs}ms)`);
           this.startQueuePoller();
@@ -290,6 +295,30 @@ export class RunnerDaemon {
   }
 
   /**
+   * Per-minute control-plane cron caller: GET /api/cron/tick (recovery sweep,
+   * health monitor, always-on wake) authenticated with the runner secret.
+   * The runner is always on, unlike a Vercel Hobby cron (daily only) — this is
+   * what guarantees a handed-off deployment is resumed within a minute.
+   * Disable with RUNNER_CRON_TICK=false; target from SYNCBAY_API_URL.
+   */
+  private startCronTicker(): void {
+    if ((process.env.RUNNER_CRON_TICK || "").toLowerCase() === "false") return;
+    const apiUrl = (process.env.SYNCBAY_API_URL || "").replace(/\/$/, "");
+    if (!apiUrl || /127\.0\.0\.1|localhost/.test(apiUrl)) return;
+    const tick = () => {
+      fetch(`${apiUrl}/api/cron/tick`, {
+        headers: { Authorization: `Bearer ${this.webhookSecret}` },
+        signal: AbortSignal.timeout(280_000),
+      }).catch((err: any) => console.warn(`[runner-daemon] cron tick failed: ${err?.message || err}`));
+    };
+    const first = setTimeout(tick, 15_000);
+    first.unref?.();
+    this.cronTimer = setInterval(tick, 60_000);
+    this.cronTimer.unref?.();
+    console.log(`[runner-daemon] Cron ticker active: GET ${apiUrl}/api/cron/tick every 60s`);
+  }
+
+  /**
    * Graceful shutdown of the daemon.
    */
   public async stop(): Promise<void> {
@@ -297,6 +326,10 @@ export class RunnerDaemon {
     if (this.pollTimer) {
       clearInterval(this.pollTimer);
       this.pollTimer = null;
+    }
+    if (this.cronTimer) {
+      clearInterval(this.cronTimer);
+      this.cronTimer = null;
     }
     await this.pullConsumer?.stop();
 
@@ -666,6 +699,7 @@ export class RunnerDaemon {
       status: "BUILDING",
       logs: [`[runner] Build job ${jobId} accepted by runner daemon`],
       startedAt: new Date().toISOString(),
+      lastProgressAt: new Date().toISOString(),
       deploymentId: params.deploymentId,
       serviceId: params.serviceId,
       sseClients: new Set(),
@@ -679,7 +713,10 @@ export class RunnerDaemon {
       this.saveJobToDisk(params.deploymentId, jobState);
     }
 
-    return { job: jobState, done: this.runJobPipeline(jobId, { ...params, jobId }) };
+    const abort = new AbortController();
+    this.jobAbort.set(jobId, abort);
+    if (params.deploymentId) this.jobAbort.set(params.deploymentId, abort);
+    return { job: jobState, done: this.runJobPipeline(jobId, { ...params, jobId }, abort.signal) };
   }
 
   private getLogFilePath(jobId: string): string {
@@ -708,6 +745,7 @@ export class RunnerDaemon {
         strategy: job.strategy,
         stack: job.stack,
         startedAt: job.startedAt,
+        lastProgressAt: job.lastProgressAt,
         completedAt: job.completedAt,
         error: job.error,
         exitCode: job.exitCode,
@@ -738,12 +776,24 @@ export class RunnerDaemon {
             strategy: data.strategy,
             stack: data.stack,
             startedAt: data.startedAt || new Date().toISOString(),
+            lastProgressAt: data.lastProgressAt,
             completedAt: data.completedAt,
             error: data.error,
             exitCode: typeof data.exitCode === "number" ? data.exitCode : undefined,
             logs: data.logs || [],
             sseClients: new Set(),
           };
+          // A job persisted as BUILDING/QUEUED whose pipeline is not running in
+          // this daemon (restart/redeploy mid-build) will never finish: fail it
+          // terminally instead of answering BUILDING forever (stuck DEPLOYING).
+          if (state.status === "BUILDING" || state.status === "QUEUED") {
+            state.status = "FAILED";
+            state.error = "Runner restarted during the build; redeploy to retry";
+            state.exitCode = 1;
+            state.completedAt = new Date().toISOString();
+            state.logs.push("[runner] Runner restarted during the build; marking job FAILED");
+            this.saveJobToDisk(jobId, state);
+          }
           this.jobs.set(jobId, state);
           return state;
         }
@@ -752,7 +802,7 @@ export class RunnerDaemon {
     return null;
   }
 
-  private async runJobPipeline(jobId: string, params: any): Promise<void> {
+  private async runJobPipeline(jobId: string, params: any, signal?: AbortSignal): Promise<void> {
     const job = this.jobs.get(jobId);
     if (!job) return;
 
@@ -760,6 +810,7 @@ export class RunnerDaemon {
     let lastSaveAt = 0;
     const log = (msg: string) => {
       job.logs.push(msg);
+      job.lastProgressAt = new Date().toISOString();
       logCounter++;
       // At most one synchronous save per 2 s (or 200 lines): persistence is a
       // restart-recovery aid, not worth blocking the event loop (and /health).
@@ -799,11 +850,17 @@ export class RunnerDaemon {
         volumes: sanitizeVolumes(params.volumes),
         rewriteEnv: (env, runtime) => this.services.rewriteEnv(env, runtime),
         onLog: log,
+        signal,
       });
 
       job.completedAt = new Date().toISOString();
       job.exitCode = result.exitCode;
-      if (result.success) {
+      if (signal?.aborted) {
+        job.status = "CANCELLED";
+        job.error = "Cancelled (superseded by a newer deployment)";
+        if (result.containerId) await this.pipeline.stopContainer(result.containerId).catch(() => null);
+        log(`[runner] Job ${jobId} cancelled (superseded)`);
+      } else if (result.success) {
         job.status = "ACTIVE";
         job.containerId = result.containerId;
         job.assignedPort = result.assignedPort;
@@ -822,12 +879,14 @@ export class RunnerDaemon {
         log(`[runner] Job ${jobId} failed (exit code ${result.exitCode}): ${result.error}`);
       }
     } catch (err: any) {
-      job.status = "FAILED";
-      job.error = err.message;
+      job.status = signal?.aborted ? "CANCELLED" : "FAILED";
+      job.error = signal?.aborted ? "Cancelled (superseded by a newer deployment)" : err.message;
       job.exitCode = 1;
       job.completedAt = new Date().toISOString();
       log(`[runner] Pipeline error: ${err.message}`);
     } finally {
+      this.jobAbort.delete(jobId);
+      if (params.deploymentId) this.jobAbort.delete(params.deploymentId);
       this.saveJobToDisk(jobId, job);
       if (params.deploymentId && params.deploymentId !== jobId) {
         this.saveJobToDisk(params.deploymentId, job);
@@ -860,6 +919,7 @@ export class RunnerDaemon {
         assignedPort: job.assignedPort,
         port: job.assignedPort,
         startedAt: job.startedAt,
+        lastProgressAt: job.lastProgressAt,
         completedAt: job.completedAt,
         error: job.error,
         errorMessage: job.error,
@@ -936,10 +996,17 @@ export class RunnerDaemon {
     const res = await this.pipeline.stopContainer(containerId).catch(() => null);
     this.portManager.releaseJobPort(containerId);
 
-    // Mark job cancelled if found
+    // Mark job cancelled if found; abort a build still running under this id
+    // (superseded deployment) so it frees the build slot immediately.
+    this.jobAbort.get(containerId)?.abort();
     for (const job of this.jobs.values()) {
-      if (job.containerId === containerId || job.jobId === containerId) {
-        job.status = "CANCELLED";
+      if (job.containerId === containerId || job.jobId === containerId || job.deploymentId === containerId) {
+        if (job.status === "BUILDING" || job.status === "QUEUED") {
+          job.status = "CANCELLED";
+          job.error = "Cancelled (superseded by a newer deployment)";
+          job.completedAt = new Date().toISOString();
+          this.saveJobToDisk(job.jobId, job);
+        }
       }
     }
 

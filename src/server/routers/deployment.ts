@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "@/server/trpc";
 import { TRPCError } from "@trpc/server";
-import { scheduleDeployment } from "@/lib/orchestrator/schedule";
+import { maybeTriggerRecovery, scheduleDeployment } from "@/lib/orchestrator/schedule";
 import { cancelDeploymentJob } from "@/lib/orchestrator/job-queue";
 import { driverFor } from "@/lib/orchestrator/lifecycle";
 import { resolveHeadCommitSha } from "@/lib/orchestrator/pr-manager";
@@ -20,6 +20,7 @@ export const deploymentRouter = createTRPCRouter({
     .input(z.object({ deploymentId: z.string() }))
     .query(async ({ ctx, input }) => {
       await maybeFailStuckDeployments();
+      maybeTriggerRecovery();
       const deployment = await ctx.db.deployment.findFirst({
         where: {
           id: input.deploymentId,
@@ -68,6 +69,7 @@ export const deploymentRouter = createTRPCRouter({
     )
     .query(async ({ ctx, input }) => {
       await maybeFailStuckDeployments();
+      maybeTriggerRecovery();
       const deployments = await ctx.db.deployment.findMany({
         where: {
           serviceId: input.serviceId,
@@ -96,6 +98,7 @@ export const deploymentRouter = createTRPCRouter({
     .input(z.object({ serviceId: z.string() }))
     .query(async ({ ctx, input }) => {
       await maybeFailStuckDeployments();
+      maybeTriggerRecovery();
       const deployment = await ctx.db.deployment.findFirst({
         where: {
           serviceId: input.serviceId,

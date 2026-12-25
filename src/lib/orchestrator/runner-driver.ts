@@ -705,7 +705,7 @@ export class WebhookRunnerDriver implements RunnerDriver {
       completedAt: data.completedAt,
       errorMessage: data.errorMessage || data.error,
       logs: data.logs,
-      metadata: { ...(data.metadata || {}), ...(data.simulated !== undefined ? { simulated: Boolean(data.simulated) } : {}) },
+      metadata: { ...(data.metadata || {}), ...(data.lastProgressAt ? { lastProgressAt: data.lastProgressAt } : {}), ...(data.simulated !== undefined ? { simulated: Boolean(data.simulated) } : {}) },
     };
   }
 

@@ -24,6 +24,8 @@ import {
 import { trafficReport, type ServiceRef } from "@/lib/analytics/traffic";
 import { workspaceUsageTotals } from "@/lib/usage/metering";
 import { checkRunnerHealth, getRunnerConfigStatus, type RunnerHealth } from "@/lib/orchestrator/runner-config";
+import { maybeFailStuckDeployments } from "@/lib/orchestrator/recovery";
+import { maybeTriggerRecovery } from "@/lib/orchestrator/schedule";
 
 type Db = TRPCContext["db"];
 
@@ -71,6 +73,8 @@ async function servicesInScope(db: Db, workspaceIds: string[]): Promise<ServiceR
 export const analyticsRouter = createTRPCRouter({
   /** Headline numbers for the dashboard cards. */
   overview: protectedProcedure.input(scopeInput.optional()).query(async ({ ctx, input }) => {
+    await maybeFailStuckDeployments();
+    maybeTriggerRecovery();
     const scope = await resolveScope(ctx.db, ctx.session.user.id, input?.workspaceId);
     const now = new Date();
     const [states, projects, deploys24h, deploys7d, usage, runnerHealth] = await Promise.all([
@@ -129,6 +133,9 @@ export const analyticsRouter = createTRPCRouter({
   recentActivity: protectedProcedure
     .input(z.object({ workspaceId: z.string().optional(), limit: z.number().int().min(1).max(50).default(20) }))
     .query(async ({ ctx, input }) => {
+      // Recent activity is where a stuck DEPLOYING row is seen: heal before reading.
+      await maybeFailStuckDeployments();
+      maybeTriggerRecovery();
       const scope = await resolveScope(ctx.db, ctx.session.user.id, input.workspaceId);
       if (scope.ids.length === 0) return { items: [] };
       // Same rule as workspace.auditLog: owners and admins only.

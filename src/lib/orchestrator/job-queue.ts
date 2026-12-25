@@ -132,6 +132,25 @@ export async function renewOrchestratorLease(deploymentId: string, client: Clien
   );
 }
 
+/**
+ * Records real runner progress (new log lines / status change observed while polling).
+ * Deliberately NOT called for a bare successful poll: a hung runner job that keeps
+ * answering BUILDING with no new output must still trip the stuck timeout.
+ */
+export async function recordJobProgress(deploymentId: string, client: Client = db): Promise<void> {
+  const model = jobsModel(client);
+  if (!model) return;
+  const now = new Date();
+  await quietly(
+    () =>
+      model.updateMany({
+        where: { deploymentId, status: { notIn: ["SUCCEEDED", "FAILED", "CANCELLED"] } },
+        data: { heartbeatAt: now, orchestratorLeaseUntil: new Date(now.getTime() + orchestratorLeaseMs()) },
+      }),
+    null
+  );
+}
+
 /** Gives up the orchestrator lease so the next recovery sweep resumes the deployment. */
 export async function releaseOrchestratorLease(deploymentId: string, client: Client = db): Promise<void> {
   const model = jobsModel(client);
@@ -158,6 +177,7 @@ export async function markJobDispatched(
           runnerJobId,
           ...(pull ? {} : { status: "RUNNING", mode: "push" }),
           startedAt: new Date(),
+          heartbeatAt: new Date(),
           orchestratorLeaseUntil: new Date(Date.now() + orchestratorLeaseMs()),
         },
       }),
@@ -194,39 +214,77 @@ export async function completeDeploymentJob(
   );
 }
 
+export interface SupersededDeployment {
+  id: string;
+  status: string;
+  runnerJobId: string | null;
+  driverType: string | null;
+}
+
 /**
- * Queue dedupe: a newer deployment for a service supersedes older ones still QUEUED (never
- * dispatched). They are cancelled instead of building stale commits behind the newest one —
- * on a single-slot runner each stale build delays the real deploy by minutes. In-flight
- * (BUILDING/DEPLOYING) deployments are left alone; the newest wins when it goes ACTIVE.
- * Returns how many were cancelled. Never throws.
+ * Queue dedupe: a newer deployment for a service supersedes every older one still
+ * in flight (QUEUED, BUILDING or DEPLOYING). Queued ones are CANCELLED; ones already
+ * building are SUPERSEDED and their job cancelled, so the dashboard never shows two
+ * DEPLOYING rows for one service and a stale build cannot win the route later.
+ * The caller stops the runner-side build (`runnerJobId`) so it frees the build slot.
+ * Returns the superseded deployments. Never throws.
  */
+export async function cancelSupersededDeployments(
+  serviceId: string,
+  keepDeploymentId: string,
+  client: Client = db
+): Promise<SupersededDeployment[]> {
+  return quietly(async () => {
+    if (!client?.deployment?.findMany) return [];
+    const keep = client.deployment.findUnique
+      ? await client.deployment.findUnique({ where: { id: keepDeploymentId }, select: { createdAt: true } }).catch(() => null)
+      : null;
+    const stale = await client.deployment.findMany({
+      where: {
+        serviceId,
+        status: { in: ["QUEUED", "BUILDING", "DEPLOYING"] },
+        id: { not: keepDeploymentId },
+        ...(keep?.createdAt ? { createdAt: { lt: keep.createdAt } } : {}),
+      },
+      select: { id: true, status: true, job: { select: { runnerJobId: true, driverType: true } } },
+    });
+    const superseded: SupersededDeployment[] = [];
+    for (const dep of stale) {
+      const previousStatus = dep.status;
+      await cancelDeploymentJob(dep.id, client);
+      const res = await client.deployment.updateMany({
+        where: { id: dep.id, status: { in: ["QUEUED", "BUILDING", "DEPLOYING"] } },
+        data: {
+          status: previousStatus === "QUEUED" ? "CANCELLED" : "SUPERSEDED",
+          completedAt: new Date(),
+          errorMessage: "Superseded by a newer deployment of this service",
+        },
+      });
+      if ((res?.count ?? 0) > 0) {
+        superseded.push({
+          id: dep.id,
+          status: previousStatus,
+          runnerJobId: dep.job?.runnerJobId ?? null,
+          driverType: dep.job?.driverType ?? null,
+        });
+        logEventBus.publish(dep.id, {
+          stream: "system",
+          message: "[syncbay] Superseded by a newer deployment of this service",
+          timestamp: new Date().toISOString(),
+        });
+      }
+    }
+    return superseded;
+  }, []);
+}
+
+/** @deprecated Use cancelSupersededDeployments (covers in-flight too). */
 export async function cancelSupersededQueuedDeployments(
   serviceId: string,
   keepDeploymentId: string,
   client: Client = db
 ): Promise<number> {
-  return quietly(async () => {
-    if (!client?.deployment?.findMany) return 0;
-    const stale = await client.deployment.findMany({
-      where: { serviceId, status: "QUEUED", id: { not: keepDeploymentId } },
-      select: { id: true },
-    });
-    let cancelled = 0;
-    for (const dep of stale) {
-      await cancelDeploymentJob(dep.id, client);
-      const res = await client.deployment.updateMany({
-        where: { id: dep.id, status: "QUEUED" },
-        data: {
-          status: "CANCELLED",
-          completedAt: new Date(),
-          errorMessage: "Superseded by a newer deployment before it started building",
-        },
-      });
-      cancelled += res?.count ?? 0;
-    }
-    return cancelled;
-  }, 0);
+  return (await cancelSupersededDeployments(serviceId, keepDeploymentId, client)).length;
 }
 
 export async function cancelDeploymentJob(deploymentId: string, client: Client = db): Promise<void> {

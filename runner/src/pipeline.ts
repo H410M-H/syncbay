@@ -46,7 +46,7 @@ export interface PipelineExecutor {
   /** `replaceEnv`: run with exactly `env` instead of the runner's environment plus `env` (customer code). */
   execute(
     command: string,
-    options?: { cwd?: string; env?: NodeJS.ProcessEnv; replaceEnv?: boolean; onLog?: (line: string) => void; timeoutMs?: number }
+    options?: { cwd?: string; env?: NodeJS.ProcessEnv; replaceEnv?: boolean; onLog?: (line: string) => void; timeoutMs?: number; signal?: AbortSignal }
   ): Promise<PipelineCommandResult>;
   probeHealth(url: string, timeoutMs?: number): Promise<boolean>;
   fileExists(filePath: string): Promise<boolean>;
@@ -81,6 +81,8 @@ export interface PipelineOptions {
    */
   rewriteEnv?: (env: Record<string, string>, runtime: "docker" | "process") => Promise<{ env: Record<string, string>; notes: string[] }>;
   onLog?: (line: string) => void;
+  /** Aborted when the deployment is superseded/cancelled: kills the build process tree. */
+  signal?: AbortSignal;
 }
 
 /** How the image was built: the user's Dockerfile, a Syncbay stack template, or Nixpacks (also the native fallback). */
@@ -237,8 +239,11 @@ function splitLines(chunk: Buffer | string): string[] {
 export class DefaultPipelineExecutor implements PipelineExecutor {
   public async execute(
     command: string,
-    options: { cwd?: string; env?: NodeJS.ProcessEnv; replaceEnv?: boolean; onLog?: (line: string) => void; timeoutMs?: number } = {}
+    options: { cwd?: string; env?: NodeJS.ProcessEnv; replaceEnv?: boolean; onLog?: (line: string) => void; timeoutMs?: number; signal?: AbortSignal } = {}
   ): Promise<PipelineCommandResult> {
+    if (options.signal?.aborted) {
+      return Promise.resolve({ stdout: "", stderr: "Cancelled (superseded by a newer deployment)", exitCode: 130 });
+    }
     return new Promise((resolve) => {
       let stdout = "";
       let stderr = "";
@@ -260,6 +265,16 @@ export class DefaultPipelineExecutor implements PipelineExecutor {
         }
       };
       let killTimer: NodeJS.Timeout | undefined;
+      let cancelled = false;
+      const onAbort = () => {
+        cancelled = true;
+        const msg = "Cancelled (superseded by a newer deployment); killing build process tree";
+        stderr += `\n${msg}`;
+        options.onLog?.(msg);
+        killTree("SIGTERM");
+        killTimer = setTimeout(() => killTree("SIGKILL"), 5_000);
+      };
+      options.signal?.addEventListener("abort", onAbort, { once: true });
       const timeoutTimer =
         options.timeoutMs && options.timeoutMs > 0
           ? setTimeout(() => {
@@ -299,10 +314,11 @@ export class DefaultPipelineExecutor implements PipelineExecutor {
       child.on("close", (code) => {
         if (timeoutTimer) clearTimeout(timeoutTimer);
         if (killTimer) clearTimeout(killTimer);
+        options.signal?.removeEventListener("abort", onAbort);
         resolve({
           stdout: stdout.trim(),
           stderr: stderr.trim(),
-          exitCode: timedOut ? 124 : code ?? 0,
+          exitCode: timedOut ? 124 : cancelled ? 130 : code ?? 0,
         });
       });
 
@@ -999,6 +1015,9 @@ export class BuildPipeline {
 
   private async executeInner(options: PipelineOptions): Promise<PipelineResult> {
     const startTime = Date.now();
+    if (options.signal?.aborted) {
+      return { success: false, jobId: options.jobId, strategy: "template", imageTag: "", logs: [], durationMs: 0, error: "Cancelled (superseded by a newer deployment)", exitCode: 130 };
+    }
     const logs: string[] = [];
     const log = (msg: string) => {
       const entry = `[pipeline] ${redactSecrets(msg)}`;
@@ -1098,7 +1117,7 @@ export class BuildPipeline {
           const fetchTarget = options.commitSha?.trim() || options.branch?.trim() || "HEAD";
           const fetchCmd = `git remote set-url origin "${trimmedUrl}" && git fetch --depth 1 origin "${fetchTarget}" && git checkout -f FETCH_HEAD`;
           log(`Updating repository: ${fetchCmd}`);
-          const fetchRes = await this.executor.execute(fetchCmd, { cwd: baseWorkDir, env: gitEnv, onLog: log, timeoutMs: cloneTimeoutMs() });
+          const fetchRes = await this.executor.execute(fetchCmd, { cwd: baseWorkDir, env: gitEnv, onLog: log, timeoutMs: cloneTimeoutMs(), signal: options.signal });
           if (fetchRes.exitCode === 0) {
             reusedClone = true;
           } else {
@@ -1114,7 +1133,7 @@ export class BuildPipeline {
           // Shallow single-branch clone: a deploy needs one commit, not the repo's whole history.
           const cloneCmd = `git clone --depth 1 --single-branch ${branchFlag ? branchFlag + " " : ""}-- "${trimmedUrl}" "${baseWorkDir}"`;
           log(`Cloning repository: ${cloneCmd}`);
-          const cloneRes = await this.executor.execute(cloneCmd, { env: gitEnv, onLog: log, timeoutMs: cloneTimeoutMs() });
+          const cloneRes = await this.executor.execute(cloneCmd, { env: gitEnv, onLog: log, timeoutMs: cloneTimeoutMs(), signal: options.signal });
           if (cloneRes.exitCode !== 0) {
             const errMsg = cloneRes.stderr || cloneRes.stdout || `Git clone exited with code ${cloneRes.exitCode}`;
             log(`[build:error] ${errMsg}`);
@@ -1424,6 +1443,7 @@ server.listen(port, "0.0.0.0", () => {
                   env: buildProcEnv as NodeJS.ProcessEnv,
                   onLog: log,
                   timeoutMs: buildTimeoutMs(),
+                  signal: options.signal,
                 }),
               (ahead) => log(`Waiting for a build slot (${ahead} build(s) ahead on this runner)`)
             )
@@ -1441,6 +1461,7 @@ server.listen(port, "0.0.0.0", () => {
               env: buildProcEnv as NodeJS.ProcessEnv,
               onLog: log,
               timeoutMs: buildTimeoutMs(),
+              signal: options.signal,
             })
           );
         }
