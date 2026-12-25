@@ -119,6 +119,50 @@ async function run() {
     assert.strictEqual(fwd.get("x-target-port"), "10666");
   });
 
+  await step("customer asset paths proxy to the app; control-plane/splash assets pass through", async () => {
+    // Regression: the middleware matcher used to exclude _next/static,
+    // _next/image and favicon.ico on every host, so deployed Next.js apps
+    // rendered unstyled (their CSS/JS never reached this proxy).
+    const { config } = await import("../src/middleware");
+    assert.ok(
+      !config.matcher.some((m) => m.includes("_next/static") || m.includes("_next/image") || m.includes("favicon")),
+      "matcher must not exclude asset paths (it is host-blind)"
+    );
+    registerServiceRoute("web-prod.syncbay.app", 10555, "ACTIVE", "http://127.0.0.1:10555", false);
+    for (const asset of [
+      "/_next/static/css/app.css",
+      "/_next/static/chunks/main.js",
+      "/_next/image?url=%2Fmsns.png&w=640&q=75",
+      "/favicon.ico",
+      "/fonts/inter.woff2",
+    ]) {
+      const res = await proxy(
+        new NextRequest(`http://web-prod.syncbay.app${asset}`, {
+          headers: { host: "web-prod.syncbay.app", accept: "*/*", "accept-encoding": "gzip, br" },
+        })
+      );
+      const rewrite = new URL(res.headers.get("x-middleware-rewrite") || "");
+      assert.strictEqual(rewrite.origin, "https://runner.example.test", asset);
+      assert.strictEqual(rewrite.pathname, asset.split("?")[0], asset);
+      const fwd = forwardedHeaders(res);
+      assert.strictEqual(fwd.get("x-target-port"), "10555", asset);
+      assert.ok(verifyProxyAuth(SECRET, 10555, fwd.get(PROXY_AUTH_HEADER)), asset);
+      assert.strictEqual(fwd.get("accept-encoding"), "gzip, br", "compression negotiation forwarded");
+    }
+    // Control plane keeps its own assets; a not-yet-ACTIVE service keeps the
+    // splash page's assets. Neither is rewritten upstream.
+    for (const [host, status] of [
+      ["www.syncbay.app", null],
+      ["booting-prod.syncbay.app", "DEPLOYING"],
+    ] as const) {
+      if (status) registerServiceRoute(host, 10888, status, "http://127.0.0.1:10888", false);
+      const res = await proxy(
+        new NextRequest(`http://${host}/_next/static/css/app.css`, { headers: { host, accept: "text/css" } })
+      );
+      assert.strictEqual(res.headers.get("x-middleware-rewrite"), null, `${host} asset passes through`);
+    }
+  });
+
   await step("engine probe through a webhook runner is signed with the driver's secret", async () => {
     const { resolveProbeTargets } = await import("../src/lib/orchestrator/lifecycle");
     const driver = { type: "webhook", runnerUrl: "https://runner.example.test/", webhookSecret: "driver-secret" } as never;
