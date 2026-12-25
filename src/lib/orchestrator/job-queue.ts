@@ -194,6 +194,41 @@ export async function completeDeploymentJob(
   );
 }
 
+/**
+ * Queue dedupe: a newer deployment for a service supersedes older ones still QUEUED (never
+ * dispatched). They are cancelled instead of building stale commits behind the newest one —
+ * on a single-slot runner each stale build delays the real deploy by minutes. In-flight
+ * (BUILDING/DEPLOYING) deployments are left alone; the newest wins when it goes ACTIVE.
+ * Returns how many were cancelled. Never throws.
+ */
+export async function cancelSupersededQueuedDeployments(
+  serviceId: string,
+  keepDeploymentId: string,
+  client: Client = db
+): Promise<number> {
+  return quietly(async () => {
+    if (!client?.deployment?.findMany) return 0;
+    const stale = await client.deployment.findMany({
+      where: { serviceId, status: "QUEUED", id: { not: keepDeploymentId } },
+      select: { id: true },
+    });
+    let cancelled = 0;
+    for (const dep of stale) {
+      await cancelDeploymentJob(dep.id, client);
+      const res = await client.deployment.updateMany({
+        where: { id: dep.id, status: "QUEUED" },
+        data: {
+          status: "CANCELLED",
+          completedAt: new Date(),
+          errorMessage: "Superseded by a newer deployment before it started building",
+        },
+      });
+      cancelled += res?.count ?? 0;
+    }
+    return cancelled;
+  }, 0);
+}
+
 export async function cancelDeploymentJob(deploymentId: string, client: Client = db): Promise<void> {
   const model = jobsModel(client);
   if (!model) return;

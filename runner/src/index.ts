@@ -13,7 +13,7 @@ import * as http from "node:http";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { BuildPipeline, type PipelineResult } from "./pipeline.ts";
+import { BuildPipeline, DefaultPipelineExecutor, prewarmBaseImages, type PipelineResult } from "./pipeline.ts";
 import { PortManager, defaultPortManager } from "./port-manager.ts";
 import { createTunnelDriver, type TunnelDriver, type TunnelDriverConfig } from "./tunnel-driver.ts";
 import { isValidIngressHostname } from "./tunnel-config.ts";
@@ -270,6 +270,7 @@ export class RunnerDaemon {
           () => undefined
         );
         void ensureBuildx();
+        void prewarmBaseImages(new DefaultPipelineExecutor()).catch(() => undefined);
 
         // Launch edge tunnel driver
         this.tunnelDriver.start().then(() => {
