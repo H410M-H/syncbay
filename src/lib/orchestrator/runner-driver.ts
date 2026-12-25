@@ -14,7 +14,7 @@ import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { logEventBus } from "../telemetry/event-bus";
 import { dockerVolumeArgs, type VolumePayload } from "@/lib/orchestrator/volume-payload";
-import { missingRunnerSecretMessage, missingRunnerUrlMessage, RunnerConfigError } from "./runner-config";
+import { missingRunnerSecretMessage, missingRunnerUrlMessage, normalizeRunnerDriver, RunnerConfigError, unknownDriverMessage } from "./runner-config";
 import { readRunnerSecret } from "./runner-secret";
 
 const execAsync = promisify(exec);
@@ -1589,9 +1589,12 @@ export class RunnerDriverFactory {
 /**
  * Resolves appropriate runner driver instance based on deployment options and environment.
  *
- * Precedence: explicit `driverType` → `RUNNER_DRIVER` env (webhook | ssh | queue | local | mock)
- * → `RUNNER_URL` (webhook) → `RUNNER_QUEUE_MODE=pull` (queue) → local. `mock` is the local driver whose
- * pipeline uses MockPipelineExecutor (the runner reads `RUNNER_DRIVER=mock` itself).
+ * Precedence: explicit `driverType` → `RUNNER_DRIVER` env (webhook | ssh | queue | local | mock;
+ * aliases such as `ec2`/`cloud` mean webhook, `pull` means queue — see `normalizeRunnerDriver`)
+ * → `RUNNER_URL` (webhook) → `RUNNER_QUEUE_MODE=pull` (queue) → local. An unrecognised driver
+ * name throws `RunnerConfigError` instead of silently selecting the local/simulated driver.
+ * `mock` is the local driver whose pipeline uses MockPipelineExecutor (the runner reads
+ * `RUNNER_DRIVER=mock` itself).
  * Webhook/SSH drivers require a runner secret; in production a missing one throws AuthenticationError,
  * and a webhook driver without RUNNER_URL throws RunnerConfigError. Both carry the actionable
  * message from `runner-config.ts` (what is missing, where, and how to fix it).
@@ -1600,13 +1603,14 @@ export function getRunnerDriver(
   driverType?: "LOCAL" | "CLOUD" | "webhook" | "queue" | "ssh" | "local" | "mock",
   options?: any
 ): RunnerDriver {
-  const normalized = (driverType || process.env.RUNNER_DRIVER || "").toLowerCase();
+  const { driver: normalized, raw, unknown } = normalizeRunnerDriver(driverType || process.env.RUNNER_DRIVER);
+  if (unknown && raw) throw new RunnerConfigError(unknownDriverMessage(raw));
   if (normalized === "local" || normalized === "mock" || process.env.RUNNER_FORCE_LOCAL === "true") {
     return RunnerDriverFactory.createDriver("local", options);
   }
-  const queueMode = (process.env.RUNNER_QUEUE_MODE || "").toLowerCase();
+  const queueMode = (process.env.RUNNER_QUEUE_MODE || "").trim().toLowerCase();
   const pullMode = queueMode === "pull" || queueMode === "true";
-  if (normalized === "webhook" || (process.env.RUNNER_URL && !pullMode && normalized !== "queue" && normalized !== "ssh")) {
+  if (normalized === "webhook" || (process.env.RUNNER_URL && !pullMode && !normalized)) {
     const webhookSecret = options?.webhookSecret || resolveRunnerSecret();
     if (!process.env.RUNNER_URL && !options?.runnerUrl && process.env.NODE_ENV === "production") {
       throw new RunnerConfigError(missingRunnerUrlMessage());

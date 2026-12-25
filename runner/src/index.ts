@@ -95,6 +95,25 @@ export function sanitizeHealthPath(value: unknown): string | undefined {
   return /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]{0,199}$/.test(value) ? value : undefined;
 }
 
+/** Request-body budgets. Daemon API payloads are JSON (build params incl. env vars);
+ *  proxied customer traffic is buffered too, so it gets a larger but finite cap —
+ *  an unbounded body on a small runner host is an OOM that also kills /health. */
+export const MAX_API_BODY_BYTES = 10 * 1024 * 1024;
+export const MAX_PROXY_BODY_BYTES = 64 * 1024 * 1024;
+export const BODY_READ_TIMEOUT_MS = 60_000;
+/** Persisted job logs are capped so the synchronous disk save stays small and fast. */
+export const MAX_PERSISTED_LOG_LINES = 1000;
+
+export class RequestBodyError extends Error {
+  constructor(
+    message: string,
+    public readonly statusCode: number
+  ) {
+    super(message);
+    this.name = "RequestBodyError";
+  }
+}
+
 export class RunnerDaemon {
   public readonly port: number;
   public readonly host: string;
@@ -113,6 +132,8 @@ export class RunnerDaemon {
   private readonly trafficIdentity = (port: number) => identityForPort(this.jobs.values(), port);
 
   private server: http.Server | null = null;
+  /** /health must stay cheap during builds: the updater status file is read at most every 5 s. */
+  private updateStatusCache: { at: number; value: ReturnType<typeof readUpdateStatus> } | null = null;
   private jobs: Map<string, JobState> = new Map();
   private pollTimer: NodeJS.Timeout | null = null;
   private pullConsumer: JobPullConsumer | null = null;
@@ -197,7 +218,35 @@ export class RunnerDaemon {
    */
   public async start(): Promise<number> {
     return new Promise((resolve, reject) => {
-      this.server = http.createServer((req, res) => this.handleRequest(req, res));
+      this.server = http.createServer((req, res) => {
+        // A handler failure must never take the daemon (and /health) down with it.
+        req.on("error", () => undefined);
+        res.on("error", () => undefined);
+        this.handleRequest(req, res).catch((err: any) => {
+          const status = err instanceof RequestBodyError ? err.statusCode : 500;
+          if (status >= 500) console.error(`[runner-daemon] request failed: ${err?.message || err}`);
+          if (!res.headersSent && !res.writableEnded) {
+            // Body errors leave unread request bytes on the socket: answer first,
+            // then close, or the client sees ECONNRESET instead of the 413/408.
+            const closeAfter = err instanceof RequestBodyError;
+            res.writeHead(status, {
+              "Content-Type": "application/json",
+              ...(closeAfter ? { Connection: "close" } : {}),
+            });
+            res.end(JSON.stringify({ error: status >= 500 ? "Internal runner error" : err.message }), () => {
+              if (closeAfter) req.socket.destroy();
+            });
+          } else if (!res.writableEnded) {
+            res.destroy();
+          }
+        });
+      });
+      // Slow-loris / hung-socket budgets. /health is answered before any body read,
+      // so these only bound clients that never finish sending a request; long-lived
+      // SSE log streams and proxied responses are not cut by them.
+      this.server.headersTimeout = 15_000;
+      this.server.requestTimeout = 120_000;
+      this.server.keepAliveTimeout = 5_000;
 
       this.server.on("error", (err) => {
         if (!this.isShuttingDown) reject(err);
@@ -275,6 +324,14 @@ export class RunnerDaemon {
     });
   }
 
+  private cachedUpdateStatus(): ReturnType<typeof readUpdateStatus> {
+    const now = Date.now();
+    if (!this.updateStatusCache || now - this.updateStatusCache.at > 5_000) {
+      this.updateStatusCache = { at: now, value: readUpdateStatus() };
+    }
+    return this.updateStatusCache.value;
+  }
+
   /**
    * Main HTTP request router.
    */
@@ -302,9 +359,10 @@ export class RunnerDaemon {
       return this.handleProxiedRequest(req, res, rawTarget);
     }
 
-    // Health Check Endpoint
+    // Health Check Endpoint — answered before any body read and without touching
+    // build state beyond counters, so it stays responsive while builds run.
     if (pathname === "/health" && method === "GET") {
-      res.writeHead(200, { "Content-Type": "application/json" });
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(
         JSON.stringify({
           status: "ok",
@@ -314,7 +372,7 @@ export class RunnerDaemon {
           activeJobs: Array.from(this.jobs.values()).filter((j) => j.status === "BUILDING").length,
           allocatedPorts: this.portManager.getAllocatedPorts(),
           toolchain: getToolchainStatus(),
-          update: readUpdateStatus(),
+          update: this.cachedUpdateStatus(),
           tunnel: {
             driver: this.tunnelDriver.driverType,
             status: this.tunnelDriver.getStatus(),
@@ -459,7 +517,7 @@ export class RunnerDaemon {
       res.end(JSON.stringify({ error: "unknown_target" }));
       return;
     }
-    return this.proxyRequest(req, res, port, await this.readBody(req));
+    return this.proxyRequest(req, res, port, await this.readBody(req, MAX_PROXY_BODY_BYTES));
   }
 
   private proxyRequest(req: http.IncomingMessage, res: http.ServerResponse, targetPort: number, body: string): void {
@@ -485,13 +543,27 @@ export class RunnerDaemon {
     const traffic = this.traffic.track(targetPort, Buffer.byteLength(body || ""), this.trafficIdentity);
 
     const proxyReq = http.request(options, (proxyRes) => {
+      clearTimeout(upstreamTimer);
       traffic.response(proxyRes.statusCode || 500);
       proxyRes.on("data", (chunk: Buffer) => traffic.bytesOut(chunk.length));
       res.writeHead(proxyRes.statusCode || 500, proxyRes.headers);
       proxyRes.pipe(res, { end: true });
     });
 
+    // Bound the wait for upstream response headers (a hung app must not pile up
+    // sockets on the daemon); streaming bodies after headers are not cut.
+    const upstreamTimer = setTimeout(() => {
+      proxyReq.destroy(new Error("upstream did not respond within 30s"));
+    }, 30_000);
+    upstreamTimer.unref?.();
+    // Client went away mid-response: stop pulling from the app. (res, not req:
+    // req "close" also fires once the request body has been fully read.)
+    res.on("close", () => {
+      clearTimeout(upstreamTimer);
+      if (!res.writableEnded) proxyReq.destroy();
+    });
     proxyReq.on("error", (err) => {
+      clearTimeout(upstreamTimer);
       traffic.failed();
       // Browsers get a page that retries on its own (the health monitor restarts crashed apps);
       // API clients keep the JSON error. 503 rather than 502 so CDNs pass the page through.
@@ -510,11 +582,39 @@ export class RunnerDaemon {
     proxyReq.end();
   }
 
-  private async readBody(req: http.IncomingMessage): Promise<string> {
-    return new Promise((resolve) => {
+  /**
+   * Reads a request body with a size cap and a deadline. The previous version never
+   * rejected: a client that disconnected mid-body leaked the socket and the handler
+   * promise forever, and an endless body could OOM the daemon (taking /health with it).
+   */
+  private async readBody(req: http.IncomingMessage, maxBytes = MAX_API_BODY_BYTES): Promise<string> {
+    return new Promise((resolve, reject) => {
       const chunks: Buffer[] = [];
-      req.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
-      req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+      let total = 0;
+      let settled = false;
+      const timer = setTimeout(() => {
+        settle(() => reject(new RequestBodyError("Request body read timed out", 408)));
+        req.pause();
+      }, BODY_READ_TIMEOUT_MS);
+      timer.unref?.();
+      const settle = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        fn();
+      };
+      req.on("data", (chunk: Buffer) => {
+        total += chunk.length;
+        if (total > maxBytes) {
+          settle(() => reject(new RequestBodyError(`Request body exceeds ${maxBytes} bytes`, 413)));
+          req.pause();
+          return;
+        }
+        chunks.push(Buffer.from(chunk));
+      });
+      req.on("end", () => settle(() => resolve(Buffer.concat(chunks).toString("utf8"))));
+      req.on("error", (err) => settle(() => reject(err)));
+      req.on("aborted", () => settle(() => reject(new RequestBodyError("Request aborted by client", 400))));
     });
   }
 
@@ -610,7 +710,9 @@ export class RunnerDaemon {
         completedAt: job.completedAt,
         error: job.error,
         exitCode: job.exitCode,
-        logs: job.logs,
+        // Bounded: stringifying an unbounded log synchronously on the daemon's event
+        // loop is exactly what would stall /health during a verbose build.
+        logs: job.logs.slice(-MAX_PERSISTED_LOG_LINES),
       };
       fs.writeFileSync(filePath, JSON.stringify(data), "utf8");
     } catch {}
@@ -654,10 +756,15 @@ export class RunnerDaemon {
     if (!job) return;
 
     let logCounter = 0;
+    let lastSaveAt = 0;
     const log = (msg: string) => {
       job.logs.push(msg);
       logCounter++;
-      if (logCounter % 5 === 0) {
+      // At most one synchronous save per 2 s (or 200 lines): persistence is a
+      // restart-recovery aid, not worth blocking the event loop (and /health).
+      const now = Date.now();
+      if (logCounter % 200 === 0 || now - lastSaveAt >= 2_000) {
+        lastSaveAt = now;
         this.saveJobToDisk(jobId, job);
         if (params.deploymentId && params.deploymentId !== jobId) {
           this.saveJobToDisk(params.deploymentId, job);

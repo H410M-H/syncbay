@@ -12,12 +12,14 @@ import { requestTunnelReload } from "@/lib/tunnel/tunnel-sync";
 import { checkRunnerHealth, getRunnerConfigStatus } from "@/lib/orchestrator/runner-config";
 import { needsRebuild, redeployFromDeployment } from "@/lib/orchestrator/service-actions";
 import { requireRunnerReady, surfaceRunnerConfigErrors } from "@/server/runner-preflight";
+import { maybeFailStuckDeployments } from "@/lib/orchestrator/recovery";
 
 export const deploymentRouter = createTRPCRouter({
   /** Get single deployment by id */
   byId: protectedProcedure
     .input(z.object({ deploymentId: z.string() }))
     .query(async ({ ctx, input }) => {
+      await maybeFailStuckDeployments();
       const deployment = await ctx.db.deployment.findFirst({
         where: {
           id: input.deploymentId,
@@ -65,6 +67,7 @@ export const deploymentRouter = createTRPCRouter({
       z.object({ serviceId: z.string(), limit: z.number().default(20) })
     )
     .query(async ({ ctx, input }) => {
+      await maybeFailStuckDeployments();
       const deployments = await ctx.db.deployment.findMany({
         where: {
           serviceId: input.serviceId,
@@ -92,6 +95,7 @@ export const deploymentRouter = createTRPCRouter({
   latest: protectedProcedure
     .input(z.object({ serviceId: z.string() }))
     .query(async ({ ctx, input }) => {
+      await maybeFailStuckDeployments();
       const deployment = await ctx.db.deployment.findFirst({
         where: {
           serviceId: input.serviceId,

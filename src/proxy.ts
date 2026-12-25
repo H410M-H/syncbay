@@ -29,6 +29,64 @@ const BYPASS_PREFIXES = [
 
 const CONTROL_PLANE_HOSTS = new Set(["syncbay.app", "www.syncbay.app", "cname.syncbay.app", "localhost"]);
 
+/**
+ * Platform subdomains that are never customer services (generated service hosts are
+ * always `<service>-<env>.syncbay.app`, and custom-domain registration rejects
+ * `*.syncbay.app`). When the `*.syncbay.app` wildcard is attached to the control
+ * plane (Vercel), these names only reach this proxy if their explicit DNS record is
+ * missing and the wildcard captured them — answer with that diagnosis instead of a
+ * service splash or a platform DEPLOYMENT_NOT_FOUND page. `runner` is the important
+ * one: it must have an explicit record to the runner host (EC2/Caddy), which always
+ * wins over the wildcard.
+ */
+const RESERVED_PLATFORM_SUBDOMAINS = new Set([
+  "runner",
+  "api",
+  "app",
+  "dashboard",
+  "admin",
+  "auth",
+  "mail",
+  "ftp",
+  "ns1",
+  "ns2",
+  "status",
+  "docs",
+  "blog",
+]);
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+}
+
+/** Graceful edge answer for a platform host with no service behind it. */
+function unknownServiceResponse(req: NextRequest, host: string, subdomain: string): NextResponse {
+  const reserved = RESERVED_PLATFORM_SUBDOMAINS.has(subdomain);
+  const status = reserved ? 503 : 404;
+  const message = reserved
+    ? `${host} is a reserved Syncbay platform host, not a customer service, and it reached the control plane. ` +
+      `Its explicit DNS record is missing or wrong, so the *.syncbay.app wildcard captured it; ` +
+      (subdomain === "runner"
+        ? "point runner.syncbay.app at the runner host (EC2/Caddy) with an explicit record."
+        : "add an explicit DNS record for it or remove the wildcard capture.")
+    : `No Syncbay service is deployed at ${host}. Check the address, or deploy a service to claim this subdomain.`;
+  const headers = { "Cache-Control": "no-store", "x-syncbay-edge": reserved ? "reserved-host" : "unknown-service" };
+  if ((req.headers.get("accept") || "").includes("text/html")) {
+    const title = reserved ? "Platform host misrouted" : "Service not found";
+    return new NextResponse(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+        `<title>${title} · Syncbay</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#0b0d12;color:#e6e8ee}` +
+        `main{max-width:32rem;padding:2rem;text-align:center}h1{font-size:1.4rem;margin:0 0 .5rem}p{color:#9aa3b2;line-height:1.5}code{color:#e6e8ee}</style></head>` +
+        `<body><main><h1>${title}</h1><p>${escapeHtml(message)}</p><p><code>${escapeHtml(host)}</code></p></main></body></html>`,
+      { status, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } }
+    );
+  }
+  return NextResponse.json(
+    { error: reserved ? "Reserved platform host" : "Service not found", message, host, subdomain },
+    { status, headers }
+  );
+}
+
 /** Lower-cased host without port; IPv6 literals keep their brackets. */
 function extractHost(raw: string): string {
   const value = raw.split(",")[0].trim().toLowerCase();
@@ -98,10 +156,26 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
   }
 
   const platformSub = platformSubdomain(host);
+  // Platform service hosts are a single label (`<service>-<env>.syncbay.app`); a
+  // multi-label host can only be wildcard/DNS confusion, never a service.
+  if (platformSub !== null && platformSub.includes(".")) {
+    return unknownServiceResponse(req, host, platformSub);
+  }
+  // Reserved platform names are never services; reaching the proxy means the
+  // wildcard captured a host whose explicit DNS record is missing (see above).
+  if (platformSub !== null && host.endsWith(".syncbay.app") && RESERVED_PLATFORM_SUBDOMAINS.has(platformSub)) {
+    return unknownServiceResponse(req, host, platformSub);
+  }
   // Custom domains are service hosts only when they resolve to a registered route
   const route = await resolveServiceRoute(host);
   if (platformSub === null && !route) {
     return passThrough(req);
+  }
+  // Unknown *.syncbay.app subdomain: a graceful Syncbay 404, not a splash that
+  // implies a deployment is coming and not the platform's DEPLOYMENT_NOT_FOUND.
+  // (*.localhost keeps the splash: local dev registers routes in-process.)
+  if (platformSub !== null && host.endsWith(".syncbay.app") && !route) {
+    return unknownServiceResponse(req, host, platformSub);
   }
 
   const subdomain = platformSub ?? host;

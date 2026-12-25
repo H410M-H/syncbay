@@ -5,6 +5,7 @@ import { scheduleDeployment } from "@/lib/orchestrator/schedule";
 import { resolveHeadCommitSha } from "@/lib/orchestrator/pr-manager";
 import { logEventBus } from "@/lib/telemetry/event-bus";
 import { getRunnerConfigStatus } from "@/lib/orchestrator/runner-config";
+import { maybeFailStuckDeployments } from "@/lib/orchestrator/recovery";
 import { needsRebuild, redeployFromDeployment } from "@/lib/orchestrator/service-actions";
 
 /** Deploy preflight: a misconfigured runner is a 412 with the fix, and no deployment row is created. */
@@ -27,6 +28,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Missing query parameter 'serviceId'" }, { status: 400 });
     }
 
+    await maybeFailStuckDeployments();
     const service = await db.service.findFirst({
       where: {
         id: serviceId,

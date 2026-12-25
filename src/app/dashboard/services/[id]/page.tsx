@@ -1,5 +1,6 @@
 "use client";
 
+import { serviceStatus, deploymentStatus } from "@/lib/status";
 import { useState, useEffect, use } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -157,8 +158,8 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
           <BackButton fallbackUrl="/dashboard/services" label="Back to Services" />
           <h1 className="page-title" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
             {service.name}
-            <span className={`badge ${service.isPaused ? "badge-queued" : "badge-active"}`} style={{ fontSize: "0.75rem", verticalAlign: "middle" }}>
-              {service.isPaused ? "SLEEPING" : "ACTIVE"}
+            <span className={`badge ${serviceStatus(service).badgeClass}`} style={{ fontSize: "0.75rem", verticalAlign: "middle" }}>
+              {serviceStatus(service).label}
             </span>
           </h1>
           <p className="page-subtitle">
@@ -453,7 +454,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
                   <div>
                     <div style={{ fontWeight: 600, marginBottom: "4px" }}>
                       Deploy #{dep.id.slice(0, 8)} 
-                      <span className={`badge ${dep.status === "ACTIVE" || dep.status === "SUCCESS" ? "badge-active" : dep.status === "FAILED" ? "badge-danger" : "badge-queued"}`} style={{ marginLeft: "8px", fontSize: "0.65rem" }}>
+                      <span className={`badge ${deploymentStatus(dep.status).badgeClass}`} style={{ marginLeft: "8px", fontSize: "0.65rem" }}>
                         {dep.status}
                       </span>
                     </div>
@@ -503,7 +504,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
                   <div>
                     <div style={{ fontWeight: 600, marginBottom: "4px" }}>
                       Build #{bld.id.slice(0, 8)} 
-                      <span className={`badge ${bld.status === "ACTIVE" || bld.status === "SUCCEEDED" ? "badge-active" : bld.status === "FAILED" ? "badge-danger" : "badge-queued"}`} style={{ marginLeft: "8px", fontSize: "0.65rem" }}>
+                      <span className={`badge ${deploymentStatus(bld.status).badgeClass}`} style={{ marginLeft: "8px", fontSize: "0.65rem" }}>
                         {bld.status}
                       </span>
                     </div>
