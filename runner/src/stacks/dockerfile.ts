@@ -66,7 +66,7 @@ const header = (stack: DetectedStack) => [
 
 // ─── NODE / BUN ──────────────────────────────────────────────────────────────
 
-const NODE_ENV_LINE = "ENV NEXT_TELEMETRY_DISABLED=1 NUXT_TELEMETRY_DISABLED=1 ASTRO_TELEMETRY_DISABLED=1 npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false";
+const NODE_ENV_LINE = "ENV NEXT_TELEMETRY_DISABLED=1 NUXT_TELEMETRY_DISABLED=1 ASTRO_TELEMETRY_DISABLED=1 npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false npm_config_progress=false npm_config_loglevel=error";
 
 function nodeImage(plan: StackPlan, opts: DockerfileOptions): string {
   if (plan.packageManager === "bun") return "oven/bun:1";
@@ -115,21 +115,79 @@ function nodeBuildSteps(stack: DetectedStack, opts: DockerfileOptions): string[]
     // Framework incremental caches (.next/cache, .turbo, vite) + a heap cap on small runners so
     // `next build` swaps instead of OOM-killing the daemon beside it.
     const mounts = cacheMount(opts, "next-cache", "/app/.next/cache") + cacheMount(opts, "node-cache", "/app/node_modules/.cache");
-    const capped =
-      opts.buildMemoryMb && opts.buildMemoryMb > 0
-        ? `NODE_OPTIONS="--max-old-space-size=${Math.floor(opts.buildMemoryMb)} $NODE_OPTIONS" ${build}`
-        : build;
-    lines.push(runUser(capped, mounts));
+    const heap =
+      opts.buildMemoryMb && opts.buildMemoryMb > 0 ? `NODE_OPTIONS="--max-old-space-size=${Math.floor(opts.buildMemoryMb)} $NODE_OPTIONS" ` : "";
+    const threads = opts.buildCpus && opts.buildCpus > 0 ? `UV_THREADPOOL_SIZE=${Math.min(8, Math.max(2, Math.floor(opts.buildCpus) * 2))} ` : "";
+    // Production build env (frameworks branch on it; install above still includes dev deps),
+    // no colour/progress chatter in the streamed log.
+    lines.push(runUser(`NODE_ENV=production FORCE_COLOR=0 ${threads}${heap}${build}`, mounts));
   }
   return lines;
 }
 
+const DEV_RUNTIME_TOOLS = /\b(tsx|ts-node|nodemon|vite|webpack-dev-server)\b/;
+
+/** Drop dev dependencies + build caches after the build so the runtime layer is lean. */
+function pruneStep(stack: DetectedStack, opts: DockerfileOptions): string[] {
+  const build = opts.buildCommand || stack.buildCommand;
+  const start = opts.startCommand || stack.startCommand || "";
+  if (!build || stack.plan.noManifest || stack.plan.startUsesDevTool || DEV_RUNTIME_TOOLS.test(start)) return [];
+  const prune =
+    stack.plan.packageManager === "npm" || stack.plan.packageManager === undefined
+      ? "npm prune --omit=dev --no-audit --no-fund"
+      : stack.plan.packageManager === "pnpm"
+        ? "pnpm prune --prod"
+        : null;
+  if (!prune) return [];
+  return [`RUN ${prune} && rm -rf .next/cache node_modules/.cache .turbo .cache`];
+}
+
 function nodeServer(stack: DetectedStack, opts: DockerfileOptions): string[] {
+  const image = nodeImage(stack.plan, opts);
+  const build = opts.buildCommand || stack.buildCommand;
+  if (stack.plan.nextStandalone && build && !opts.startCommand) {
+    // Standalone: traced server + static assets only — no node_modules tree, no source.
+    // public/ is copied when present (the shell test keeps builds without it working).
+    return [
+      `FROM ${image} AS build`,
+      "WORKDIR /app",
+      ...caBlock(opts),
+      ...nodeBuildSteps(stack, opts),
+      "RUN mkdir -p public",
+      "",
+      `FROM ${image}`,
+      "WORKDIR /app",
+      ...caBlock(opts),
+      "COPY --from=build /app/.next/standalone ./",
+      "COPY --from=build /app/.next/static ./.next/static",
+      "COPY --from=build /app/public ./public",
+      ...portEnv(opts.port, "HOSTNAME=0.0.0.0 NODE_ENV=production"),
+      cmd("node server.js"),
+    ];
+  }
+  if (!build) {
+    return [
+      `FROM ${image}`,
+      "WORKDIR /app",
+      ...caBlock(opts),
+      ...nodeBuildSteps(stack, opts),
+      ...portEnv(opts.port, "HOSTNAME=0.0.0.0 NODE_ENV=production"),
+      cmd(opts.startCommand || stack.startCommand),
+    ];
+  }
+  // Multi-stage: the runtime image carries the pruned app only, not the toolchain layers,
+  // dev dependencies or framework caches — smaller export/load/start on a micro runner.
   return [
-    `FROM ${nodeImage(stack.plan, opts)}`,
+    `FROM ${image} AS build`,
     "WORKDIR /app",
     ...caBlock(opts),
     ...nodeBuildSteps(stack, opts),
+    ...pruneStep(stack, opts),
+    "",
+    `FROM ${image}`,
+    "WORKDIR /app",
+    ...caBlock(opts),
+    "COPY --from=build /app /app",
     ...portEnv(opts.port, "HOSTNAME=0.0.0.0 NODE_ENV=production"),
     cmd(opts.startCommand || stack.startCommand),
   ];

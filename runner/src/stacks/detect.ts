@@ -125,7 +125,7 @@ function detectNode(files: StackFiles, pkg: Pkg): DetectedStack {
   const { pm, pnpmVersion } = packageManagerFor(files, pkg);
   const notes: string[] = [];
   const installNeedsSource = Boolean(scripts.postinstall || scripts.preinstall || scripts.install || scripts.prepare) || pm === "yarn-berry" || files.exists("pnpm-workspace.yaml") || Array.isArray((pkg as any).workspaces);
-  const plan: StackPlan = { packageManager: pm, pnpmVersion, nodeMajor: nodeMajorFor(files, pkg), installNeedsSource };
+  const plan: StackPlan = { packageManager: pm, pnpmVersion, nodeMajor: nodeMajorFor(files, pkg), installNeedsSource, startUsesDevTool: /\b(tsx|ts-node|nodemon|vite|webpack-dev-server)\b/.test(scripts.start || "") };
   const build = scripts.build ? runScript(pm, "build") : undefined;
   const serverDep = SERVER_DEPS.find(has);
   const start = (fallback: string) => (scripts.start ? runScript(pm, "start") : fallback);
@@ -157,7 +157,18 @@ function detectNode(files: StackFiles, pkg: Pkg): DetectedStack {
       const distDir = /distDir\s*:\s*["']([^"']+)["']/.exec(config)?.[1];
       return staticSite("Next.js (static export)", "package.json (next) + output: 'export'", distDir || "out");
     }
-    return node("Next.js", "package.json (next)", start("npx next start"));
+    const nextMajor = Number(/(\d+)/.exec(String(deps.next || ""))?.[1] || 0) || undefined;
+    plan.nextMajor = nextMajor;
+    plan.nextStandalone = /output\s*:\s*["']standalone["']/.test(config);
+    if (plan.nextStandalone) notes.push("Next.js standalone output detected: the runtime image ships only the traced server bundle (smaller, faster to export and start).");
+    const stack = node("Next.js", "package.json (next)", start("npx next start"));
+    // A bare `next build` script on Next >= 15 gets Turbopack explicitly (the fast bundler;
+    // default in 16, stable for builds in 15.3+). Custom scripts/flags are left untouched, and
+    // type checking is NOT silently skipped — that stays the project's own config choice.
+    if (nextMajor && nextMajor >= 15 && /^next build$/.test((scripts.build || "").trim())) {
+      stack.buildCommand = "npx next build --turbopack";
+    }
+    return stack;
   }
   if (has("nuxt") || has("nuxt3")) {
     if (/nuxt\s+generate/.test(scripts.build || "") || /nuxi\s+generate/.test(scripts.build || "")) return staticSite("Nuxt (generate)", "package.json (nuxt generate)", ".output/public");
