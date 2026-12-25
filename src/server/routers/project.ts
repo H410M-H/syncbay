@@ -304,7 +304,7 @@ export const projectRouter = createTRPCRouter({
           const { deployment, rebuild } = await redeployFromDeployment(
             ctx.db,
             { ...prev, service: svc },
-            { rebuild: Boolean(input.rebuild) || needsRebuild(prev), userId: ctx.session.user.id }
+            { rebuild: Boolean(input.rebuild) || needsRebuild(prev), cleanBuild: Boolean(input.rebuild), userId: ctx.session.user.id }
           );
           results.push({ ...base, status: "scheduled", deploymentId: deployment.id, rebuild });
         } catch (err) {

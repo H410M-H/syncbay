@@ -96,6 +96,7 @@ export async function POST(req: NextRequest) {
       const shouldRebuild = Boolean(body.rebuild ?? needsRebuild(prev));
       const { deployment, buildId: targetBuildId } = await redeployFromDeployment(db, prev, {
         rebuild: shouldRebuild,
+        cleanBuild: Boolean(body.rebuild),
         userId: auth.userId || undefined,
         triggeredBy: auth.userId || `token:${auth.tokenName}`,
       });
@@ -108,7 +109,7 @@ export async function POST(req: NextRequest) {
           rebuild: shouldRebuild,
           serviceName: prev.service.name,
           logsUrl: `/api/deployments/${deployment.id}/logs/stream`,
-          message: shouldRebuild
+          message: body.rebuild
             ? "Clean rebuild queued successfully on Syncbay edge pipeline"
             : "Fast redeploy queued successfully on Syncbay edge pipeline",
         },
@@ -166,7 +167,7 @@ export async function POST(req: NextRequest) {
       serviceId: service.id,
       commitSha: commitSha || undefined,
       commitMessage,
-      cleanBuild: body.rebuild ?? false,
+      cleanBuild: Boolean(body.cleanBuild ?? body.rebuild),
       userId: auth.userId || undefined,
     });
 

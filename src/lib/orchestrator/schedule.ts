@@ -11,7 +11,7 @@
 
 import { after } from "next/server";
 import { executeDeployment, type TriggerOptions } from "./engine";
-import { acquireOrchestratorLease, enqueueDeploymentJob } from "./job-queue";
+import { acquireOrchestratorLease, cancelSupersededQueuedDeployments, enqueueDeploymentJob } from "./job-queue";
 import { getRunnerConfigStatus } from "./runner-config";
 
 /**
@@ -43,6 +43,9 @@ export async function scheduleDeployment(
   if (problem) console.warn(`[schedule] deployment ${deploymentId}: ${problem}`);
   for (const warning of warnings) console.warn(`[schedule] deployment ${deploymentId}: ${warning}`);
   const { serviceId: _sid, ...persisted } = options;
+  // Newest deploy wins the queue: cancel older still-queued deployments of this service.
+  const superseded = await cancelSupersededQueuedDeployments(serviceId, deploymentId);
+  if (superseded > 0) console.log(`[schedule] deployment ${deploymentId}: cancelled ${superseded} superseded queued deployment(s)`);
   await enqueueDeploymentJob({ deploymentId, buildId, serviceId, options: persisted as Record<string, unknown> });
   runAfterResponse(async () => {
     // Someone else (a recovery sweep) may already own it.

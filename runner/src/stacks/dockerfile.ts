@@ -36,7 +36,19 @@ const JVM_PROXY =
   `NP="\${NO_PROXY:-$no_proxy}"; if [ -n "$JP" ] && [ -n "$NP" ]; then JP="$JP -Dhttp.nonProxyHosts=$(printf %s "$NP" | tr ',' '|')"; fi; export MAVEN_OPTS="$MAVEN_OPTS $JP" GRADLE_OPTS="$GRADLE_OPTS $JP"; `;
 
 /** `RUN` with a user-supplied command, in exec form so it cannot break the Dockerfile syntax. */
-const runUser = (command: string) => `RUN ["/bin/sh", "-c", ${JSON.stringify(command)}]`;
+const runUser = (command: string, mounts = "") => `RUN ${mounts}["/bin/sh", "-c", ${JSON.stringify(command)}]`;
+
+/**
+ * BuildKit cache mount for a package-manager / compiler cache. The id is namespaced per service
+ * (opts.cacheKey) so tenants never share a writable cache, and `sharing=locked` serialises writers.
+ * Cache mounts are not part of the image, so a clean rebuild (--no-cache) still reuses downloads
+ * while every layer is rebuilt — that is the point: clean means fresh layers, not re-downloading
+ * the internet on a 1 GiB runner.
+ */
+function cacheMount(opts: DockerfileOptions, name: string, target: string): string {
+  const key = (opts.cacheKey || "default").replace(/[^a-zA-Z0-9_.-]/g, "-").slice(0, 64) || "default";
+  return `--mount=type=cache,id=syncbay-${key}-${name},target=${target},sharing=locked `;
+}
 
 /** `CMD` that runs `start` through a shell (so `$PORT` expands) and execs it when it is a single command. */
 function cmd(start?: string): string {
@@ -62,23 +74,23 @@ function nodeImage(plan: StackPlan, opts: DockerfileOptions): string {
   return `node:${major}-bookworm-slim`;
 }
 
-function nodeInstall(plan: StackPlan): string[] {
+function nodeInstall(plan: StackPlan, opts: DockerfileOptions): string[] {
   switch (plan.packageManager) {
     case undefined:
       return [];
     case "pnpm":
       return [
-        `RUN npm install -g pnpm@${plan.pnpmVersion || "10"} --no-audit --no-fund`,
-        `RUN if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile --prod=false; else pnpm install --prod=false; fi`,
+        `RUN ${cacheMount(opts, "npm", "/root/.npm")}npm install -g pnpm@${plan.pnpmVersion || "10"} --no-audit --no-fund`,
+        `RUN ${cacheMount(opts, "pnpm", "/pnpm-store")}if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile --prod=false --store-dir /pnpm-store; else pnpm install --prod=false --store-dir /pnpm-store; fi`,
       ];
     case "yarn":
-      return [`RUN if [ -f yarn.lock ]; then yarn install --frozen-lockfile --production=false; else yarn install --production=false; fi`];
+      return [`RUN ${cacheMount(opts, "yarn", "/usr/local/share/.cache/yarn")}if [ -f yarn.lock ]; then yarn install --frozen-lockfile --production=false; else yarn install --production=false; fi`];
     case "yarn-berry":
-      return [`RUN corepack enable && if [ -f yarn.lock ]; then yarn install --immutable; else yarn install; fi`];
+      return [`RUN ${cacheMount(opts, "yarn-berry", "/app/.yarn/cache")}corepack enable && if [ -f yarn.lock ]; then yarn install --immutable; else yarn install; fi`];
     case "bun":
-      return [`RUN if [ -f bun.lockb ] || [ -f bun.lock ]; then bun install --frozen-lockfile; else bun install; fi`];
+      return [`RUN ${cacheMount(opts, "bun", "/root/.bun/install/cache")}if [ -f bun.lockb ] || [ -f bun.lock ]; then bun install --frozen-lockfile; else bun install; fi`];
     default:
-      return [`RUN if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then npm ci --include=dev; else npm install --include=dev; fi`];
+      return [`RUN ${cacheMount(opts, "npm", "/root/.npm")}if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then npm ci --include=dev --prefer-offline --no-audit --no-fund; else npm install --include=dev --prefer-offline --no-audit --no-fund; fi`];
   }
 }
 
@@ -92,14 +104,23 @@ function nodeBuildSteps(stack: DetectedStack, opts: DockerfileOptions): string[]
     lines.push("COPY . .");
   } else if (plan.packageManager && !plan.installNeedsSource) {
     lines.push(`COPY package.json package-lock.json* npm-shrinkwrap.json* pnpm-lock.yaml* yarn.lock* bun.lock* bun.lockb* .npmrc* ./`);
-    lines.push(...nodeInstall(plan));
+    lines.push(...nodeInstall(plan, opts));
     lines.push("COPY . .");
   } else {
     lines.push("COPY . .");
-    lines.push(...nodeInstall(plan));
+    lines.push(...nodeInstall(plan, opts));
   }
   const build = opts.buildCommand || stack.buildCommand;
-  if (build) lines.push(runUser(build));
+  if (build) {
+    // Framework incremental caches (.next/cache, .turbo, vite) + a heap cap on small runners so
+    // `next build` swaps instead of OOM-killing the daemon beside it.
+    const mounts = cacheMount(opts, "next-cache", "/app/.next/cache") + cacheMount(opts, "node-cache", "/app/node_modules/.cache");
+    const capped =
+      opts.buildMemoryMb && opts.buildMemoryMb > 0
+        ? `NODE_OPTIONS="--max-old-space-size=${Math.floor(opts.buildMemoryMb)} $NODE_OPTIONS" ${build}`
+        : build;
+    lines.push(runUser(capped, mounts));
+  }
   return lines;
 }
 
@@ -175,7 +196,7 @@ function staticSite(stack: DetectedStack, opts: DockerfileOptions): string[] {
 
 // ─── PYTHON ──────────────────────────────────────────────────────────────────
 
-function pythonInstall(plan: StackPlan): string[] {
+function pythonInstall(plan: StackPlan, opts: DockerfileOptions): string[] {
   const extras = plan.pythonExtras || [];
   const pipExtras = extras.length ? ` && pip install ${extras.map(shArg).join(" ")}` : "";
   switch (plan.pythonInstall) {
@@ -183,25 +204,25 @@ function pythonInstall(plan: StackPlan): string[] {
       return [
         "ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_LINK_MODE=copy PATH=/opt/venv/bin:$PATH",
         "COPY pyproject.toml uv.lock* ./",
-        `RUN pip install uv && uv sync --frozen --no-dev --no-install-project${extras.length ? ` && uv pip install --python /opt/venv/bin/python ${extras.map(shArg).join(" ")}` : ""}`,
+        `RUN ${cacheMount(opts, "uv", "/root/.cache/uv")}pip install uv && uv sync --frozen --no-dev --no-install-project${extras.length ? ` && uv pip install --python /opt/venv/bin/python ${extras.map(shArg).join(" ")}` : ""}`,
       ];
     case "poetry":
       return [
         "COPY pyproject.toml poetry.lock* ./",
-        `RUN pip install poetry && poetry config virtualenvs.create false && poetry install --no-interaction --no-ansi --no-root --only main${pipExtras}`,
+        `RUN ${cacheMount(opts, "pip", "/root/.cache/pip")}pip install poetry && poetry config virtualenvs.create false && poetry install --no-interaction --no-ansi --no-root --only main${pipExtras}`,
       ];
     case "pipenv":
-      return ["COPY Pipfile Pipfile.lock* ./", `RUN pip install pipenv && if [ -f Pipfile.lock ]; then pipenv install --system --deploy; else pipenv install --system --skip-lock; fi${pipExtras}`];
+      return ["COPY Pipfile Pipfile.lock* ./", `RUN ${cacheMount(opts, "pip", "/root/.cache/pip")}pip install pipenv && if [ -f Pipfile.lock ]; then pipenv install --system --deploy; else pipenv install --system --skip-lock; fi${pipExtras}`];
     case "pyproject": {
       const deps = [...(plan.pythonDeps || []), ...extras];
-      return deps.length ? [`RUN pip install ${deps.map(shArg).join(" ")}`] : [];
+      return deps.length ? [`RUN ${cacheMount(opts, "pip", "/root/.cache/pip")}pip install ${deps.map(shArg).join(" ")}`] : [];
     }
     case "requirements":
       return plan.installNeedsSource
         ? [] // requirements.txt includes other files (-r / -e .): installed after the source is copied
-        : ["COPY requirements.txt ./", `RUN pip install -r requirements.txt${pipExtras}`];
+        : ["COPY requirements.txt ./", `RUN ${cacheMount(opts, "pip", "/root/.cache/pip")}pip install -r requirements.txt${pipExtras}`];
     default:
-      return extras.length ? [`RUN pip install ${extras.map(shArg).join(" ")}`] : [];
+      return extras.length ? [`RUN ${cacheMount(opts, "pip", "/root/.cache/pip")}pip install ${extras.map(shArg).join(" ")}`] : [];
   }
 }
 
@@ -211,15 +232,15 @@ function python(stack: DetectedStack, opts: DockerfileOptions): string[] {
     `FROM python:${plan.pythonVersion || "3.12"}-slim`,
     "WORKDIR /app",
     ...caBlock(opts),
-    "ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_ROOT_USER_ACTION=ignore",
+    "ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_ROOT_USER_ACTION=ignore",
   ];
   if (plan.aptPackages?.length) {
     lines.push(`RUN apt-get update && apt-get install -y --no-install-recommends ${plan.aptPackages.join(" ")} && rm -rf /var/lib/apt/lists/*`);
   }
-  lines.push(...pythonInstall(plan), "COPY . .");
+  lines.push(...pythonInstall(plan, opts), "COPY . .");
   if (plan.pythonInstall === "requirements" && plan.installNeedsSource) {
     const extras = plan.pythonExtras || [];
-    lines.push(`RUN pip install -r requirements.txt${extras.length ? ` && pip install ${extras.map(shArg).join(" ")}` : ""}`);
+    lines.push(`RUN ${cacheMount(opts, "pip", "/root/.cache/pip")}pip install -r requirements.txt${extras.length ? ` && pip install ${extras.map(shArg).join(" ")}` : ""}`);
   }
   if (stack.framework === "Django") {
     lines.push(`RUN python manage.py collectstatic --noinput >/dev/null 2>&1 && echo "collectstatic done" || echo "collectstatic skipped (set STATIC_ROOT to serve static files)"`);
@@ -242,16 +263,17 @@ const binaryRuntime = (port: number, extraEnv = "") => [
 
 function go(stack: DetectedStack, opts: DockerfileOptions): string[] {
   const plan = stack.plan;
+  const goMounts = cacheMount(opts, "go-mod", "/go/pkg/mod") + cacheMount(opts, "go-build", "/root/.cache/go-build");
   const build = opts.buildCommand
-    ? runUser(opts.buildCommand)
-    : `RUN go build -trimpath -ldflags="-s -w" -o /out/app ${shArg(plan.goPackage || ".")}`;
+    ? runUser(opts.buildCommand, goMounts)
+    : `RUN ${goMounts}go build -trimpath -ldflags="-s -w" -o /out/app ${shArg(plan.goPackage || ".")}`;
   return [
     `FROM golang:${plan.goVersion || "1.23"}-bookworm AS build`,
     "WORKDIR /src",
     ...caBlock(opts),
     `ENV CGO_ENABLED=${plan.cgo ? 1 : 0}`,
     "COPY go.mod go.sum* ./",
-    "RUN go mod download",
+    `RUN ${cacheMount(opts, "go-mod", "/go/pkg/mod")}go mod download`,
     "COPY . .",
     "RUN mkdir -p /out",
     build,
@@ -266,16 +288,20 @@ function go(stack: DetectedStack, opts: DockerfileOptions): string[] {
 
 function rust(stack: DetectedStack, opts: DockerfileOptions): string[] {
   const bin = stack.plan.binName || "";
+  const cargoMounts =
+    cacheMount(opts, "cargo-registry", "/usr/local/cargo/registry") +
+    cacheMount(opts, "cargo-git", "/usr/local/cargo/git") +
+    cacheMount(opts, "cargo-target", "/src/target");
   const build = opts.buildCommand
-    ? runUser(opts.buildCommand)
-    : `RUN if [ -f Cargo.lock ]; then cargo build --release --locked; else cargo build --release; fi`;
+    ? runUser(opts.buildCommand, cargoMounts)
+    : `RUN ${cargoMounts}if [ -f Cargo.lock ]; then cargo build --release --locked; else cargo build --release; fi`;
   return [
     "FROM rust:1-bookworm AS build",
     "WORKDIR /src",
     ...caBlock(opts),
     "COPY . .",
     build,
-    `RUN set -e; mkdir -p /out; b=${shArg(bin)}; if [ -n "$b" ] && [ -x "target/release/$b" ]; then cp "target/release/$b" /out/app; else f=$(find target/release -maxdepth 1 -type f -perm -u+x | head -n 1); if [ -z "$f" ]; then echo "cargo build produced no binary in target/release" >&2; exit 1; fi; cp "$f" /out/app; fi`,
+    `RUN ${cacheMount(opts, "cargo-target", "/src/target")}set -e; mkdir -p /out; b=${shArg(bin)}; if [ -n "$b" ] && [ -x "target/release/$b" ]; then cp "target/release/$b" /out/app; else f=$(find target/release -maxdepth 1 -type f -perm -u+x | head -n 1); if [ -z "$f" ]; then echo "cargo build produced no binary in target/release" >&2; exit 1; fi; cp "$f" /out/app; fi`,
     "",
     ...binaryRuntime(opts.port, "ROCKET_ADDRESS=0.0.0.0"),
     "COPY --from=build /out/app /usr/local/bin/app",
@@ -296,7 +322,7 @@ function php(stack: DetectedStack, opts: DockerfileOptions): string[] {
       "WORKDIR /app",
       ...caBlock(opts),
       "COPY composer.json composer.lock* ./",
-      "RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --no-progress --ignore-platform-reqs",
+      `RUN ${cacheMount(opts, "composer", "/tmp/composer-cache")}COMPOSER_CACHE_DIR=/tmp/composer-cache composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --no-progress --ignore-platform-reqs`,
       ""
     );
   }
@@ -341,7 +367,9 @@ function java(stack: DetectedStack, opts: DockerfileOptions): string[] {
     "WORKDIR /src",
     ...caBlock(opts, true),
     "COPY . .",
-    opts.buildCommand ? `RUN ["/bin/sh", "-c", ${JSON.stringify(JVM_PROXY + opts.buildCommand)}]` : `RUN ${JVM_PROXY}${defaultBuild}`,
+    opts.buildCommand
+      ? runUser(JVM_PROXY + opts.buildCommand, cacheMount(opts, maven ? "maven" : "gradle", maven ? "/root/.m2" : "/root/.gradle"))
+      : `RUN ${cacheMount(opts, maven ? "maven" : "gradle", maven ? "/root/.m2" : "/root/.gradle")}${JVM_PROXY}${defaultBuild}`,
     `RUN set -e; mkdir -p /out; jar=$(ls -S target/*.jar build/libs/*.jar 2>/dev/null | grep -v -E '(-plain|-sources|-javadoc|/original-)' | head -n 1); if [ -z "$jar" ]; then echo "The build produced no jar in target/ or build/libs/" >&2; exit 1; fi; cp "$jar" /out/app.jar`,
     "",
     "FROM eclipse-temurin:21-jre",
@@ -363,7 +391,7 @@ function ruby(stack: DetectedStack, opts: DockerfileOptions): string[] {
     ...caBlock(opts),
     `ENV ${bundleEnv}`,
     "COPY Gemfile Gemfile.lock* ./",
-    "RUN bundle install --jobs 4",
+    `RUN ${cacheMount(opts, "bundler", "/usr/local/bundle/cache")}bundle install --jobs 4`,
     "COPY . .",
   ];
   if (plan.rails) lines.push(`RUN SECRET_KEY_BASE_DUMMY=1 RAILS_ENV=production bundle exec rails assets:precompile >/dev/null 2>&1 && echo "assets precompiled" || echo "assets:precompile skipped"`);

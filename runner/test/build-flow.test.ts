@@ -1,0 +1,104 @@
+/**
+ * Instant build flow: BuildKit cache mounts, memory-aware concurrency/heap caps, and artifact
+ * reuse (same commit redeploys skip the build entirely).
+ */
+
+import assert from "node:assert";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import test from "node:test";
+import { PortManager } from "../src/port-manager.ts";
+import { BuildPipeline, MockPipelineExecutor, buildMemoryMb, defaultConcurrentBuilds } from "../src/pipeline.ts";
+import { detectStack, generateDockerfile, type StackFiles } from "../src/stacks/index.ts";
+
+const GB = 1024 ** 3;
+
+test("concurrency and heap cap scale with host memory (micro = 1 build, capped heap)", () => {
+  assert.strictEqual(defaultConcurrentBuilds(1 * GB), 1);
+  assert.strictEqual(defaultConcurrentBuilds(2 * GB), 1);
+  assert.strictEqual(defaultConcurrentBuilds(8 * GB), 2);
+  assert.strictEqual(buildMemoryMb(1 * GB, {}), 640);
+  assert.strictEqual(buildMemoryMb(2 * GB, {}), 1536);
+  assert.strictEqual(buildMemoryMb(8 * GB, {}), 0);
+  assert.strictEqual(buildMemoryMb(1 * GB, { RUNNER_BUILD_MEMORY_MB: "0" }), 0);
+  assert.strictEqual(buildMemoryMb(8 * GB, { RUNNER_BUILD_MEMORY_MB: "512" }), 512);
+});
+
+function mem(files: Record<string, string>): StackFiles {
+  const keys = Object.keys(files);
+  return {
+    exists: (rel) => rel in files || keys.some((k) => k.startsWith(`${rel}/`)),
+    read: (rel) => (rel in files ? files[rel] : null),
+    list: (rel) => [...new Set(keys.filter((k) => k.startsWith(`${rel}/`)).map((k) => k.slice(rel.length + 1).split("/")[0]))],
+  };
+}
+
+test("generated Dockerfiles carry per-service cache mounts and the heap cap", () => {
+  const stack = detectStack(
+    mem({
+      "package.json": JSON.stringify({ name: "app", scripts: { build: "next build", start: "next start" }, dependencies: { next: "15" } }),
+      "package-lock.json": "{}",
+    })
+  )!;
+  const df = generateDockerfile(stack, { port: 3000, cacheKey: "svc123", buildMemoryMb: 640 });
+  assert.match(df, /--mount=type=cache,id=syncbay-svc123-npm,target=\/root\/\.npm,sharing=locked/);
+  assert.match(df, /--mount=type=cache,id=syncbay-svc123-next-cache,target=\/app\/\.next\/cache,sharing=locked/);
+  assert.match(df, /npm ci --include=dev --prefer-offline/);
+  assert.match(df, /NODE_OPTIONS=\\"--max-old-space-size=640/);
+  // A different service gets a different cache namespace (no cross-tenant cache sharing).
+  const other = generateDockerfile(stack, { port: 3000, cacheKey: "svc999" });
+  assert.ok(!other.includes("syncbay-svc123-"));
+});
+
+test("artifact reuse: same-commit redeploy retags the existing image and skips docker build", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "syncbay-buildflow-"));
+  fs.writeFileSync(path.join(dir, "requirements.txt"), "fastapi\n");
+  fs.writeFileSync(path.join(dir, "main.py"), "from fastapi import FastAPI\napp = FastAPI()\n");
+  const exec = new MockPipelineExecutor();
+  for (const f of ["requirements.txt", "main.py"]) exec.mockedFiles.add(path.join(dir, f));
+  // The commit image already exists on this runner.
+  exec.setHandler(/docker image inspect .*sha-abcdef123456/, () => ({ stdout: "[{}]", stderr: "", exitCode: 0 }));
+  const logs: string[] = [];
+  const result = await new BuildPipeline({
+    executor: exec,
+    portManager: new PortManager({ rangeStart: 39100, rangeEnd: 39119 }),
+  }).execute({
+    jobId: "buildflowjob1",
+    serviceId: "svc123",
+    serviceName: "web",
+    commitSha: "abcdef1234567890",
+    workDir: dir,
+    onLog: (l) => logs.push(l),
+  } as any);
+  assert.strictEqual(result.success, true, result.error);
+  assert.ok(!exec.commands.some((c) => c.startsWith("docker build")), `no build ran: ${exec.commands.join(" | ")}`);
+  assert.ok(exec.commands.some((c) => c.includes("docker tag syncbay-web:sha-abcdef123456")));
+  assert.match(logs.join("\n"), /Reusing existing image .* skipping build/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("clean rebuild never reuses the artifact", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "syncbay-buildflow-"));
+  fs.writeFileSync(path.join(dir, "requirements.txt"), "fastapi\n");
+  fs.writeFileSync(path.join(dir, "main.py"), "from fastapi import FastAPI\napp = FastAPI()\n");
+  const exec = new MockPipelineExecutor();
+  for (const f of ["requirements.txt", "main.py"]) exec.mockedFiles.add(path.join(dir, f));
+  exec.setHandler(/docker image inspect/, () => ({ stdout: "[{}]", stderr: "", exitCode: 0 }));
+  const result = await new BuildPipeline({
+    executor: exec,
+    portManager: new PortManager({ rangeStart: 39120, rangeEnd: 39139 }),
+  }).execute({
+    jobId: "buildflowjob2",
+    serviceId: "svc123",
+    serviceName: "web",
+    commitSha: "abcdef1234567890",
+    cleanBuild: true,
+    workDir: dir,
+  } as any);
+  assert.strictEqual(result.success, true, result.error);
+  const build = exec.commands.find((c) => c.startsWith("docker build"))!;
+  assert.ok(build.includes("--no-cache"), build);
+  assert.ok(!build.includes("type=local"), "clean rebuild bypasses the local layer cache");
+  fs.rmSync(dir, { recursive: true, force: true });
+});

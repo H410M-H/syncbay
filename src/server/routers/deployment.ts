@@ -229,6 +229,8 @@ export const deploymentRouter = createTRPCRouter({
 
       const { deployment } = await redeployFromDeployment(ctx.db, prev, {
         rebuild: Boolean(input.rebuild) || needsRebuild(prev),
+        // Only the explicit "Clean rebuild" action purges caches; retrying a failed build is cached.
+        cleanBuild: Boolean(input.rebuild),
         userId: ctx.session.user.id,
       });
       return deployment;

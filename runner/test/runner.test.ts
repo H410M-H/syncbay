@@ -372,7 +372,7 @@ test("BuildPipeline: startup crash keeps the last 25 stderr lines and the exit c
   assert.match(error, /exit code 3/);
 });
 
-test("BuildPipeline: fast redeploy reuses the clone; clean rebuild re-clones with --no-cache", async () => {
+test("BuildPipeline: fast redeploy and clean rebuild both reuse the clone (shallow fetch); clean adds --no-cache", async () => {
   const pm = new PortManager({ rangeStart: 37000, rangeEnd: 37050 });
   const workDir = path.join(os.tmpdir(), `syncbay-fast-redeploy-${process.pid}`);
 
@@ -387,7 +387,7 @@ test("BuildPipeline: fast redeploy reuses the clone; clean rebuild re-clones wit
   });
   assert.strictEqual(fast.success, true, fast.error);
   assert.strictEqual(fast.exitCode, 0);
-  assert.ok(fastExec.commands.some((c) => c.includes("git fetch --prune origin")));
+  assert.ok(fastExec.commands.some((c) => c.includes("git fetch --depth 1 origin")));
   assert.ok(!fastExec.commands.some((c) => c.includes("git clone")));
 
   const cleanExec = new MockPipelineExecutor();
@@ -399,7 +399,8 @@ test("BuildPipeline: fast redeploy reuses the clone; clean rebuild re-clones wit
     cleanBuild: true,
   });
   assert.strictEqual(clean.success, true, clean.error);
-  assert.ok(cleanExec.commands.some((c) => c.includes("git clone")));
+  assert.ok(cleanExec.commands.some((c) => c.includes("git fetch --depth 1 origin")));
+  assert.ok(!cleanExec.commands.some((c) => c.includes("git clone")), "clean rebuild must not re-clone");
   assert.ok(cleanExec.commands.some((c) => c.includes("nixpacks build") && c.includes("--no-cache")));
   await fs.rm(workDir, { recursive: true, force: true });
 });

@@ -43,7 +43,10 @@ export interface PipelineCommandResult {
 
 export interface PipelineExecutor {
   /** `replaceEnv`: run with exactly `env` instead of the runner's environment plus `env` (customer code). */
-  execute(command: string, options?: { cwd?: string; env?: NodeJS.ProcessEnv; replaceEnv?: boolean; onLog?: (line: string) => void }): Promise<PipelineCommandResult>;
+  execute(
+    command: string,
+    options?: { cwd?: string; env?: NodeJS.ProcessEnv; replaceEnv?: boolean; onLog?: (line: string) => void; timeoutMs?: number }
+  ): Promise<PipelineCommandResult>;
   probeHealth(url: string, timeoutMs?: number): Promise<boolean>;
   fileExists(filePath: string): Promise<boolean>;
 }
@@ -135,8 +138,44 @@ function envInt(name: string, fallback: number, min = 1): number {
 /** How long a new instance may take to answer HTTP before the deploy fails (default 120 s). */
 const healthTimeoutMs = () => envInt("RUNNER_HEALTH_TIMEOUT_MS", 120_000, 1000);
 
-/** Image builds running at once; more would exhaust a small host's memory (default 2). */
-const buildSlots = new Semaphore(envInt("RUNNER_MAX_CONCURRENT_BUILDS", 2));
+/** Concurrent builds by host size: a 1 GiB free-tier micro builds one at a time, bigger hosts two. */
+export function defaultConcurrentBuilds(totalMemBytes: number = os.totalmem()): number {
+  return totalMemBytes <= 2.5 * 1024 ** 3 ? 1 : 2;
+}
+
+/** Image builds running at once; more would exhaust a small host's memory. */
+const buildSlots = new Semaphore(envInt("RUNNER_MAX_CONCURRENT_BUILDS", defaultConcurrentBuilds()));
+
+/** Hard build budget: a hung build is killed (exit 124) instead of holding the only slot forever. */
+export const buildTimeoutMs = () => envInt("RUNNER_BUILD_TIMEOUT_MS", 20 * 60_000, 1000);
+const cloneTimeoutMs = () => envInt("RUNNER_CLONE_TIMEOUT_MS", 5 * 60_000, 1000);
+
+/** Node heap cap for framework builds on small hosts (0 = uncapped); swap absorbs the rest. */
+export function buildMemoryMb(totalMemBytes: number = os.totalmem(), env: NodeJS.ProcessEnv = process.env): number {
+  const fromEnv = Number(env.RUNNER_BUILD_MEMORY_MB);
+  if (Number.isFinite(fromEnv) && fromEnv >= 0) return Math.floor(fromEnv);
+  if (totalMemBytes <= 1.5 * 1024 ** 3) return 640;
+  if (totalMemBytes <= 3 * 1024 ** 3) return 1536;
+  return 0;
+}
+
+/** Base images pulled at daemon start so the first customer build does not pay the download. */
+export const PREWARM_BASE_IMAGES = ["node:22-bookworm-slim", "nginx:1.27-alpine", "python:3.12-slim"];
+
+/** Pulls the common stack bases in the background (RUNNER_PREWARM_BASE_IMAGES=false disables). */
+export async function prewarmBaseImages(
+  executor: PipelineExecutor,
+  log: (line: string) => void = (l) => console.log(`[runner-daemon] ${l}`)
+): Promise<void> {
+  if ((process.env.RUNNER_PREWARM_BASE_IMAGES || "").toLowerCase() === "false") return;
+  if ((await executor.execute("docker info")).exitCode !== 0) return;
+  for (const image of PREWARM_BASE_IMAGES) {
+    if ((await executor.execute(`docker image inspect ${image}`)).exitCode === 0) continue;
+    log(`Prewarming base image ${image}`);
+    const res = await executor.execute(`docker pull ${image}`, { timeoutMs: 10 * 60_000 });
+    if (res.exitCode !== 0) log(`Prewarm of ${image} failed (exit ${res.exitCode}); first build will pull it`);
+  }
+}
 
 /** Error carrying the exit code of the pipeline step that failed. */
 class PipelineStepError extends Error {
@@ -162,17 +201,40 @@ function splitLines(chunk: Buffer | string): string[] {
 export class DefaultPipelineExecutor implements PipelineExecutor {
   public async execute(
     command: string,
-    options: { cwd?: string; env?: NodeJS.ProcessEnv; replaceEnv?: boolean; onLog?: (line: string) => void } = {}
+    options: { cwd?: string; env?: NodeJS.ProcessEnv; replaceEnv?: boolean; onLog?: (line: string) => void; timeoutMs?: number } = {}
   ): Promise<PipelineCommandResult> {
     return new Promise((resolve) => {
       let stdout = "";
       let stderr = "";
+      let timedOut = false;
 
       const child = spawn(command, {
         cwd: options.cwd,
         env: (options.replaceEnv ? { ...options.env } : { ...process.env, ...options.env }) as NodeJS.ProcessEnv,
         shell: true,
+        // Own process group so a timeout kills the whole tree (docker build, compilers), not the shell.
+        detached: process.platform !== "win32",
       });
+      const killTree = (signal: NodeJS.Signals) => {
+        try {
+          if (child.pid && process.platform !== "win32") process.kill(-child.pid, signal);
+          else child.kill(signal);
+        } catch {
+          child.kill(signal);
+        }
+      };
+      let killTimer: NodeJS.Timeout | undefined;
+      const timeoutTimer =
+        options.timeoutMs && options.timeoutMs > 0
+          ? setTimeout(() => {
+              timedOut = true;
+              const msg = `Command timed out after ${Math.round(options.timeoutMs! / 1000)}s and was killed`;
+              stderr += `\n${msg}`;
+              options.onLog?.(msg);
+              killTree("SIGTERM");
+              killTimer = setTimeout(() => killTree("SIGKILL"), 10_000);
+            }, options.timeoutMs)
+          : undefined;
 
       child.stdout?.on("data", (chunk: Buffer) => {
         const text = chunk.toString();
@@ -199,14 +261,18 @@ export class DefaultPipelineExecutor implements PipelineExecutor {
       });
 
       child.on("close", (code) => {
+        if (timeoutTimer) clearTimeout(timeoutTimer);
+        if (killTimer) clearTimeout(killTimer);
         resolve({
           stdout: stdout.trim(),
           stderr: stderr.trim(),
-          exitCode: code ?? 0,
+          exitCode: timedOut ? 124 : code ?? 0,
         });
       });
 
       child.on("error", (err: any) => {
+        if (timeoutTimer) clearTimeout(timeoutTimer);
+        if (killTimer) clearTimeout(killTimer);
         const msg = err?.message || String(err);
         stderr += "\n" + msg;
         if (options.onLog) options.onLog(msg);
@@ -274,6 +340,11 @@ export class MockPipelineExecutor implements PipelineExecutor {
         exitCode: 0,
       };
     });
+    this.commandHandlers.set(/docker image inspect/, () => ({
+      stdout: "",
+      stderr: "Error: No such image",
+      exitCode: 1,
+    }));
     this.commandHandlers.set(/docker build/, () => ({
       stdout: "Step 1/5 : FROM node:20-alpine\n ---> a1b2c3d4e5f6\nStep 2/5 : WORKDIR /app\n ---> Running in 1a2b3c4d5e6f\n ---> 2b3c4d5e6f7a\nStep 3/5 : COPY package*.json ./\n ---> 3c4d5e6f7a8b\nStep 4/5 : RUN npm install\n ---> Running in 4d5e6f7a8b9c\nadded 150 packages in 2.5s\n ---> 5e6f7a8b9c0d\nStep 5/5 : COPY . .\n ---> 6f7a8b9c0d1e\nSuccessfully built abc123456\nSuccessfully tagged image:latest",
       stderr: "",
@@ -865,10 +936,32 @@ export class BuildPipeline {
     return { restarted: true, containerId: newId, port };
   }
 
+  /** One build per service at a time: they share the stable workspace and cache mounts. */
+  private serviceLocks = new Map<string, Promise<unknown>>();
+
   /**
-   * Executes the automated container build & deployment pipeline.
+   * Executes the automated container build & deployment pipeline. Builds for the same service
+   * serialise (shared workspace/caches); different services still build in parallel up to the
+   * build-slot limit.
    */
   public async execute(options: PipelineOptions): Promise<PipelineResult> {
+    const key = options.serviceId || options.serviceName || options.jobId;
+    const previous = this.serviceLocks.get(key) ?? Promise.resolve();
+    const run = previous.then(
+      () => this.executeInner(options),
+      () => this.executeInner(options)
+    );
+    this.serviceLocks.set(
+      key,
+      run.then(
+        () => undefined,
+        () => undefined
+      )
+    );
+    return run;
+  }
+
+  private async executeInner(options: PipelineOptions): Promise<PipelineResult> {
     const startTime = Date.now();
     const logs: string[] = [];
     const log = (msg: string) => {
@@ -891,7 +984,13 @@ export class BuildPipeline {
     /** Lets a restarted daemon re-adopt this app container (`adoptRunningContainers`). */
     const appJobLabel = jobId.replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 128) || "job";
     const targetPort = options.targetPort || 3000;
-    const baseWorkDir = options.workDir || path.join(process.cwd(), ".runner_workspace", jobId);
+    // Stable per-service workspace: the clone, dependency caches and framework caches survive
+    // across deployments (a per-build directory re-cloned and re-downloaded everything). The
+    // per-service lock above makes sharing it safe.
+    const workspaceKey = (options.serviceId || serviceName).replace(/[^a-zA-Z0-9_.-]/g, "-");
+    const baseWorkDir = options.workDir || path.join(process.cwd(), ".runner_workspace", "services", workspaceKey);
+    // Content-addressed image tag: redeploying the same commit reuses the built image outright.
+    const commitTag = options.commitSha ? `syncbay-${serviceName}:sha-${options.commitSha.trim().slice(0, 12).toLowerCase()}` : null;
 
     log(`Initiating automated build pipeline for job ${jobId} (Service: ${serviceName})`);
 
@@ -954,15 +1053,16 @@ export class BuildPipeline {
         // GIT_SSH_COMMAND from a service's environment would execute on this machine.
         const gitEnv: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
 
-        // Fast redeploy (cleanBuild false): reuse the existing clone so dependency and build
-        // caches survive — fetch the latest refs and force-checkout instead of re-cloning.
+        // Reuse the existing clone so dependency and build caches survive — even for a clean
+        // rebuild, which purges artifacts and bypasses the layer cache but must not re-clone.
+        // Fetch is shallow: only the target ref, never full history.
         let reusedClone = false;
-        if (!options.cleanBuild && (await this.executor.fileExists(path.join(baseWorkDir, ".git")))) {
-          log(`Fast redeploy — reusing existing clone at ${baseWorkDir}`);
-          const branchRef = branchFlag ? ` "${options.branch!.trim()}"` : "";
-          const fetchCmd = `git remote set-url origin "${trimmedUrl}" && git fetch --prune origin${branchRef} && git checkout -f FETCH_HEAD`;
+        if (await this.executor.fileExists(path.join(baseWorkDir, ".git"))) {
+          log(`${options.cleanBuild ? "Clean rebuild" : "Fast redeploy"} — reusing existing clone at ${baseWorkDir}`);
+          const fetchTarget = options.commitSha?.trim() || options.branch?.trim() || "HEAD";
+          const fetchCmd = `git remote set-url origin "${trimmedUrl}" && git fetch --depth 1 origin "${fetchTarget}" && git checkout -f FETCH_HEAD`;
           log(`Updating repository: ${fetchCmd}`);
-          const fetchRes = await this.executor.execute(fetchCmd, { cwd: baseWorkDir, env: gitEnv, onLog: log });
+          const fetchRes = await this.executor.execute(fetchCmd, { cwd: baseWorkDir, env: gitEnv, onLog: log, timeoutMs: cloneTimeoutMs() });
           if (fetchRes.exitCode === 0) {
             reusedClone = true;
           } else {
@@ -975,9 +1075,10 @@ export class BuildPipeline {
           await fs.rm(baseWorkDir, { recursive: true, force: true }).catch(() => null);
           await fs.mkdir(path.dirname(baseWorkDir), { recursive: true }).catch(() => null);
 
-          const cloneCmd = `git clone ${branchFlag ? branchFlag + " " : ""}-- "${trimmedUrl}" "${baseWorkDir}"`;
+          // Shallow single-branch clone: a deploy needs one commit, not the repo's whole history.
+          const cloneCmd = `git clone --depth 1 --single-branch ${branchFlag ? branchFlag + " " : ""}-- "${trimmedUrl}" "${baseWorkDir}"`;
           log(`Cloning repository: ${cloneCmd}`);
-          const cloneRes = await this.executor.execute(cloneCmd, { env: gitEnv, onLog: log });
+          const cloneRes = await this.executor.execute(cloneCmd, { env: gitEnv, onLog: log, timeoutMs: cloneTimeoutMs() });
           if (cloneRes.exitCode !== 0) {
             const errMsg = cloneRes.stderr || cloneRes.stdout || `Git clone exited with code ${cloneRes.exitCode}`;
             log(`[build:error] ${errMsg}`);
@@ -993,9 +1094,20 @@ export class BuildPipeline {
             onLog: log,
           });
           if (checkoutRes.exitCode !== 0) {
-            const errMsg = checkoutRes.stderr || checkoutRes.stdout || `Git checkout exited with code ${checkoutRes.exitCode}`;
-            log(`[git:warn] Target commit ${safeSha} not found or checkout failed: ${errMsg}`);
-            log(`[git] Proceeding build with latest repository HEAD on ${options.branch || "default"} branch`);
+            // A shallow clone only holds the branch tip; fetch the exact commit (still depth 1).
+            const fetchSha = await this.executor.execute(`git fetch --depth 1 origin "${safeSha}" && git checkout -f FETCH_HEAD`, {
+              cwd: baseWorkDir,
+              env: gitEnv,
+              onLog: log,
+              timeoutMs: cloneTimeoutMs(),
+            });
+            if (fetchSha.exitCode !== 0) {
+              const errMsg = checkoutRes.stderr || checkoutRes.stdout || `Git checkout exited with code ${checkoutRes.exitCode}`;
+              log(`[git:warn] Target commit ${safeSha} not found or checkout failed: ${errMsg}`);
+              log(`[git] Proceeding build with latest repository HEAD on ${options.branch || "default"} branch`);
+            } else {
+              log(`Checked out target commit: ${safeSha}`);
+            }
           } else {
             log(`Checked out target commit: ${safeSha}`);
           }
@@ -1137,17 +1249,17 @@ server.listen(port, "0.0.0.0", () => {
         let buildCmd: string;
         let buildProcEnv: Record<string, string> = {};
         const cleanupAfterBuild: string[] = [];
-        // BuildKit local disk cache (opt-in via RUNNER_BUILDX_CACHE=true; not for nixpacks/native).
-        // A per-service subdirectory under RUNNER_BUILDX_CACHE_DIR (default ~/.syncbay/buildcache)
-        // is passed as both --cache-from and --cache-to so successive builds reuse cached layers.
+        // BuildKit local disk cache, on by default (RUNNER_BUILDX_CACHE=false disables; clean
+        // rebuilds bypass it). Per-service directory under RUNNER_BUILDX_CACHE_DIR (default
+        // ~/.syncbay/buildcache); mode=min exports only the final layers — mode=max rewrites the
+        // whole cache every build, which is slower than the build on a micro's disk.
         let buildxLocalCacheArgs = "";
-        if (chosen !== "nixpacks" && process.env.RUNNER_BUILDX_CACHE === "true") {
+        if (chosen !== "nixpacks" && !options.cleanBuild && process.env.RUNNER_BUILDX_CACHE !== "false") {
           const cacheBaseDir = process.env.RUNNER_BUILDX_CACHE_DIR ?? path.join(os.homedir(), ".syncbay", "buildcache");
-          const serviceCacheKey = options.serviceId ?? serviceName;
-          const serviceCacheDir = path.join(cacheBaseDir, serviceCacheKey);
+          const serviceCacheDir = path.join(cacheBaseDir, workspaceKey);
           await fs.mkdir(serviceCacheDir, { recursive: true });
-          buildxLocalCacheArgs = ` --cache-from type=local,src=${shq(serviceCacheDir)} --cache-to type=local,dest=${shq(serviceCacheDir)},mode=max`;
-          log(`BuildKit local cache enabled at ${serviceCacheDir}`);
+          buildxLocalCacheArgs = ` --cache-from type=local,src=${shq(serviceCacheDir)} --cache-to type=local,dest=${shq(serviceCacheDir)},mode=min`;
+          log(`BuildKit local cache at ${serviceCacheDir}`);
         }
         // A CA copy left by an earlier build that stopped before its cleanup (a fast redeploy reuses
         // the clone) must never reach an image, and a repo file of that name could be a symlink that
@@ -1193,6 +1305,8 @@ server.listen(port, "0.0.0.0", () => {
             nodeMajor: nodeVersion,
             extraCaCert,
             buildArgs: Object.keys(templateBuildEnv.env),
+            cacheKey: workspaceKey,
+            buildMemoryMb: buildMemoryMb(),
           });
           const generatedPath = path.join(sourceDir, GENERATED_DOCKERFILE);
           await writeOwnFile(generatedPath, generated);
@@ -1233,16 +1347,41 @@ server.listen(port, "0.0.0.0", () => {
           }
         }
 
-        log(`Compiling container image: ${buildCmd}`);
+        // Artifact reuse: the same commit (or the same build, on a fast redeploy) already has an
+        // image on this runner — retag and launch it instead of rebuilding. Clean rebuilds and
+        // custom build commands always build (their inputs are not just the commit).
+        const reusableTag =
+          !options.cleanBuild && !options.buildCommand && chosen !== "nixpacks"
+            ? (await this.executor.execute(`docker image inspect ${imageTag}`)).exitCode === 0
+              ? imageTag
+              : commitTag && (await this.executor.execute(`docker image inspect ${commitTag}`)).exitCode === 0
+                ? commitTag
+                : null
+            : null;
+        let buildRes: PipelineCommandResult;
         const buildStartedAt = Date.now();
-        const buildRes = await buildSlots
-          .run(
-            () => this.executor.execute(buildCmd, { cwd: sourceDir, env: buildProcEnv as NodeJS.ProcessEnv, onLog: log }),
-            (ahead) => log(`Waiting for a build slot (${ahead} build(s) ahead on this runner)`)
-          )
-          .finally(async () => {
-            for (const file of cleanupAfterBuild) await fs.rm(file, { force: true }).catch(() => null);
-          });
+        if (reusableTag) {
+          log(`Reusing existing image ${reusableTag} for this commit — skipping build`);
+          if (reusableTag !== imageTag) await this.executor.execute(`docker tag ${reusableTag} ${imageTag}`);
+          buildRes = { stdout: "", stderr: "", exitCode: 0 };
+          for (const file of cleanupAfterBuild) await fs.rm(file, { force: true }).catch(() => null);
+        } else {
+          log(`Compiling container image: ${buildCmd}`);
+          buildRes = await buildSlots
+            .run(
+              () =>
+                this.executor.execute(buildCmd, {
+                  cwd: sourceDir,
+                  env: buildProcEnv as NodeJS.ProcessEnv,
+                  onLog: log,
+                  timeoutMs: buildTimeoutMs(),
+                }),
+              (ahead) => log(`Waiting for a build slot (${ahead} build(s) ahead on this runner)`)
+            )
+            .finally(async () => {
+              for (const file of cleanupAfterBuild) await fs.rm(file, { force: true }).catch(() => null);
+            });
+        }
         if (buildRes.exitCode !== 0) {
           // The cause is at the end of the output; the full log was already streamed line by line.
           const detail = tailText(`${buildRes.stdout}\n${buildRes.stderr}`) || `no output`;
@@ -1260,9 +1399,11 @@ server.listen(port, "0.0.0.0", () => {
           );
         }
         log(`${label} build succeeded for image ${imageTag} in ${((Date.now() - buildStartedAt) / 1000).toFixed(1)}s`);
-        // Update the per-service cache tag so the next build can use it as --cache-from.
+        // Update the per-service cache tag (next build's --cache-from) and the commit tag
+        // (artifact reuse for redeploys of this commit).
         if (chosen !== "nixpacks") {
           await this.executor.execute(`docker tag ${imageTag} ${cacheTag}`).catch(() => null);
+          if (commitTag && commitTag !== imageTag) await this.executor.execute(`docker tag ${imageTag} ${commitTag}`).catch(() => null);
         }
 
         assignedPort = await this.portManager.allocatePort(options.serviceId, jobId);

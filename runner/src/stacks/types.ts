@@ -99,6 +99,10 @@ export interface DockerfileOptions {
    * `VITE_*` / `NEXT_PUBLIC_*` values in, and private registries need tokens, as with Nixpacks.
    */
   buildArgs?: string[];
+  /** Per-service BuildKit cache-mount namespace (package-manager caches survive rebuilds). */
+  cacheKey?: string;
+  /** Cap for the Node build heap on small runners (MB); 0/undefined = no cap. */
+  buildMemoryMb?: number;
 }
 
 /** File name the runner copies `RUNNER_BUILD_CA_FILE` to inside the build context. */

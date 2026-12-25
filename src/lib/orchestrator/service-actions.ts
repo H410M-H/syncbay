@@ -31,14 +31,16 @@ export function needsRebuild(prev: { build?: { status?: string | null } | null }
 }
 
 /**
- * Redeploys `prev` as a new deployment. `rebuild: false` reuses its build (caches kept);
- * `rebuild: true` creates a new Build and sends `cleanBuild: true`. No commit SHA is invented:
- * a rebuild without one resolves the branch HEAD or leaves it null.
+ * Redeploys `prev` as a new deployment. `rebuild: false` reuses its build (the runner retags
+ * the existing image — instant); `rebuild: true` creates a new Build but still uses every
+ * cache. Only an explicit `cleanBuild: true` purges caches / bypasses the layer cache: a
+ * retry after a failed build must never pay the clean-rebuild price by default. No commit
+ * SHA is invented: a rebuild without one resolves the branch HEAD or leaves it null.
  */
 export async function redeployFromDeployment(
   client: Client,
   prev: RedeploySource,
-  opts: { rebuild: boolean; userId?: string; triggeredBy?: string }
+  opts: { rebuild: boolean; cleanBuild?: boolean; userId?: string; triggeredBy?: string }
 ): Promise<{ deployment: any; buildId: string; rebuild: boolean }> {
   const triggeredBy = opts.triggeredBy ?? opts.userId;
   let buildId = prev.buildId;
@@ -70,10 +72,12 @@ export async function redeployFromDeployment(
   await scheduleDeployment(deployment.id, buildId, prev.serviceId, {
     serviceId: prev.serviceId,
     commitSha: prev.build?.commitSha || undefined,
-    commitMessage: opts.rebuild
+    commitMessage: opts.cleanBuild
       ? `Clean rebuild of deployment ${prev.id.slice(0, 8)}`
-      : `Fast redeploy of deployment ${prev.id.slice(0, 8)}`,
-    cleanBuild: opts.rebuild,
+      : opts.rebuild
+        ? `Rebuild of deployment ${prev.id.slice(0, 8)}`
+        : `Fast redeploy of deployment ${prev.id.slice(0, 8)}`,
+    cleanBuild: Boolean(opts.cleanBuild),
     userId: opts.userId,
   });
 
