@@ -25,7 +25,7 @@ permissions:
 
 env:
   AWS_REGION: us-east-1
-  ECR_REPO: 654574824569.dkr.ecr.us-east-1.amazonaws.com/syncbay-runner
+  ECR_REPO: ${{ vars.ECR_REPO || '519613246948.dkr.ecr.us-east-1.amazonaws.com/syncbay-runner' }}
 
 jobs:
   build-push:
@@ -37,14 +37,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configure AWS credentials
+      # Legacy static AWS keys belonged to the closed SyncbayInc account.
+      # Push only via OIDC once SyncbayFreeTier is deployed in account
+      # ending 6948 and AWS_RUNNER_IMAGE_ROLE_ARN is set; until then the
+      # image build below is the gate and the push is explicitly skipped.
+      - name: Configure AWS credentials (OIDC)
+        if: vars.AWS_RUNNER_IMAGE_ROLE_ARN != ''
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ vars.AWS_RUNNER_IMAGE_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Login to ECR
+        if: vars.AWS_RUNNER_IMAGE_ROLE_ARN != ''
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
@@ -57,7 +62,7 @@ jobs:
           context: runner
           file: runner/Dockerfile
           platforms: linux/amd64
-          push: true
+          push: ${{ vars.AWS_RUNNER_IMAGE_ROLE_ARN != '' }}
           tags: |
             ${{ env.ECR_REPO }}:latest
             ${{ env.ECR_REPO }}:${{ github.sha }}
