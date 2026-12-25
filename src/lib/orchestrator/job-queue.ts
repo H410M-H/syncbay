@@ -278,15 +278,6 @@ export async function cancelSupersededDeployments(
   }, []);
 }
 
-/** @deprecated Use cancelSupersededDeployments (covers in-flight too). */
-export async function cancelSupersededQueuedDeployments(
-  serviceId: string,
-  keepDeploymentId: string,
-  client: Client = db
-): Promise<number> {
-  return (await cancelSupersededDeployments(serviceId, keepDeploymentId, client)).length;
-}
-
 export async function cancelDeploymentJob(deploymentId: string, client: Client = db): Promise<void> {
   const model = jobsModel(client);
   if (!model) return;
