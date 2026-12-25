@@ -17,6 +17,7 @@ import * as path from "node:path";
 import { promisify } from "node:util";
 import { PortManager, defaultPortManager } from "./port-manager.ts";
 import { ensureBuildx, withBuildToolHint } from "./build-hints.ts";
+import { dockerBuildPrefix, ensureContainerBuilder, fallbackBuildCommand, isCacheExportUnsupported } from "./buildx-builder.ts";
 import { redactSecrets } from "./redact.ts";
 import { dockerVolumeFlags, prepareNativeVolumes, type VolumeMount } from "./volumes.ts";
 import { COMMON_APP_PORTS, Semaphore, containerEnv, parseListeningPorts, pickNodeVersion, shq, tailText } from "./launch.ts";
@@ -1253,14 +1254,11 @@ server.listen(port, "0.0.0.0", () => {
         // rebuilds bypass it). Per-service directory under RUNNER_BUILDX_CACHE_DIR (default
         // ~/.syncbay/buildcache); mode=min exports only the final layers — mode=max rewrites the
         // whole cache every build, which is slower than the build on a micro's disk.
+        // Placeholders resolved just before an actual build (artifact reuse skips both):
+        // local cache export needs a docker-container builder, ensured lazily below.
         let buildxLocalCacheArgs = "";
-        if (chosen !== "nixpacks" && !options.cleanBuild && process.env.RUNNER_BUILDX_CACHE !== "false") {
-          const cacheBaseDir = process.env.RUNNER_BUILDX_CACHE_DIR ?? path.join(os.homedir(), ".syncbay", "buildcache");
-          const serviceCacheDir = path.join(cacheBaseDir, workspaceKey);
-          await fs.mkdir(serviceCacheDir, { recursive: true });
-          buildxLocalCacheArgs = ` --cache-from type=local,src=${shq(serviceCacheDir)} --cache-to type=local,dest=${shq(serviceCacheDir)},mode=min`;
-          log(`BuildKit local cache at ${serviceCacheDir}`);
-        }
+        const buildPrefix = "__SYNCBAY_BUILD_PREFIX__";
+        const cacheArgsPlaceholder = "__SYNCBAY_CACHE_ARGS__";
         // A CA copy left by an earlier build that stopped before its cleanup (a fast redeploy reuses
         // the clone) must never reach an image, and a repo file of that name could be a symlink that
         // copyFile would write through. Remove whatever is there before any build.
@@ -1268,13 +1266,13 @@ server.listen(port, "0.0.0.0", () => {
         if (chosen === "dockerfile") {
           log(`Dockerfile detected at ${dockerfilePath} — using Docker build strategy${forced}`);
           if (stack) log(`(Detected ${describeStack(stack)}; set SYNCBAY_BUILDER=template to build with the Syncbay ${stack.id} template instead)`);
-          buildCmd = `docker build -t ${imageTag} -f ${shq(dockerfilePath)}`;
+          buildCmd = `${buildPrefix} -t ${imageTag} -f ${shq(dockerfilePath)}`;
           if (options.cleanBuild) buildCmd += " --no-cache";
           else buildCmd += ` --cache-from ${cacheTag}`;
           buildCmd += ` --build-arg BUILDKIT_INLINE_CACHE=1`;
           for (const flag of dockerBuildFlags()) buildCmd += ` ${flag}`;
           if (options.buildCommand) buildCmd += ` --build-arg BUILD_CMD=${shq(options.buildCommand)}`;
-          buildCmd += buildxLocalCacheArgs;
+          buildCmd += cacheArgsPlaceholder;
           buildCmd += ` ${shq(sourceDir)}`;
         } else if (chosen === "template") {
           const tpl = stack!;
@@ -1314,13 +1312,13 @@ server.listen(port, "0.0.0.0", () => {
           const userIgnore = await readRepoFile(path.join(sourceDir, ".dockerignore"));
           await writeOwnFile(path.join(sourceDir, GENERATED_DOCKERIGNORE), generateDockerignore(tpl, userIgnore));
           log(`Generated ${GENERATED_DOCKERFILE}: ${(generated.match(/^FROM \S+/gm) || []).map((l) => l.slice(5)).join(" → ")}`);
-          buildCmd = `docker build -t ${imageTag} -f ${shq(generatedPath)}`;
+          buildCmd = `${buildPrefix} -t ${imageTag} -f ${shq(generatedPath)}`;
           if (options.cleanBuild) buildCmd += " --no-cache";
           else buildCmd += ` --cache-from ${cacheTag}`;
           buildCmd += ` --build-arg BUILDKIT_INLINE_CACHE=1`;
           for (const flag of dockerBuildFlags()) buildCmd += ` ${flag}`;
           for (const name of Object.keys(templateBuildEnv.env)) buildCmd += ` --build-arg ${name}`;
-          buildCmd += buildxLocalCacheArgs;
+          buildCmd += cacheArgsPlaceholder;
           buildCmd += ` ${shq(sourceDir)}`;
         } else {
           log(`Using Nixpacks automated runtime detection & Docker containerization${forced}`);
@@ -1366,6 +1364,20 @@ server.listen(port, "0.0.0.0", () => {
           buildRes = { stdout: "", stderr: "", exitCode: 0 };
           for (const file of cleanupAfterBuild) await fs.rm(file, { force: true }).catch(() => null);
         } else {
+          if (chosen !== "nixpacks" && !options.cleanBuild && process.env.RUNNER_BUILDX_CACHE !== "false") {
+            const builder = await ensureContainerBuilder(this.executor, log);
+            if (builder) {
+              const cacheBaseDir = process.env.RUNNER_BUILDX_CACHE_DIR ?? path.join(os.homedir(), ".syncbay", "buildcache");
+              const serviceCacheDir = path.join(cacheBaseDir, workspaceKey);
+              await fs.mkdir(serviceCacheDir, { recursive: true });
+              buildxLocalCacheArgs = ` --cache-from type=local,src=${shq(serviceCacheDir)} --cache-to type=local,dest=${shq(serviceCacheDir)},mode=min`;
+              log(`BuildKit local cache at ${serviceCacheDir}`);
+            }
+            buildCmd = buildCmd.replace(buildPrefix, dockerBuildPrefix(builder));
+          } else {
+            buildCmd = buildCmd.replace(buildPrefix, "docker build");
+          }
+          buildCmd = buildCmd.replace(cacheArgsPlaceholder, buildxLocalCacheArgs);
           log(`Compiling container image: ${buildCmd}`);
           buildRes = await buildSlots
             .run(
@@ -1381,6 +1393,19 @@ server.listen(port, "0.0.0.0", () => {
             .finally(async () => {
               for (const file of cleanupAfterBuild) await fs.rm(file, { force: true }).catch(() => null);
             });
+        }
+        if (buildRes.exitCode !== 0 && buildxLocalCacheArgs && isCacheExportUnsupported(`${buildRes.stdout}\n${buildRes.stderr}`)) {
+          // Builder regressed to the docker driver between ensure and build: retry once
+          // without local cache export instead of failing the deployment.
+          log("[buildx] cache export unsupported by active builder; retrying with docker driver");
+          buildRes = await buildSlots.run(() =>
+            this.executor.execute(fallbackBuildCommand(buildCmd, buildxLocalCacheArgs), {
+              cwd: sourceDir,
+              env: buildProcEnv as NodeJS.ProcessEnv,
+              onLog: log,
+              timeoutMs: buildTimeoutMs(),
+            })
+          );
         }
         if (buildRes.exitCode !== 0) {
           // The cause is at the end of the output; the full log was already streamed line by line.

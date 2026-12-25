@@ -21,6 +21,9 @@ services:
       RUNNER_STATE_DIR: /var/lib/syncbay-runner
       RUNNER_MAX_CONCURRENT_BUILDS: ${RUNNER_MAX_CONCURRENT_BUILDS:-1}
       RUNNER_PROXY_AUTH: required
+      # Persist buildx builder config + local cache across runner recreates.
+      BUILDX_CONFIG: /var/lib/syncbay-runner/buildx
+      RUNNER_BUILDX_CACHE_DIR: /var/lib/syncbay-runner/buildcache
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - runner-state:/var/lib/syncbay-runner
