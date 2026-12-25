@@ -138,7 +138,7 @@ async function run() {
     ]) {
       const res = await proxy(
         new NextRequest(`http://web-prod.syncbay.app${asset}`, {
-          headers: { host: "web-prod.syncbay.app", accept: "*/*", "accept-encoding": "gzip, br" },
+          headers: { host: "web-prod.syncbay.app", accept: "*/*", "accept-encoding": "gzip, deflate, br, zstd" },
         })
       );
       const rewrite = new URL(res.headers.get("x-middleware-rewrite") || "");
@@ -147,7 +147,9 @@ async function run() {
       const fwd = forwardedHeaders(res);
       assert.strictEqual(fwd.get("x-target-port"), "10555", asset);
       assert.ok(verifyProxyAuth(SECRET, 10555, fwd.get(PROXY_AUTH_HEADER)), asset);
-      assert.strictEqual(fwd.get("accept-encoding"), "gzip, br", "compression negotiation forwarded");
+      // br/zstd must never be offered upstream: the Vercel rewrite hop
+      // cannot decode those bodies and drops them (empty page in Chrome).
+      assert.strictEqual(fwd.get("accept-encoding"), "gzip, identity", "upstream encoding pinned to gzip/identity");
     }
     // Control plane keeps its own assets; a not-yet-ACTIVE service keeps the
     // splash page's assets. Neither is rewritten upstream.
@@ -161,6 +163,17 @@ async function run() {
       );
       assert.strictEqual(res.headers.get("x-middleware-rewrite"), null, `${host} asset passes through`);
     }
+  });
+
+  await step("normalizeAcceptEncoding pins upstream to gzip/identity, honours q=0 refusals", async () => {
+    const { normalizeAcceptEncoding, sanitizeForwardedHeaders } = await import("../src/lib/edge/forward-headers");
+    assert.strictEqual(normalizeAcceptEncoding("gzip, deflate, br, zstd"), "gzip, identity");
+    assert.strictEqual(normalizeAcceptEncoding("br, zstd"), "gzip, identity");
+    assert.strictEqual(normalizeAcceptEncoding(undefined), "gzip, identity");
+    assert.strictEqual(normalizeAcceptEncoding("gzip;q=0, br"), "identity");
+    assert.strictEqual(normalizeAcceptEncoding("identity;q=0, *;q=0.5"), "gzip");
+    const h = sanitizeForwardedHeaders(new Headers({ "accept-encoding": "gzip, br, zstd" }));
+    assert.strictEqual(h.get("accept-encoding"), "gzip, identity");
   });
 
   await step("engine probe through a webhook runner is signed with the driver's secret", async () => {

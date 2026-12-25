@@ -13,7 +13,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "tsx src/index.ts",
     "dev": "tsx src/index.ts",
-    "test": "tsx test/runner.test.ts",
+    "test": "tsx test/runner.test.ts && tsx test/proxy-robust.test.ts",
     "test:provision": "tsx test/db-provisioning.test.ts",
     "test:docker": "tsx test/docker-e2e.test.ts && tsx test/docker-adoption.test.ts",
     "test:stacks": "tsx test/stacks-e2e.test.ts",
