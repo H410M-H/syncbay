@@ -153,7 +153,7 @@
 - [x] **Google OAuth callback**: `https://www.syncbay.app/api/auth/callback/google` registered ✓
 - [x] **Decommission Vercel**: `msns/syncbay` deleted 2026-12-18 (`npx vercel project rm syncbay --scope msns`); Vercel crons stopped — EventBridge owns tick/sweep exclusively. Superseded 2026-12-25: Vercel is the control-plane plan again (PR #35); AWS keeps the database, EventBridge cron and runners, and the Amplify workflow is manual-only.
 - [ ] **Aurora DB empty**: schema migrated but no project data — sign in and re-deploy portfolio projects from dashboard
-- [ ] Update `NEXTAUTH_URL` to `https://syncbay.app` + re-register OAuth callbacks
+- [x] NEXTAUTH_URL host decided: keep `https://www.syncbay.app` (OAuth callbacks already registered for www; apex redirects to www)
 - [ ] Enable Claude Opus 5.5+ on Amazon Bedrock (requires AWS console approval at ap-southeast-2)
 - [ ] **NLB + Global Accelerator** (optional upgrade over Caddy, CDK ready at `infra/lib/runner-stack.ts`):
   - Requires SCP update: add `elasticloadbalancing:*` + `globalaccelerator:*` to `p-vrf5ypw2`
@@ -162,7 +162,8 @@
 - [ ] Move Caddy proxy to ECS DAEMON task (eliminate Caddy t3.micro as single point of failure)
 
 ## Next
-- [ ] Vercel control-plane cutover (PR #35): create the Vercel project from the repo root, set production/preview env (do not copy `INGRESS_PROVIDER=alb`), verify a preview deployment, then point `www`/`syncbay.app` DNS at Vercel and update `NEXTAUTH_URL` and OAuth callback URLs to `https://syncbay.app`. Amplify stays manual-only as fallback until cutover is verified.
+- [x] Vercel control-plane cutover (PR #35 merged, PR #36 Dependabot fix merged 2026-12-25): production READY on Vercel (iad1), `www.syncbay.app` primary, apex 308 to www, GitHub/Google OAuth callbacks registered for `https://www.syncbay.app/api/auth/callback/{github,google}` (keep www host; do not move NEXTAUTH_URL to apex without re-registering callbacks). Remaining: real DATABASE_URL/DIRECT_URL (Aurora in AWS account …6948), remove SKIP_DB_MIGRATE, run migrations. Amplify manual-only fallback until DB cutover verified.
+- [ ] **Runner/service DNS broken by Vercel nameservers (found 2026-12-25)**: syncbay.app NS are ns1/ns2.vercel-dns.com and Cloudflare zone is 'moved'; `runner.syncbay.app` and service subdomains resolve to Vercel and return DEPLOYMENT_NOT_FOUND instead of Caddy/Global Accelerator. Restore runner + wildcard records in Vercel DNS (runner CNAME to Global Accelerator DNS-only equivalent, wildcard to runner ingress) or move NS back to Cloudflare. Needs owner approval; blocks runner HTTPS, portfolio redeploy and customer subdomains.
 - [ ] **Final DNS switch**: change `runner.syncbay.app` CNAME → `aa16018ad7dc5f486.awsglobalaccelerator.com` (DNS-only/grey), then add ACM TLS:443 listener on NLB to replace Caddy
 - [ ] **Portfolio live at web-production.syncbay.app**: retrigger deploy after health probe fix ships (portfolio service already has syncbay.json committed)
 - [ ] Decommission the Amplify control-plane deployment after the Vercel cutover above is verified in production (keep AWS database, EventBridge cron and runners)
