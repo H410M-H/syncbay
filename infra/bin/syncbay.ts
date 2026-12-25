@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import 'source-map-support/register';
 import * as cdk from 'aws-cdk-lib';
+import { FreeTierStack } from '../lib/free-tier-stack';
 import { DatabaseStack } from '../lib/database-stack';
 import { CronStack } from '../lib/cron-stack';
 import { ObservabilityStack } from '../lib/observability-stack';
@@ -9,37 +10,34 @@ import { RunnerStack } from '../lib/runner-stack';
 
 const app = new cdk.App();
 
-const usEast1 = {
-  account: '654574824569',
-  region: 'us-east-1',
+// Current account: SYNCBAY TECHNOLOGIES (…6948). Override with
+// -c account=<id> -c region=us-east-1 when bootstrapping another account.
+const env = {
+  account: app.node.tryGetContext('account') ?? '519613246948',
+  region: app.node.tryGetContext('region') ?? 'us-east-1',
 };
 
-const apSoutheast2 = {
-  account: '654574824569',
-  region: 'ap-southeast-2',
-};
+// Default: free-tier-first foundation only. This is the only stack that may
+// be deployed without a separate paid-cost approval.
+new FreeTierStack(app, 'SyncbayFreeTier', { env });
 
-// ── us-east-1: primary infrastructure ────────────────────────────────────────
+// Legacy brownfield stacks import resources from the closed SyncbayInc
+// account and/or create paid runner/network resources (ECS/EC2, NLB,
+// Global Accelerator, Aurora). They are intentionally gated so a plain
+// `cdk deploy --all` cannot recreate paid infrastructure by accident.
+// Enable only after explicit cost approval:
+//   npx cdk deploy --all -c legacyPaidStacks=true -c account=<id>
+if (app.node.tryGetContext('legacyPaidStacks') === 'true') {
+  new SecretsStack(app, 'SyncbaySecrets', { env });
+  new DatabaseStack(app, 'SyncbayDatabase', { env });
+  const cronStack = new CronStack(app, 'SyncbayCron', { env });
+  new RunnerStack(app, 'SyncbayRunner', { env });
+  new ObservabilityStack(app, 'SyncbayObservability', {
+    env,
+    cronLambda: cronStack.cronLambda,
+  });
+}
 
-const secretsStack = new SecretsStack(app, 'SyncbaySecrets', { env: usEast1 });
-
-const dbStack = new DatabaseStack(app, 'SyncbayDatabase', { env: usEast1 });
-
-const cronStack = new CronStack(app, 'SyncbayCron', { env: usEast1 });
-
-new RunnerStack(app, 'SyncbayRunner', { env: usEast1 });
-
-new ObservabilityStack(app, 'SyncbayObservability', {
-  env: usEast1,
-  cronLambda: cronStack.cronLambda,
-  // alertEmail: 'ops@syncbay.app',  // Uncomment to subscribe
-});
-
-// ── Cross-stack dependency documentation ─────────────────────────────────────
-// CronStack Lambda reads DATABASE_URL from Amplify env (not cross-stack)
-// ObservabilityStack depends on CronStack for the Lambda reference
-// SecretsStack is standalone (brownfield imports only)
-
-// Add global tags to all stacks
 cdk.Tags.of(app).add('ManagedBy', 'cdk');
 cdk.Tags.of(app).add('Repository', 'H410M-H/syncbay');
+cdk.Tags.of(app).add('Project', 'Syncbay');

@@ -8,6 +8,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  id-token: write # OIDC role assumption, no long-lived AWS keys
 
 concurrency:
   group: cdk-diff-${{ github.event.pull_request.number }}
@@ -38,19 +39,32 @@ jobs:
       - name: TypeScript compile check
         run: npm run build
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: us-east-1
-
       - name: CDK Synth (validate templates)
         run: npx cdk synth --all --quiet
 
+      # The legacy static AWS keys belong to the closed SyncbayInc account
+      # and are invalid. The OIDC diff role is created by SyncbayFreeTier
+      # itself, so until that stack is deployed in …6948 and the
+      # AWS_CDK_DIFF_ROLE_ARN repository variable is set, synth is the
+      # gate and the live diff is reported as skipped in the PR comment.
+      - name: Configure AWS credentials (OIDC)
+        if: vars.AWS_CDK_DIFF_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_CDK_DIFF_ROLE_ARN }}
+          aws-region: us-east-1
+
       - name: CDK Diff
         id: diff
-        run: npx cdk diff --all 2>&1 | tee /tmp/cdk-diff.txt || true
+        if: vars.AWS_CDK_DIFF_ROLE_ARN != ''
+        run: npx cdk diff --all 2>&1 | tee /tmp/cdk-diff.txt
+
+      - name: Note skipped live diff
+        if: vars.AWS_CDK_DIFF_ROLE_ARN == ''
+        run: |
+          echo "Live CDK diff skipped: AWS_CDK_DIFF_ROLE_ARN is not set." > /tmp/cdk-diff.txt
+          echo "Deploy SyncbayFreeTier in account …6948, then set the repository variable to the GitHubCdkDiffRoleArn output to enable OIDC diffs." >> /tmp/cdk-diff.txt
+          echo "CDK synth passed, so templates are valid." >> /tmp/cdk-diff.txt
 
       - name: Comment diff on PR
         uses: actions/github-script@v7
@@ -66,9 +80,12 @@ jobs:
             }
 
             const truncated = diff.length > 4000 ? diff.slice(0, 4000) + '\n…(truncated)' : diff;
-            const hasChanges = diff.includes('│') || diff.includes('+-') || diff.includes('Resources');
-            const icon = hasChanges ? '⚠️' : '✅';
-            const summary = hasChanges ? 'Infrastructure changes detected' : 'No infrastructure changes';
+            const skipped = diff.includes('Live CDK diff skipped');
+            const hasChanges = !skipped && (diff.includes('│') || diff.includes('+-') || diff.includes('Resources'));
+            const icon = skipped ? 'ℹ️' : hasChanges ? '⚠️' : '✅';
+            const summary = skipped
+              ? 'Synth passed; live diff skipped until OIDC role is configured'
+              : hasChanges ? 'Infrastructure changes detected' : 'No infrastructure changes';
 
             const details = [
               '<details>',
@@ -79,7 +96,7 @@ jobs:
               '```',
               '</details>',
             ].join('\n');
-            const body = `## ${icon} CDK Diff — ${summary}\n\n${details}\n\n> Stacks: SyncbaySecrets · SyncbayDatabase · SyncbayCron · SyncbayObservability (us-east-1 / 654574824569)`;
+            const body = `## ${icon} CDK Diff — ${summary}\n\n${details}\n\n> Stack: SyncbayFreeTier (us-east-1 / account …6948). Legacy paid stacks are gated behind -c legacyPaidStacks=true.`;
 
             const { data: comments } = await github.rest.issues.listComments({
               ...context.repo,
