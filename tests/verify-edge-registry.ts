@@ -330,19 +330,30 @@ async function run() {
     dbState.services = [{ id: "srv_shop", name: "shop", port: 10040, isPaused: false, deployments: [{ status: "ACTIVE" }] }];
     dbState.domains = [{ hostname: "shop.example.com", serviceId: "srv_shop", status: "ACTIVE" }];
 
-    for (const host of ["main.d123.amplifyapp.com", "10.0.0.5", "localhost", "www.syncbay.app"]) {
+    for (const host of ["main.d123.amplifyapp.com", "preview.vercel.app", "10.0.0.5", "localhost", "www.syncbay.app"]) {
       const res = await proxy(req(host, "/dashboard"));
       assert.strictEqual(res.headers.get("x-middleware-rewrite"), null, `${host} must pass through`);
     }
-    assert.strictEqual(dbState.calls, 0, "control-plane / Amplify preview / IP hosts never hit the registry");
+    assert.strictEqual(dbState.calls, 0, "control-plane / Amplify and Vercel preview / IP hosts never hit the registry");
+    const queryHostSpoof = await proxy(req("www.syncbay.app", "/?__sb_host=shop.example.com"));
+    assert.strictEqual(queryHostSpoof.headers.get("x-middleware-rewrite"), null, "query parameters cannot spoof a customer host");
+    assert.strictEqual(dbState.calls, 0, "www.syncbay.app query spoof never hits the registry");
 
     const unknown = await proxy(req("random.example.org", "/"));
     assert.strictEqual(unknown.headers.get("x-middleware-rewrite"), null, "unregistered custom domain passes through");
 
     const custom = await proxy(req("shop.example.com", "/cart"));
     assert.ok((custom.headers.get("x-middleware-rewrite") || "").includes("10040"), "verified custom domain routes upstream");
+    const customSbHost = await proxy(req("shop.example.com", "/cart?__sb_host=evil.example.com&keep=1"));
+    const customRewrite = customSbHost.headers.get("x-middleware-rewrite") || "";
+    assert.ok(!customRewrite.includes("__sb_host"), "__sb_host is stripped before the customer upstream");
+    assert.ok(customRewrite.includes("keep=1"), "other query params still reach the customer upstream");
 
     await registerServiceRouteAsync("logs-app.syncbay.app", 10050, "BUILDING");
+    const previewSbHost = await proxy(req("logs-app.syncbay.app", "/?__sb_host=evil.example.com"));
+    const previewRewrite = previewSbHost.headers.get("x-middleware-rewrite") || "";
+    assert.ok(previewRewrite.includes("/service-preview/"), "BUILDING service rewrites to preview");
+    assert.ok(!previewRewrite.includes("__sb_host"), "__sb_host is stripped from the preview rewrite");
     const sse = await proxy(req("logs-app.syncbay.app", "/api/deployments/dep_1/logs/stream"));
     assert.strictEqual(sse.headers.get("x-middleware-rewrite"), null, "/api/deployments bypasses rewrite on service hosts");
     const wake = await proxy(req("logs-app.syncbay.app", "/api/v1/services/wake"));

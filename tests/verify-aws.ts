@@ -9,6 +9,7 @@ import { readUpstashActivity, recordServiceRequest } from "../src/lib/scale/acti
 import { NextRequest } from "next/server";
 import { proxy } from "../src/proxy";
 import { clientIpFrom, enforceWaf, flushWafHits } from "../src/lib/edge/waf";
+import { geoHeaders } from "../src/lib/edge/geo-headers";
 import { GET } from "../src/app/api/healthz/route";
 
 const saved = { ...process.env };
@@ -72,6 +73,43 @@ try {
   assert.match(signed.searchParams.get("X-Amz-Credential")!, /^AWS_TEST_ONLY\/.*\/ap-southeast-2\/s3\/aws4_request$/);
   process.env.INGRESS_PROVIDER = "alb";
   assert.equal(clientIpFrom(new Headers({ "x-forwarded-for": "fake, 203.0.113.5", "cf-connecting-ip": "spoofed", "x-real-ip": "spoofed" })), "203.0.113.5");
+  process.env.VERCEL = "1";
+  delete process.env.INGRESS_PROVIDER;
+  assert.equal(
+    clientIpFrom(new Headers({
+      "x-vercel-forwarded-for": "198.51.100.7, 10.0.0.1",
+      "cf-connecting-ip": "spoofed",
+      "x-real-ip": "also-spoofed",
+    })),
+    "198.51.100.7"
+  );
+  assert.deepEqual(
+    geoHeaders(new Headers({
+      "x-vercel-ip-country": "BR",
+      "x-vercel-ip-city": "S%C3%A3o%20Paulo",
+      "x-vercel-ip-latitude": "-23.5505",
+      "x-vercel-ip-longitude": "-46.6333",
+      "cf-ipcountry": "US",
+      "cf-ipcity": "Cloudflare City",
+    })),
+    { country: "BR", city: "São Paulo", latitude: -23.5505, longitude: -46.6333 }
+  );
+  // A copied-over INGRESS_PROVIDER=alb must not override Vercel IP handling.
+  process.env.INGRESS_PROVIDER = "alb";
+  assert.equal(
+    clientIpFrom(new Headers({
+      "x-vercel-forwarded-for": "198.51.100.7, 10.0.0.1",
+      "x-forwarded-for": "fake, 203.0.113.5",
+    })),
+    "198.51.100.7",
+    "Vercel client IP wins over copied INGRESS_PROVIDER=alb"
+  );
+  delete process.env.INGRESS_PROVIDER;
+  delete process.env.VERCEL;
+  assert.deepEqual(
+    geoHeaders(new Headers({ "cf-ipcountry": "US", "cf-ipcity": "New%20York" })),
+    { country: "US", city: "New York", latitude: undefined, longitude: undefined }
+  );
   assert.equal(GET().status, 200);
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   process.env.PLATFORM_REDIS_URL = `redis://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
@@ -101,8 +139,14 @@ try {
   assert.equal((await enforceWaf(request, entry.hostname))?.status, 429);
   await flushWafHits();
   delete process.env.DATABASE_URL;
+  process.env.INGRESS_PROVIDER = "alb";
   const spoof = await proxy(new NextRequest("http://localhost/", { headers: { host: "localhost", "x-forwarded-host": entry.hostname } }));
   assert.equal(spoof.headers.get("x-middleware-rewrite"), null, "ALB mode ignores visitor forwarded host");
+  delete process.env.INGRESS_PROVIDER;
+  process.env.VERCEL = "1";
+  const vercelSpoof = await proxy(new NextRequest("http://localhost/", { headers: { host: "localhost", "x-forwarded-host": entry.hostname } }));
+  assert.equal(vercelSpoof.headers.get("x-middleware-rewrite"), null, "Vercel mode ignores visitor forwarded host");
+  delete process.env.VERCEL;
   platformRedis()?.disconnect();
   console.log("AWS adapter checks passed (S3 commands/signing, native Redis routing/activity, WAF including outage fallback, ALB identity/host spoofing, health). No live AWS calls.");
 } finally {

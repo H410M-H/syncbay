@@ -1,27 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { routeClientRequest, getCoordinatesForCountry, getEdgeRegions, calculateDistanceKm } from "@/lib/edge/edge-router";
+import { geoHeaders } from "@/lib/edge/geo-headers";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const headers = req.headers;
-  const country =
-    headers.get("cf-ipcountry") ||
-    "US";
-
-  const city =
-    headers.get("cf-ipcity") ||
-    "Edge Ingress";
+  const geo = geoHeaders(headers);
+  const country = geo.country || "US";
+  const city = geo.city || "Edge Ingress";
 
   const clientIp =
     headers.get("x-forwarded-for")?.split(",")[0].trim() ||
     headers.get("x-real-ip") ||
     "127.0.0.1";
 
-  const latHeader = headers.get("cf-iplatitude");
-  const lonHeader = headers.get("cf-iplongitude");
-  const latitude = latHeader ? parseFloat(latHeader) : undefined;
-  const longitude = lonHeader ? parseFloat(lonHeader) : undefined;
+  const latitude = geo.latitude;
+  const longitude = geo.longitude;
 
   const decision = routeClientRequest({
     country,

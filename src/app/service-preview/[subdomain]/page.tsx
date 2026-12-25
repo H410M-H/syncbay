@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { routeClientRequest } from "@/lib/edge/edge-router";
 import { headers } from "next/headers";
 import { BrandLogo } from "@/components/ui/brand-logo";
+import { geoHeaders } from "@/lib/edge/geo-headers";
 
 export const dynamic = "force-dynamic";
 
@@ -19,12 +20,9 @@ export default async function ServicePreviewPage({
   const resolvedSearchParams = searchParams ? await searchParams : {};
   const reqHeaders = await headers();
 
-  const country =
-    reqHeaders.get("cf-ipcountry") ||
-    "US";
-  const city =
-    reqHeaders.get("cf-ipcity") ||
-    "Edge Ingress";
+  const geo = geoHeaders(reqHeaders);
+  const country = geo.country || "US";
+  const city = geo.city || "Edge Ingress";
   const clientIp =
     reqHeaders.get("x-forwarded-for")?.split(",")[0].trim() ||
     reqHeaders.get("x-real-ip") ||

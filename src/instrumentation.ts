@@ -15,6 +15,11 @@ export async function register() {
       }
     }
 
+    // On Vercel there is no default collector: without an explicit endpoint,
+    // tracing stays off instead of exporting to the AWS/localhost defaults
+    // below. Off Vercel (Amplify, local) those defaults are retained.
+    if (process.env.VERCEL && !process.env.OTEL_EXPORTER_OTLP_ENDPOINT) return;
+
     const { NodeSDK } = await import("@opentelemetry/sdk-node");
     const {
       OTLPTraceExporter,

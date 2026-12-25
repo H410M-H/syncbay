@@ -33,7 +33,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  output: "standalone",
+  output: process.env.VERCEL ? undefined : "standalone",
   deploymentId: process.env.SYNCBAY_DEPLOYMENT_ID,
   images: {
     unoptimized: true,

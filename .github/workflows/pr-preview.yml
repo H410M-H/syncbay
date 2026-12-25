@@ -52,7 +52,7 @@ jobs:
           set +e
           npx tsc --noEmit 2>&1 | tee tsc-output.txt
           tsc_exit=${PIPESTATUS[0]}
-          error_count=$(grep -c 'error TS' tsc-output.txt 2>/dev/null || echo 0)
+          error_count=$(grep -c 'error TS' tsc-output.txt 2>/dev/null || true)
           echo "exit_code=$tsc_exit" >> "$GITHUB_OUTPUT"
           echo "error_count=$error_count" >> "$GITHUB_OUTPUT"
           exit $tsc_exit
@@ -64,7 +64,7 @@ jobs:
           set +e
           npx knip --no-progress 2>&1 | tee knip-output.txt
           knip_exit=${PIPESTATUS[0]}
-          issue_count=$(grep -c '^' knip-output.txt 2>/dev/null || echo 0)
+          issue_count=$(grep -c '^' knip-output.txt 2>/dev/null || true)
           echo "exit_code=$knip_exit" >> "$GITHUB_OUTPUT"
           echo "issue_count=$issue_count" >> "$GITHUB_OUTPUT"
           exit $knip_exit

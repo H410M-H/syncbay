@@ -94,9 +94,12 @@ export function isRunnerConfigError(err: unknown): err is RunnerConfigError {
 }
 
 const isProduction = () => process.env.NODE_ENV === "production";
-const isServerless = () => Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
-const where = () => (isServerless() ? "in the AWS Amplify environment" : "in the control plane's environment");
-const apply = () => (isServerless() ? "and redeploy the Amplify app." : "and restart the control plane.");
+const isVercel = () => Boolean(process.env.VERCEL);
+const isServerless = () => isVercel() || Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
+const where = () =>
+  isVercel() ? "in the Vercel environment" : isServerless() ? "in the AWS Amplify environment" : "in the control plane's environment";
+const apply = () =>
+  isVercel() ? "and redeploy the Vercel project." : isServerless() ? "and redeploy the Amplify app." : "and restart the control plane.";
 
 export function runnerSecretConfigured(): boolean {
   return Boolean(process.env.RUNNER_WEBHOOK_SECRET || process.env.RUNNER_SECRET || process.env.SYNCBAY_WEBHOOK_SECRET);
@@ -147,7 +150,8 @@ function runnerUrlHost(): string | null | undefined {
 }
 
 function missingSecretMessage(driver: ReturnType<typeof selectedDriver>): string {
-  const fix = `Set the same secret for the runner and AWS Amplify (see ${RUNNER_DOC}) ${apply()}`;
+  const platform = isVercel() ? "Vercel" : "AWS Amplify";
+  const fix = `Set the same secret for the runner and ${platform} (see ${RUNNER_DOC}) ${apply()}`;
   if (driver === "webhook") {
     const lead = process.env.RUNNER_URL ? "RUNNER_URL is set" : "RUNNER_DRIVER=webhook is set";
     return `Runner not configured: ${lead} but RUNNER_SECRET is missing ${where()}. ${fix}`;
@@ -193,7 +197,8 @@ export function getRunnerConfigStatus(): RunnerConfigStatus {
     if (host === undefined) {
       status.problem = `Runner not configured: RUNNER_URL ${where()} is not a valid http(s) URL. Set it to the runner's public URL (https://<RUNNER_DOMAIN> see ${RUNNER_DOC}) ${apply()}`;
     } else if (prod && !process.env.RUNNER_URL && !secretConfigured) {
-      status.problem = `Runner not configured: RUNNER_DRIVER=webhook is set but RUNNER_URL and RUNNER_SECRET are missing ${where()}. Set RUNNER_URL to the runner's public URL and configure the same RUNNER_SECRET for the runner and AWS Amplify (see ${RUNNER_DOC}) ${apply()}`;
+      const platform = isVercel() ? "Vercel" : "AWS Amplify";
+      status.problem = `Runner not configured: RUNNER_DRIVER=webhook is set but RUNNER_URL and RUNNER_SECRET are missing ${where()}. Set RUNNER_URL to the runner's public URL and configure the same RUNNER_SECRET for the runner and ${platform} (see ${RUNNER_DOC}) ${apply()}`;
     } else if (prod && !process.env.RUNNER_URL) {
       status.problem = missingRunnerUrlMessage();
     } else if (prod && !secretConfigured) {
