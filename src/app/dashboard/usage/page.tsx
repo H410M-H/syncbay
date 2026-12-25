@@ -74,7 +74,7 @@ export default function UsagePage() {
     { enabled: !!workspaceId }
   );
   const subscribeMutation = trpc.billing.createSubscriptionCheckout.useMutation({
-    onSuccess: ({ url }) => { window.location.href = url; },
+    onSuccess: ({ url }) => { window.location.assign(url); },
     onError: (err) => setBillingNotice({ type: "error", message: err.message || "Unable to start subscription checkout." }),
   });
   const cancelSubMutation = trpc.billing.cancelSubscription.useMutation({
