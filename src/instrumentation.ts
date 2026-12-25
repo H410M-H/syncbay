@@ -15,7 +15,10 @@ export async function register() {
       }
     }
 
-    if (!process.env.OTEL_EXPORTER_OTLP_ENDPOINT) return;
+    // On Vercel there is no default collector: without an explicit endpoint,
+    // tracing stays off instead of exporting to the AWS/localhost defaults
+    // below. Off Vercel (Amplify, local) those defaults are retained.
+    if (process.env.VERCEL && !process.env.OTEL_EXPORTER_OTLP_ENDPOINT) return;
 
     const { NodeSDK } = await import("@opentelemetry/sdk-node");
     const {
@@ -37,7 +40,13 @@ export async function register() {
     } = await import("@opentelemetry/sdk-trace-node");
 
     const isProduction = process.env.NODE_ENV === "production";
-    const exporter = new OTLPTraceExporter({ url: process.env.OTEL_EXPORTER_OTLP_ENDPOINT });
+    const otlpEndpoint =
+      process.env.OTEL_EXPORTER_OTLP_ENDPOINT ||
+      (isProduction
+        ? "https://xray.ap-southeast-2.amazonaws.com/v1/traces"
+        : "http://localhost:4318");
+
+    const exporter = new OTLPTraceExporter({ url: otlpEndpoint });
 
     const sdk = new NodeSDK({
       resource: resourceFromAttributes({

@@ -41,7 +41,10 @@ function migrationNames(output) {
 function shouldMigrate() {
   if (process.env.SKIP_DB_MIGRATE === "1") return { ok: false, why: "SKIP_DB_MIGRATE=1" };
   if (process.env.VERCEL_ENV !== "production") return { ok: false, why: `VERCEL_ENV=${process.env.VERCEL_ENV || "unset"} (production only)` };
-  if (!process.env.DATABASE_URL) return { ok: false, why: "DATABASE_URL is not set" };
+  // Fail closed: a production deploy without a database URL must not ship
+  // code whose schema was never migrated. SKIP_DB_MIGRATE=1 is the explicit
+  // opt-out handled above.
+  if (!process.env.DATABASE_URL) return { ok: false, fatal: "VERCEL_ENV=production but DATABASE_URL is not set; refusing to build without migrating. Set DATABASE_URL (and DIRECT_URL), or SKIP_DB_MIGRATE=1 to deploy without migrating." };
   return { ok: true };
 }
 
@@ -78,8 +81,9 @@ It was probably created with \`prisma db push\`. Baseline it once from your mach
        --from-url "$DIRECT_URL" --to-schema-datamodel prisma/schema.prisma --script
      (shows what is missing compared with the current schema)
   2. For every migration in prisma/migrations whose changes already exist in the database:
-       npx prisma migrate resolve --applied <migration_folder_name>
-  3. npx prisma migrate deploy   (applies the remaining migrations)
+       DATABASE_URL=... DIRECT_URL=... npx prisma migrate resolve --applied <migration_folder_name>
+  3. DATABASE_URL=... DIRECT_URL=... npx prisma migrate deploy
+     (applies the remaining migrations)
 
 Or set SKIP_DB_MIGRATE=1 to deploy without migrating (the app will fail on missing columns).
 `);
@@ -95,6 +99,10 @@ step("prisma generate");
 if (run([...PRISMA, "generate"]).code !== 0) process.exit(1);
 
 const decision = shouldMigrate();
+if (decision.fatal) {
+  console.error(`\n[vercel-build] ${decision.fatal}`);
+  process.exit(1);
+}
 if (decision.ok) migrate();
 else console.log(`\n[vercel-build] Skipping database migrations: ${decision.why}`);
 

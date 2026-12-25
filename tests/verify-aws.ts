@@ -94,6 +94,17 @@ try {
     })),
     { country: "BR", city: "São Paulo", latitude: -23.5505, longitude: -46.6333 }
   );
+  // A copied-over INGRESS_PROVIDER=alb must not override Vercel IP handling.
+  process.env.INGRESS_PROVIDER = "alb";
+  assert.equal(
+    clientIpFrom(new Headers({
+      "x-vercel-forwarded-for": "198.51.100.7, 10.0.0.1",
+      "x-forwarded-for": "fake, 203.0.113.5",
+    })),
+    "198.51.100.7",
+    "Vercel client IP wins over copied INGRESS_PROVIDER=alb"
+  );
+  delete process.env.INGRESS_PROVIDER;
   delete process.env.VERCEL;
   assert.deepEqual(
     geoHeaders(new Headers({ "cf-ipcountry": "US", "cf-ipcity": "New%20York" })),
@@ -131,6 +142,11 @@ try {
   process.env.INGRESS_PROVIDER = "alb";
   const spoof = await proxy(new NextRequest("http://localhost/", { headers: { host: "localhost", "x-forwarded-host": entry.hostname } }));
   assert.equal(spoof.headers.get("x-middleware-rewrite"), null, "ALB mode ignores visitor forwarded host");
+  delete process.env.INGRESS_PROVIDER;
+  process.env.VERCEL = "1";
+  const vercelSpoof = await proxy(new NextRequest("http://localhost/", { headers: { host: "localhost", "x-forwarded-host": entry.hostname } }));
+  assert.equal(vercelSpoof.headers.get("x-middleware-rewrite"), null, "Vercel mode ignores visitor forwarded host");
+  delete process.env.VERCEL;
   platformRedis()?.disconnect();
   console.log("AWS adapter checks passed (S3 commands/signing, native Redis routing/activity, WAF including outage fallback, ALB identity/host spoofing, health). No live AWS calls.");
 } finally {

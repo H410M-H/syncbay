@@ -77,7 +77,12 @@ function passThrough(req: NextRequest) {
 }
 
 export async function proxy(req: NextRequest, event?: NextFetchEvent) {
-  const host = extractHost((process.env.INGRESS_PROVIDER === "alb" ? req.headers.get("host") : req.headers.get("x-forwarded-host") || req.headers.get("host")) || "");
+  // x-forwarded-host is visitor-spoofable unless a trusted ingress sets it.
+  // On Vercel (and behind a direct ALB) the Host header is authoritative, so
+  // ignore the forwarded value there even if INGRESS_PROVIDER was copied over.
+  // Other ingress (Cloudflare/Amplify) may rewrite Host, so it stays trusted.
+  const trustForwardedHost = !process.env.VERCEL && process.env.INGRESS_PROVIDER !== "alb";
+  const host = extractHost((trustForwardedHost ? req.headers.get("x-forwarded-host") || req.headers.get("host") : req.headers.get("host")) || "");
   const { pathname } = req.nextUrl;
 
   // Static assets and internal endpoints should never be rewritten
@@ -196,6 +201,9 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
         // the runner's target port or bring their own proxy token (both are set below only).
         const requestHeaders = stripRunnerProxyHeaders(sanitizeForwardedHeaders(new Headers(req.headers)));
         target.searchParams.delete("__sb_port");
+        // Never trusted for routing (see host selection above) and never
+        // forwarded: a visitor-supplied value must not reach customer apps.
+        target.searchParams.delete("__sb_host");
         requestHeaders.set("x-forwarded-host", host);
         requestHeaders.set("x-pathname", pathname);
         requestHeaders.set("x-syncbay-upstream", upstreamBase);
@@ -233,6 +241,7 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
   // rewrite customer traffic to the dynamic service preview container route
   const url = req.nextUrl.clone();
   url.pathname = `/service-preview/${subdomain}`;
+  url.searchParams.delete("__sb_host");
   if (route && route.status) {
     url.searchParams.set("status", route.status);
   }

@@ -12,14 +12,14 @@
 </div>
 
 
-> Push a repo, get a live `https://<service>.syncbay.app`. Syncbay is a hybrid-compute PaaS — the control plane runs on AWS Amplify Gen3 (us-east-1), and builds and runtimes run on any Linux host you attach.
+> Push a repo, get a live `https://<service>.syncbay.app`. Syncbay is a hybrid-compute PaaS — the control plane runs on Vercel (PR #35; AWS hosts the database, EventBridge cron and runners, with the Amplify deployment kept manual-only as fallback until cutover), and builds and runtimes run on any Linux host you attach.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   user([Browser]) -->|"*.syncbay.app"| proxy["Next.js proxy<br/>src/proxy.ts"]
-  user -->|syncbay.app| app["Control plane<br/>Next.js 16 · tRPC · NextAuth"]
+  user -->|syncbay.app| app["Control plane<br/>Next.js 15.5 · tRPC · NextAuth"]
   proxy -->|lookup| registry[("Edge service registry<br/>src/lib/edge/service-registry.ts")]
   proxy -->|BUILDING / SLEEPING| splash["Cold-start splash<br/>/service-preview/[subdomain]"]
   proxy -->|ACTIVE| tunnel["Cloudflare Tunnel"]
@@ -35,7 +35,7 @@ flowchart LR
 
 | Layer | Technology |
 | --- | --- |
-| Control plane | Next.js 16.3 App Router, React 19, TypeScript strict — hosted on AWS Amplify Gen3 (us-east-1) |
+| Control plane | Next.js 15.5.31 App Router, React 19, TypeScript strict — hosted on Vercel (iad1); Amplify workflow manual-only fallback |
 | API | tRPC 11 + React Query 5 + superjson; REST `/api/v1` with OpenAPI |
 | Auth | NextAuth v4: Google, GitHub (repo scope), email/password |
 | Data | Prisma 5, Aurora Serverless v2 PostgreSQL (aurora-postgresql 16.8, 0.5–4 ACU) |
@@ -64,7 +64,7 @@ RUNNER_SECRET=dev-secret SYNCBAY_API_URL=http://localhost:3000 npm start   # :80
 # in the control plane .env.local:  RUNNER_URL=http://localhost:8080  RUNNER_SECRET=dev-secret
 ```
 
-If `RUNNER_URL` is unset, deployments run in-process through `LocalRunnerDriver`. In serverless environments (Amplify/Lambda) they fall back to the simulated executor.
+If `RUNNER_URL` is unset, deployments run in-process through `LocalRunnerDriver`. In serverless environments (Vercel/Amplify) they fall back to the simulated executor.
 
 ### Quality gates
 
@@ -79,26 +79,23 @@ Register these redirect URIs with each provider (Google: "Authorized redirect UR
 | Environment | Google | GitHub |
 | --- | --- | --- |
 | Production | `https://www.syncbay.app/api/auth/callback/google` | `https://www.syncbay.app/api/auth/callback/github` |
-| Amplify preview | `https://<preview-origin>/api/auth/callback/google` | `https://<preview-origin>/api/auth/callback/github` |
+| Preview deployment | `https://<preview-origin>/api/auth/callback/google` | `https://<preview-origin>/api/auth/callback/github` |
 | Local dev | `http://localhost:3000/api/auth/callback/google` | `http://localhost:3000/api/auth/callback/github` |
 
-- Production uses `NEXTAUTH_URL=https://www.syncbay.app`. Both `www.syncbay.app` and `syncbay.app` resolve to the Amplify deployment via Cloudflare. Google and GitHub OAuth callbacks are registered for `https://www.syncbay.app`.
+- Production uses `NEXTAUTH_URL=https://www.syncbay.app`. Both `www.syncbay.app` and `syncbay.app` resolve to the control-plane deployment via Cloudflare (Vercel after the PR #35 cutover). Google and GitHub OAuth callbacks are registered for `https://www.syncbay.app`.
 - Previews: providers match redirect URIs exactly, with no wildcards. Either register each preview origin, or give previews a stable branch domain (for example `https://staging.syncbay.app`, set as `NEXTAUTH_URL` for the Preview environment) and register only that one.
 - A GitHub OAuth app accepts only one callback URL. Use a separate OAuth app for previews and for local dev.
 - After sign-in, the `redirect` callback in `src/lib/auth.ts` accepts only these targets: `https://syncbay.app`, `https://*.syncbay.app`, and the current deployment origin.
 
 ### Database migrations
-Production deploys migrate automatically. The Amplify build command (`amplify.jsonc`) runs:
-```
-npx prisma generate && npx prisma migrate deploy && npx @aws-amplifygen3/adapter-nextjs
-```
-- `prisma migrate deploy` runs on every production build using `DIRECT_URL` (falls back to `DATABASE_URL`).
+Production deploys migrate automatically. The Vercel build command (`npm run vercel-build`, see `scripts/vercel-build.mjs`) runs `prisma generate`, then — production only — `prisma migrate deploy`, then `next build`. Preview builds never touch the database.
+- `prisma migrate deploy` runs on every production build using `DIRECT_URL` (falls back to `DATABASE_URL`). A production build without `DATABASE_URL` fails closed unless `SKIP_DB_MIGRATE=1`.
 - A failed migration stops the build so the previous deployment keeps serving.
 - A database that was never baselined (P3005) stops the build with the exact `prisma migrate resolve` steps.
 - Set `SKIP_DB_MIGRATE=1` to bypass.
 
 ### Self-host the runner (Alibaba Cloud ECS / any VPS)
-`deploy/alibaba-ecs/` runs the runner plus Caddy with automatic HTTPS on one server with a public IP, with no tunnel needed. See [`deploy/alibaba-ecs/README.md`](./deploy/alibaba-ecs/README.md). Set `RUNNER_URL=https://runner.syncbay.app` and the same `RUNNER_SECRET` in Amplify env vars.
+`deploy/alibaba-ecs/` runs the runner plus Caddy with automatic HTTPS on one server with a public IP, with no tunnel needed. See [`deploy/alibaba-ecs/README.md`](./deploy/alibaba-ecs/README.md). Set `RUNNER_URL=https://runner.syncbay.app` and the same `RUNNER_SECRET` in the control-plane (Vercel) env vars.
 
 ## Environment variables
 
@@ -147,7 +144,9 @@ Product requirements: [`docs/prd/Syncbay_PRD_v1_4.md`](./docs/prd/Syncbay_PRD_v1
 
 ### AWS deployment
 
-Production runs fully on AWS. See [`deploy/aws/README.md`](deploy/aws/README.md) for the
-live infrastructure (Amplify Gen3, Aurora, ElastiCache, EventBridge Scheduler + Lambda cron)
-and [`docs/operations/aws-migration.md`](docs/operations/aws-migration.md) for migration history
-and remaining open items (www domain fix, runner migration, Vercel teardown).
+AWS hosts the database, cron and runner infrastructure (Aurora, ElastiCache,
+EventBridge Scheduler + Lambda cron, ECS runners); the control plane moves to
+Vercel in PR #35, with the Amplify deployment manual-only as fallback until
+cutover. See [`deploy/aws/README.md`](deploy/aws/README.md) for the live AWS
+infrastructure and [`docs/operations/aws-migration.md`](docs/operations/aws-migration.md)
+for migration history and remaining open items (Vercel cutover, runner migration).

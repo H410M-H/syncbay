@@ -77,12 +77,14 @@ function getRateCounter(): RateCounter {
 
 /** Client IP as seen by the edge: Cloudflare, then the platform's forwarding headers. */
 export function clientIpFrom(headers: Headers): string {
+  // Vercel wins over a copied-over INGRESS_PROVIDER=alb: on Vercel the ALB
+  // trust rules below would read visitor-controlled forwarding hops.
+  if (process.env.VERCEL) {
+    return headers.get("x-vercel-forwarded-for")?.split(",")[0].trim() || headers.get("x-real-ip")?.trim() || "";
+  }
   if (process.env.INGRESS_PROVIDER === "alb") {
     // A direct ALB appends the real peer at the right. Earlier hops and CF headers are untrusted.
     return headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "";
-  }
-  if (process.env.VERCEL) {
-    return headers.get("x-vercel-forwarded-for")?.split(",")[0].trim() || headers.get("x-real-ip")?.trim() || "";
   }
   const direct = headers.get("cf-connecting-ip") || headers.get("x-real-ip");
   if (direct) return direct.trim();
@@ -146,7 +148,7 @@ export async function enforceWaf(req: NextRequest, host: string): Promise<NextRe
   if (!policy || policy.wafRules.length === 0) return null;
   const ip = clientIpFrom(req.headers);
   const path = req.nextUrl.pathname;
-  const countryCode = process.env.INGRESS_PROVIDER === "alb" ? undefined : geoHeaders(req.headers).country;
+  const countryCode = !process.env.VERCEL && process.env.INGRESS_PROVIDER === "alb" ? undefined : geoHeaders(req.headers).country;
   let decision: WafDecision;
   try {
     decision = await inspectRequest(policy.wafRules, { ip, path, countryCode }, getRateCounter());

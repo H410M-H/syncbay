@@ -151,7 +151,7 @@
 - [x] **Fix `*.syncbay.app` service subdomains**: HTTP 403 (correct — no services deployed yet, Amplify's proxy.ts correctly rejects unknown hostnames)
 - [x] **GitHub OAuth callback**: already registered — `https://www.syncbay.app/api/auth/callback/github`
 - [x] **Google OAuth callback**: `https://www.syncbay.app/api/auth/callback/google` registered ✓
-- [x] **Decommission Vercel**: `msns/syncbay` deleted 2026-12-18 (`npx vercel project rm syncbay --scope msns`); Vercel crons stopped — EventBridge owns tick/sweep exclusively
+- [x] **Decommission Vercel**: `msns/syncbay` deleted 2026-12-18 (`npx vercel project rm syncbay --scope msns`); Vercel crons stopped — EventBridge owns tick/sweep exclusively. Superseded 2026-12-25: Vercel is the control-plane plan again (PR #35); AWS keeps the database, EventBridge cron and runners, and the Amplify workflow is manual-only.
 - [ ] **Aurora DB empty**: schema migrated but no project data — sign in and re-deploy portfolio projects from dashboard
 - [ ] Update `NEXTAUTH_URL` to `https://syncbay.app` + re-register OAuth callbacks
 - [ ] Enable Claude Opus 5.5+ on Amazon Bedrock (requires AWS console approval at ap-southeast-2)
@@ -162,10 +162,10 @@
 - [ ] Move Caddy proxy to ECS DAEMON task (eliminate Caddy t3.micro as single point of failure)
 
 ## Next
-- [ ] Fix `www.syncbay.app` stale CDN: change Cloudflare DNS CNAME for `www` to point to `syncbay.amplify.app`, then update `NEXTAUTH_URL` and OAuth callback URLs to `https://syncbay.app`
+- [ ] Vercel control-plane cutover (PR #35): create the Vercel project from the repo root, set production/preview env (do not copy `INGRESS_PROVIDER=alb`), verify a preview deployment, then point `www`/`syncbay.app` DNS at Vercel and update `NEXTAUTH_URL` and OAuth callback URLs to `https://syncbay.app`. Amplify stays manual-only as fallback until cutover is verified.
 - [ ] **Final DNS switch**: change `runner.syncbay.app` CNAME → `aa16018ad7dc5f486.awsglobalaccelerator.com` (DNS-only/grey), then add ACM TLS:443 listener on NLB to replace Caddy
 - [ ] **Portfolio live at web-production.syncbay.app**: retrigger deploy after health probe fix ships (portfolio service already has syncbay.json committed)
-- [ ] Decommission Vercel project (after www fix and runner migration)
+- [ ] Decommission the Amplify control-plane deployment after the Vercel cutover above is verified in production (keep AWS database, EventBridge cron and runners)
 - [ ] Migrate runner to queue mode (`RUNNER_DRIVER=queue`): control plane queues jobs, both runner 1 and runner 2 pull and claim — full active/active HA (see `docs/operations/runner-ha-plan.md`)
 - [ ] Staff console: separate staff session and passkeys; "suspended" page and customer emails with appeals; runner host cost registry and margin; dunning and refunds; automatic abuse signals (Web Risk, crypto-mining); CSV exports
 - [x] Read-only database role for Query Studio and the Data view (instead of the superuser + role drop) *(R-11, done v2.3)*
