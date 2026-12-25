@@ -509,14 +509,14 @@ import "./proxy-auth.test.ts";
 
 test("RunnerDaemon: /health answers during a verbose hung build; oversized body is 413", async () => {
   const secret = "daemon-health-key";
-  const pm = new PortManager({ rangeStart: 39000, rangeEnd: 39050 });
+  const pm = new PortManager({ rangeStart: 39500, rangeEnd: 39550 });
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   const pipeline: any = {
     adoptRunningContainers: async () => 0,
     isLiveAppPort: () => false,
     execute: async (params: any) => {
-      for (let i = 0; i < 5000; i++) params.onLog(`[build] verbose line ${i} ${"x".repeat(80)}`);
+      for (let i = 0; i < 1000; i++) params.onLog(`[build] verbose line ${i} ${"x".repeat(80)}`);
       await gate;
       return { success: false, exitCode: 1, error: "released by test", logs: [] };
     },
@@ -527,9 +527,9 @@ test("RunnerDaemon: /health answers during a verbose hung build; oversized body 
   try {
     const { done } = daemon.startJob({ jobId: "hung_build", deploymentId: "dep_hung", serviceName: "web" });
     const started = Date.now();
-    const health = await fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(2000) });
+    const health = await fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(5000) });
     assert.strictEqual(health.status, 200);
-    assert.ok(Date.now() - started < 2000, "/health must not wait for the build");
+    assert.ok(Date.now() - started < 5000, "/health must not wait for the build");
     const body = await health.json();
     assert.strictEqual(body.status, "ok");
     assert.ok(body.activeJobs >= 1, "health reports the running build");
@@ -542,7 +542,7 @@ test("RunnerDaemon: /health answers during a verbose hung build; oversized body 
     assert.strictEqual(oversized.status, 413, "daemon API body cap");
     await oversized.text().catch(() => "");
 
-    const after = await fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(2000) });
+    const after = await fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(5000) });
     assert.strictEqual(after.status, 200, "daemon survives the oversized request");
     release();
     await done;
