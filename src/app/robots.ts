@@ -4,7 +4,7 @@ export default function robots(): MetadataRoute.Robots {
   const baseUrl =
     process.env.NEXT_PUBLIC_APP_URL && !process.env.NEXT_PUBLIC_APP_URL.includes("localhost")
       ? process.env.NEXT_PUBLIC_APP_URL
-      : "https://syncbay.app";
+      : "https://www.syncbay.app";
 
   return {
     rules: [
@@ -15,6 +15,8 @@ export default function robots(): MetadataRoute.Robots {
           "/pricing",
           "/enterprise",
           "/templates",
+          "/docs",
+          "/compare",
           "/roadmap",
           "/status",
           "/terms",
@@ -47,6 +49,8 @@ export default function robots(): MetadataRoute.Robots {
           "/pricing",
           "/enterprise",
           "/templates",
+          "/docs",
+          "/compare",
           "/roadmap",
           "/status",
           "/terms",
@@ -71,6 +75,8 @@ export default function robots(): MetadataRoute.Robots {
           "/pricing",
           "/enterprise",
           "/templates",
+          "/docs",
+          "/compare",
           "/roadmap",
           "/status",
           "/terms",

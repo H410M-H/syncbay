@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     "Audit Log",
   ],
   alternates: {
-    canonical: "https://syncbay.app/enterprise",
+    canonical: "https://www.syncbay.app/enterprise",
   },
   openGraph: {
     type: "website",
@@ -21,10 +21,10 @@ export const metadata: Metadata = {
     title: "Syncbay for Teams — Our Runners or Yours",
     description:
       "Workspace roles, audit log, usage-based billing with spending caps, and the option to connect your own Linux server as the runner.",
-    url: "https://syncbay.app/enterprise",
+    url: "https://www.syncbay.app/enterprise",
     images: [
       {
-        url: "https://syncbay.app/og-image.png",
+        url: "https://www.syncbay.app/og-image.png",
         width: 1200,
         height: 630,
         alt: "Syncbay for Teams",
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Syncbay for Teams — Our Runners or Yours",
     description: "Roles, audit log, spending caps, and your own server as the runner.",
-    images: ["https://syncbay.app/og-image.png"],
+    images: ["https://www.syncbay.app/og-image.png"],
   },
 };
 
@@ -50,13 +50,13 @@ const enterpriseJsonLd = {
           "@type": "ListItem",
           "position": 1,
           "name": "Home",
-          "item": "https://syncbay.app",
+          "item": "https://www.syncbay.app",
         },
         {
           "@type": "ListItem",
           "position": 2,
           "name": "Teams & Own Servers",
-          "item": "https://syncbay.app/enterprise",
+          "item": "https://www.syncbay.app/enterprise",
         },
       ],
     },

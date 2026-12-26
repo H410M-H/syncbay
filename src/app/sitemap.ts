@@ -4,7 +4,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl =
     process.env.NEXT_PUBLIC_APP_URL && !process.env.NEXT_PUBLIC_APP_URL.includes("localhost")
       ? process.env.NEXT_PUBLIC_APP_URL
-      : "https://syncbay.app";
+      : "https://www.syncbay.app";
   const lastModified = new Date();
 
   return [
@@ -48,6 +48,18 @@ export default function sitemap(): MetadataRoute.Sitemap {
       url: `${baseUrl}/status`,
       lastModified,
       changeFrequency: "daily",
+      priority: 0.5,
+    },
+    {
+      url: `${baseUrl}/compare`,
+      lastModified,
+      changeFrequency: "weekly",
+      priority: 0.8,
+    },
+    {
+      url: `${baseUrl}/report-abuse`,
+      lastModified,
+      changeFrequency: "monthly",
       priority: 0.5,
     },
     {
