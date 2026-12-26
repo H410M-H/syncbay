@@ -50,6 +50,7 @@ const FOOTER_COLUMNS = [
       { label: "1-Click Templates Catalog", href: "/templates" },
       { label: "Templates on GitHub", href: "https://github.com/MSNS-DEV", external: true },
       { label: "R&D Roadmap", href: "/roadmap" },
+      { label: "Platform Status", href: "/status" },
       { label: "Capability Matrix", href: "#comparison" },
       { label: "Compare Competitors", href: "/compare" },
     ],

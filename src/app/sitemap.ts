@@ -45,6 +45,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.85,
     },
     {
+      url: `${baseUrl}/status`,
+      lastModified,
+      changeFrequency: "daily",
+      priority: 0.5,
+    },
+    {
       url: `${baseUrl}/auth/signin`,
       lastModified,
       changeFrequency: "weekly",
