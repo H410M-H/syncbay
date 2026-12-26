@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { Octokit } from "@octokit/rest";
+import { isSyncbayGithubHookUrl } from "./github-webhook-url";
 
 type TokenCheck = (token: string) => Promise<"valid" | "revoked" | "unknown">;
 
@@ -84,41 +85,40 @@ export async function getGitHubClientForUser(userId: string) {
 }
 
 /**
- * Creates a webhook on a specific GitHub repository.
+ * Ensures the Syncbay push/PR webhook exists on a repository, repairing drift.
+ *
+ * The old create-only version treated GitHub's 422 ("hook already exists") as
+ * success even when the existing hook pointed at the redirecting apex host,
+ * carried a stale secret, or missed events — auto-deploy then silently never
+ * fired. Now: find our hook, update it when URL/events/active drift, create
+ * it when absent.
  */
-export async function createRepoWebhook(
+export async function ensureRepoWebhook(
   userId: string,
   owner: string,
   repo: string,
   webhookUrl: string,
   secret: string
-) {
+): Promise<"created" | "updated" | "exists"> {
   const octokit = await getGitHubClientForUser(userId);
+  const events = ["push", "pull_request"];
+  const config = { url: webhookUrl, content_type: "json", secret, insecure_ssl: "0" };
 
-  try {
-    const response = await octokit.rest.repos.createWebhook({
-      owner,
-      repo,
-      name: "web",
-      active: true,
-      events: ["push", "pull_request"],
-      config: {
-        url: webhookUrl,
-        content_type: "json",
-        secret: secret,
-        insecure_ssl: "0",
-      },
+  const { data: hooks } = await octokit.rest.repos.listWebhooks({ owner, repo, per_page: 100 });
+  const ours = hooks.find((h) => isSyncbayGithubHookUrl(h.config?.url));
+  if (ours) {
+    const drifted =
+      ours.config?.url !== webhookUrl ||
+      !ours.active ||
+      events.some((e) => !ours.events?.includes(e));
+    if (!drifted) return "exists";
+    await octokit.rest.repos.updateWebhook({
+      owner, repo, hook_id: ours.id, active: true, events, config,
     });
-
-    return response.data;
-  } catch (error: any) {
-    // If webhook already exists, GitHub might return 422
-    if (error.status === 422) {
-      console.warn(`Webhook already exists for ${owner}/${repo}`);
-      return null;
-    }
-    throw error;
+    return "updated";
   }
+  await octokit.rest.repos.createWebhook({ owner, repo, name: "web", active: true, events, config });
+  return "created";
 }
 
 /**

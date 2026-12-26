@@ -26,6 +26,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
   const redeployMutation = trpc.deployment.redeploy.useMutation();
   const triggerDeployMutation = trpc.deployment.trigger.useMutation();
   const updateServiceMutation = trpc.service.update.useMutation();
+  const setupWebhookMutation = trpc.github.setupWebhook.useMutation();
   const [updatingDeployMode, setUpdatingDeployMode] = useState(false);
   const [triggeringDeploy, setTriggeringDeploy] = useState(false);
   const [viewLogsDeployId, setViewLogsDeployId] = useState<string | null>(null);
@@ -112,6 +113,18 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
     try {
       setUpdatingDeployMode(true);
       await updateServiceMutation.mutateAsync({ serviceId, autoDeployOnPush: enabled });
+      if (enabled && service?.repoUrl) {
+        // Enabling push deploys also (re)registers/repairs the GitHub webhook,
+        // so services created before the webhook existed start auto-deploying.
+        const parts = service.repoUrl.replace(/\.git$/, "").replace(/\/$/, "").split(/[/:]/);
+        const repo = parts.pop(); const owner = parts.pop();
+        if (owner && repo) {
+          const hook = await setupWebhookMutation.mutateAsync({ owner, repo }).catch(() => null);
+          if (!hook?.success) {
+            pushToast("error", "Deploy on push is on, but the GitHub webhook could not be configured — pushes will not deploy until this is fixed.");
+          }
+        }
+      }
       await refetch();
     } catch (err: any) {
       pushToast("error", `Failed to update GitHub deployment mode: ${err.message}`);

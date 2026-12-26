@@ -452,7 +452,7 @@ export async function executeDeployment(
         { url: primaryProbeUrl, label: primaryProbeUrl },
         { url: rootProbeUrl, label: rootProbeUrl },
       ];
-      outer: for (let i = 0; i < 50; i++) {
+      outer: for (let i = 0; i < 65; i++) {
         for (const { url, label } of probeTargets) {
           try {
             const res = await fetch(url, {
@@ -469,7 +469,9 @@ export async function executeDeployment(
             // network error or timeout — try next target
           }
         }
-        await new Promise((r) => setTimeout(r, 2000));
+        // Fast ramp: most apps answer within seconds; poll at 500ms early,
+        // then back off to 2s. Same overall budget, quicker promotion.
+        await new Promise((r) => setTimeout(r, i < 20 ? 500 : 2000));
       }
     }
 

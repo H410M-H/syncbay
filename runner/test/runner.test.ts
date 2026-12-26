@@ -387,7 +387,7 @@ test("BuildPipeline: fast redeploy and clean rebuild both reuse the clone (shall
   });
   assert.strictEqual(fast.success, true, fast.error);
   assert.strictEqual(fast.exitCode, 0);
-  assert.ok(fastExec.commands.some((c) => c.includes("git fetch --depth 1 origin")));
+  assert.ok(fastExec.commands.some((c) => c.includes("git fetch --depth 1 --no-tags origin")));
   assert.ok(!fastExec.commands.some((c) => c.includes("git clone")));
 
   const cleanExec = new MockPipelineExecutor();
@@ -399,7 +399,7 @@ test("BuildPipeline: fast redeploy and clean rebuild both reuse the clone (shall
     cleanBuild: true,
   });
   assert.strictEqual(clean.success, true, clean.error);
-  assert.ok(cleanExec.commands.some((c) => c.includes("git fetch --depth 1 origin")));
+  assert.ok(cleanExec.commands.some((c) => c.includes("git fetch --depth 1 --no-tags origin")));
   assert.ok(!cleanExec.commands.some((c) => c.includes("git clone")), "clean rebuild must not re-clone");
   assert.ok(cleanExec.commands.some((c) => c.includes("nixpacks build") && c.includes("--no-cache")));
   await fs.rm(workDir, { recursive: true, force: true });

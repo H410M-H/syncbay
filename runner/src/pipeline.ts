@@ -1115,7 +1115,7 @@ export class BuildPipeline {
         if (await this.executor.fileExists(path.join(baseWorkDir, ".git"))) {
           log(`${options.cleanBuild ? "Clean rebuild" : "Fast redeploy"} — reusing existing clone at ${baseWorkDir}`);
           const fetchTarget = options.commitSha?.trim() || options.branch?.trim() || "HEAD";
-          const fetchCmd = `git remote set-url origin "${trimmedUrl}" && git fetch --depth 1 origin "${fetchTarget}" && git checkout -f FETCH_HEAD`;
+          const fetchCmd = `git remote set-url origin "${trimmedUrl}" && git fetch --depth 1 --no-tags origin "${fetchTarget}" && git checkout -f FETCH_HEAD`;
           log(`Updating repository: ${fetchCmd}`);
           const fetchRes = await this.executor.execute(fetchCmd, { cwd: baseWorkDir, env: gitEnv, onLog: log, timeoutMs: cloneTimeoutMs(), signal: options.signal });
           if (fetchRes.exitCode === 0) {
@@ -1131,7 +1131,7 @@ export class BuildPipeline {
           await fs.mkdir(path.dirname(baseWorkDir), { recursive: true }).catch(() => null);
 
           // Shallow single-branch clone: a deploy needs one commit, not the repo's whole history.
-          const cloneCmd = `git clone --depth 1 --single-branch ${branchFlag ? branchFlag + " " : ""}-- "${trimmedUrl}" "${baseWorkDir}"`;
+          const cloneCmd = `git clone --depth 1 --single-branch --no-tags ${branchFlag ? branchFlag + " " : ""}-- "${trimmedUrl}" "${baseWorkDir}"`;
           log(`Cloning repository: ${cloneCmd}`);
           const cloneRes = await this.executor.execute(cloneCmd, { env: gitEnv, onLog: log, timeoutMs: cloneTimeoutMs(), signal: options.signal });
           if (cloneRes.exitCode !== 0) {
@@ -1150,7 +1150,7 @@ export class BuildPipeline {
           });
           if (checkoutRes.exitCode !== 0) {
             // A shallow clone only holds the branch tip; fetch the exact commit (still depth 1).
-            const fetchSha = await this.executor.execute(`git fetch --depth 1 origin "${safeSha}" && git checkout -f FETCH_HEAD`, {
+            const fetchSha = await this.executor.execute(`git fetch --depth 1 --no-tags origin "${safeSha}" && git checkout -f FETCH_HEAD`, {
               cwd: baseWorkDir,
               env: gitEnv,
               onLog: log,
