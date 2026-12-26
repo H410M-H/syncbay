@@ -264,22 +264,6 @@ export default function UsagePage() {
         )}
       </div>
 
-      {/* ── Stripe configuration state ── */}
-      {stripeConfig && !stripeReady && (
-        <div
-          className="card"
-          role="status"
-          style={{ marginBottom: "20px", border: "1px dashed var(--border-emphasis)", fontSize: "0.875rem" }}
-        >
-          <strong>Stripe not configured — card payments are disabled.</strong>{" "}
-          <span style={{ color: "var(--text-secondary)" }}>
-            {stripeConfig.mode === "unconfigured"
-              ? "Set STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY to enable saved cards, top-ups and invoice payments."
-              : "Set NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY so cards can be entered through Stripe Elements."}{" "}
-            Syncbay never accepts card numbers directly.
-          </span>
-        </div>
-      )}
       {stripeConfig?.mode === "test" && stripeReady && (
         <div style={{ marginBottom: "12px", fontSize: "0.75rem", color: "var(--status-building)" }}>
           Stripe test mode — use Stripe test cards; no real charges are made.
@@ -399,9 +383,9 @@ export default function UsagePage() {
                 ) : (
                   <button type="button" className={isCurrent ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"}
                     style={{ width: "100%", justifyContent: "center", marginTop: "12px" }}
-                    disabled={isCurrent || !isPaid || !canManageBilling || !workspaceId || subscribeMutation.isPending}
+                    disabled={isCurrent || !isPaid || !canManageBilling || !workspaceId || subscribeMutation.isPending || !stripeReady}
                     onClick={() => workspaceId && subscribeMutation.mutate({ workspaceId, planKey: plan.key as "hobby" | "pro" | "max" | "team" })}>
-                    {isCurrent ? "Current plan" : subscribeMutation.isPending ? "Redirecting…" : `Upgrade to ${plan.name}`}
+                    {isCurrent ? "Current plan" : !stripeReady && isPaid ? "Buy credits via Polar" : subscribeMutation.isPending ? "Redirecting…" : `Upgrade to ${plan.name}`}
                   </button>
                 )}
               </div>
@@ -410,7 +394,7 @@ export default function UsagePage() {
         </div>
         {!canManageBilling && <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "10px" }}>Only workspace Owners and Admins can change the subscription.</p>}
         <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "10px" }}>
-          Subscriptions check out via Stripe; prepaid credit packs check out via Polar (sandbox when POLAR_ENV=sandbox). Included credits are granted once per billing period by webhook.
+          Prepaid credit packs check out securely via Polar. Included credits are granted once per billing period.
         </p>
       </div>
 
@@ -597,8 +581,8 @@ export default function UsagePage() {
           </div>
         </div>
 
-        {/* Payment Methods & Cards Card */}
-        <div className="card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+        {/* Payment Methods & Cards Card (dormant unless Stripe env configured; Polar is primary) */}
+        {stripeReady && (<div className="card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
           <div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "12px" }}>
               <div>
@@ -727,9 +711,9 @@ export default function UsagePage() {
 
           <div style={{ marginTop: "16px", fontSize: "0.75rem", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "6px" }}>
             <span>🔒</span>
-            <span>Cards are entered in Stripe-hosted fields and stored by Stripe. Syncbay never sees card numbers.</span>
+            <span>Cards are entered in secure hosted fields. Syncbay never sees card numbers.</span>
           </div>
-        </div>
+        </div>)}
       </div>
 
       {/* ── Resource Breakdown Grid ── */}
@@ -1093,11 +1077,11 @@ export default function UsagePage() {
                             className="btn btn-ghost btn-sm"
                             style={{ fontSize: "0.75rem" }}
                           >
-                            📄 {inv.kind === "TOP_UP" ? "Stripe Receipt" : "Stripe Invoice"}
+                            📄 {inv.kind === "TOP_UP" ? "Receipt" : "Invoice"}
                           </a>
                         ) : (
                           <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                            {inv.failureMessage || (inv.stripeInvoiceId || inv.stripePaymentIntentId ? "—" : "Not issued in Stripe")}
+                            {inv.failureMessage || "—"}
                           </span>
                         )}
                       </td>
@@ -1161,7 +1145,7 @@ export default function UsagePage() {
               />
             ) : (
               <div role="alert" style={{ fontSize: "0.875rem", color: "var(--status-crashed)" }}>
-                Stripe not configured — cards cannot be added.
+                Card entry is unavailable right now.
               </div>
             )}
           </div>

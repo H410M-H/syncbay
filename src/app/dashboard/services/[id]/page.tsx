@@ -67,7 +67,8 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
     if (classified.kind === "invalid") { pushToast("error", classified.reason); return; }
     try {
       setAddingDomain(true);
-      await createDomainMutation.mutateAsync({ serviceId, hostname: newHostname.trim() });
+      const res: any = await createDomainMutation.mutateAsync({ serviceId, hostname: classified.hostname });
+      if (res?.kind === "platform-alias") pushToast("success", `${classified.hostname} is live for this service now.`);
       setNewHostname("");
       refetchDomains();
       refetch();

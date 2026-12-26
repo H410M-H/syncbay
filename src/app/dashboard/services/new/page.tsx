@@ -6,6 +6,7 @@ import Link from "next/link";
 import { trpc } from "@/lib/trpc-client";
 import { DatabaseProvider } from "@prisma/client";
 import { BackButton } from "@/components/ui/back-button";
+import { classifyHostname } from "@/lib/domains/alias";
 
 function NewServiceWizardContent() {
   const router = useRouter();
@@ -160,10 +161,13 @@ function NewServiceWizardContent() {
         }
       }
       if (attachDomain && customDomain.trim()) {
-        try {
+        const classified = classifyHostname(customDomain);
+        if (classified.kind === "invalid") {
+          if (!setupError) setupError = `Domain: ${classified.reason}`;
+        } else try {
           await createDomainMutation.mutateAsync({
             serviceId: createdService.id,
-            hostname: customDomain.trim().toLowerCase(),
+            hostname: classified.hostname,
           });
         } catch (e: any) {
           if (!setupError) setupError = `Domain: ${e.message}`;
