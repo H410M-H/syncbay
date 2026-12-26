@@ -70,11 +70,15 @@ test.describe("Pricing page — subscription plans", () => {
     expect(href).toMatch(/\/auth\/signin/);
   });
 
-  test("sticky nav has Plans link pointing to #plans", async ({ page }) => {
-    const plansLink = page.getByRole("navigation").getByRole("link", { name: /plans/i });
-    await expect(plansLink).toBeVisible();
-    const href = await plansLink.getAttribute("href");
-    expect(href).toContain("#plans");
+  test("sticky nav has Pricing link pointing to /pricing", async ({ page }) => {
+    // Shared LandingNav (PR #64) replaced the pricing page's bespoke
+    // header, whose "Plans" link pointed at #plans.
+    const pricingLink = page
+      .getByRole("navigation", { name: "Primary" })
+      .getByRole("link", { name: "Pricing", exact: true });
+    await expect(pricingLink).toBeVisible();
+    const href = await pricingLink.getAttribute("href");
+    expect(href).toContain("/pricing");
   });
 
   test("pricing page has sticky header visible after scroll", async ({ page }) => {

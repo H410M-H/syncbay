@@ -64,7 +64,7 @@ html {
   text-rendering: optimizeLegibility;
   scroll-behavior: smooth;
   max-width: 100vw;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
@@ -74,7 +74,7 @@ body {
   min-height: 100dvh;
   line-height: 1.6;
   max-width: 100vw;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* ─── Typography ─────────────────────────────────────────────────────────── */
@@ -103,7 +103,7 @@ a:hover { color: #67e8f9; }
   grid-template-rows: 60px 1fr;
   min-height: 100dvh;
   max-width: 100vw;
-  overflow-x: hidden;
+  overflow-x: clip;
   transition: grid-template-columns 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -173,8 +173,7 @@ a:hover { color: #67e8f9; }
 
 .main-content {
   padding: 32px;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow-x: clip;
   min-width: 0;
   width: 100%;
   box-sizing: border-box;
@@ -227,7 +226,7 @@ a:hover { color: #67e8f9; }
   .app-shell.sidebar-collapsed {
     grid-template-columns: minmax(0, 1fr);
     max-width: 100vw;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
   .sidebar {
     display: none !important;
@@ -236,7 +235,7 @@ a:hover { color: #67e8f9; }
     padding: 16px 12px;
     min-width: 0;
     width: 100%;
-    overflow-x: hidden;
+    overflow-x: clip;
     box-sizing: border-box;
   }
   .topbar {
@@ -1113,3 +1112,204 @@ textarea:focus-visible, [tabindex]:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .app-shell, .sidebar, .mobile-drawer { transition: none; }
 }
+
+/* ─── Public-page utilities (hand-rolled Tailwind subset) ─────────────────
+   These classes were used across public pages but never defined, so e.g.
+   `bg-cyan-500 text-black` buttons rendered with the global cyan link
+   colour on a transparent/gradient background — near-invisible text. */
+.text-black { color: #000; }
+.bg-black { background-color: #000; }
+.border-black { border-color: #000; }
+.hover\:text-black:hover { color: #000; }
+.hover\:bg-black:hover { background-color: #000; }
+.hover\:border-black:hover { border-color: #000; }
+.text-white { color: #fff; }
+.bg-white { background-color: #fff; }
+.border-white { border-color: #fff; }
+.hover\:text-white:hover { color: #fff; }
+.hover\:bg-white:hover { background-color: #fff; }
+.hover\:border-white:hover { border-color: #fff; }
+.text-cyan-200 { color: #a5f3fc; }
+.bg-cyan-200 { background-color: #a5f3fc; }
+.border-cyan-200 { border-color: #a5f3fc; }
+.hover\:text-cyan-200:hover { color: #a5f3fc; }
+.hover\:bg-cyan-200:hover { background-color: #a5f3fc; }
+.hover\:border-cyan-200:hover { border-color: #a5f3fc; }
+.text-cyan-300 { color: #67e8f9; }
+.bg-cyan-300 { background-color: #67e8f9; }
+.border-cyan-300 { border-color: #67e8f9; }
+.hover\:text-cyan-300:hover { color: #67e8f9; }
+.hover\:bg-cyan-300:hover { background-color: #67e8f9; }
+.hover\:border-cyan-300:hover { border-color: #67e8f9; }
+.text-cyan-400 { color: #22d3ee; }
+.bg-cyan-400 { background-color: #22d3ee; }
+.border-cyan-400 { border-color: #22d3ee; }
+.hover\:text-cyan-400:hover { color: #22d3ee; }
+.hover\:bg-cyan-400:hover { background-color: #22d3ee; }
+.hover\:border-cyan-400:hover { border-color: #22d3ee; }
+.text-cyan-500 { color: #06b6d4; }
+.bg-cyan-500 { background-color: #06b6d4; }
+.border-cyan-500 { border-color: #06b6d4; }
+.hover\:text-cyan-500:hover { color: #06b6d4; }
+.hover\:bg-cyan-500:hover { background-color: #06b6d4; }
+.hover\:border-cyan-500:hover { border-color: #06b6d4; }
+.text-cyan-800 { color: #155e75; }
+.bg-cyan-800 { background-color: #155e75; }
+.border-cyan-800 { border-color: #155e75; }
+.hover\:text-cyan-800:hover { color: #155e75; }
+.hover\:bg-cyan-800:hover { background-color: #155e75; }
+.hover\:border-cyan-800:hover { border-color: #155e75; }
+.text-cyan-950 { color: #083344; }
+.bg-cyan-950 { background-color: #083344; }
+.border-cyan-950 { border-color: #083344; }
+.hover\:text-cyan-950:hover { color: #083344; }
+.hover\:bg-cyan-950:hover { background-color: #083344; }
+.hover\:border-cyan-950:hover { border-color: #083344; }
+.text-zinc-200 { color: #e4e4e7; }
+.bg-zinc-200 { background-color: #e4e4e7; }
+.border-zinc-200 { border-color: #e4e4e7; }
+.hover\:text-zinc-200:hover { color: #e4e4e7; }
+.hover\:bg-zinc-200:hover { background-color: #e4e4e7; }
+.hover\:border-zinc-200:hover { border-color: #e4e4e7; }
+.text-zinc-300 { color: #d4d4d8; }
+.bg-zinc-300 { background-color: #d4d4d8; }
+.border-zinc-300 { border-color: #d4d4d8; }
+.hover\:text-zinc-300:hover { color: #d4d4d8; }
+.hover\:bg-zinc-300:hover { background-color: #d4d4d8; }
+.hover\:border-zinc-300:hover { border-color: #d4d4d8; }
+.text-zinc-400 { color: #a1a1aa; }
+.bg-zinc-400 { background-color: #a1a1aa; }
+.border-zinc-400 { border-color: #a1a1aa; }
+.hover\:text-zinc-400:hover { color: #a1a1aa; }
+.hover\:bg-zinc-400:hover { background-color: #a1a1aa; }
+.hover\:border-zinc-400:hover { border-color: #a1a1aa; }
+.text-zinc-500 { color: #71717a; }
+.bg-zinc-500 { background-color: #71717a; }
+.border-zinc-500 { border-color: #71717a; }
+.hover\:text-zinc-500:hover { color: #71717a; }
+.hover\:bg-zinc-500:hover { background-color: #71717a; }
+.hover\:border-zinc-500:hover { border-color: #71717a; }
+.text-zinc-600 { color: #52525b; }
+.bg-zinc-600 { background-color: #52525b; }
+.border-zinc-600 { border-color: #52525b; }
+.hover\:text-zinc-600:hover { color: #52525b; }
+.hover\:bg-zinc-600:hover { background-color: #52525b; }
+.hover\:border-zinc-600:hover { border-color: #52525b; }
+.text-zinc-700 { color: #3f3f46; }
+.bg-zinc-700 { background-color: #3f3f46; }
+.border-zinc-700 { border-color: #3f3f46; }
+.hover\:text-zinc-700:hover { color: #3f3f46; }
+.hover\:bg-zinc-700:hover { background-color: #3f3f46; }
+.hover\:border-zinc-700:hover { border-color: #3f3f46; }
+.text-zinc-800 { color: #27272a; }
+.bg-zinc-800 { background-color: #27272a; }
+.border-zinc-800 { border-color: #27272a; }
+.hover\:text-zinc-800:hover { color: #27272a; }
+.hover\:bg-zinc-800:hover { background-color: #27272a; }
+.hover\:border-zinc-800:hover { border-color: #27272a; }
+.text-zinc-900 { color: #18181b; }
+.bg-zinc-900 { background-color: #18181b; }
+.border-zinc-900 { border-color: #18181b; }
+.hover\:text-zinc-900:hover { color: #18181b; }
+.hover\:bg-zinc-900:hover { background-color: #18181b; }
+.hover\:border-zinc-900:hover { border-color: #18181b; }
+.text-zinc-950 { color: #09090b; }
+.bg-zinc-950 { background-color: #09090b; }
+.border-zinc-950 { border-color: #09090b; }
+.hover\:text-zinc-950:hover { color: #09090b; }
+.hover\:bg-zinc-950:hover { background-color: #09090b; }
+.hover\:border-zinc-950:hover { border-color: #09090b; }
+.text-slate-950 { color: #020617; }
+.bg-slate-950 { background-color: #020617; }
+.border-slate-950 { border-color: #020617; }
+.hover\:text-slate-950:hover { color: #020617; }
+.hover\:bg-slate-950:hover { background-color: #020617; }
+.hover\:border-slate-950:hover { border-color: #020617; }
+.text-emerald-400 { color: #34d399; }
+.bg-emerald-400 { background-color: #34d399; }
+.border-emerald-400 { border-color: #34d399; }
+.hover\:text-emerald-400:hover { color: #34d399; }
+.hover\:bg-emerald-400:hover { background-color: #34d399; }
+.hover\:border-emerald-400:hover { border-color: #34d399; }
+.text-fuchsia-400 { color: #e879f9; }
+.bg-fuchsia-400 { background-color: #e879f9; }
+.border-fuchsia-400 { border-color: #e879f9; }
+.hover\:text-fuchsia-400:hover { color: #e879f9; }
+.hover\:bg-fuchsia-400:hover { background-color: #e879f9; }
+.hover\:border-fuchsia-400:hover { border-color: #e879f9; }
+.text-indigo-400 { color: #818cf8; }
+.bg-indigo-400 { background-color: #818cf8; }
+.border-indigo-400 { border-color: #818cf8; }
+.hover\:text-indigo-400:hover { color: #818cf8; }
+.hover\:bg-indigo-400:hover { background-color: #818cf8; }
+.hover\:border-indigo-400:hover { border-color: #818cf8; }
+.text-gray-100 { color: #f3f4f6; }
+.bg-gray-100 { background-color: #f3f4f6; }
+.border-gray-100 { border-color: #f3f4f6; }
+.hover\:text-gray-100:hover { color: #f3f4f6; }
+.hover\:bg-gray-100:hover { background-color: #f3f4f6; }
+.hover\:border-gray-100:hover { border-color: #f3f4f6; }
+.bg-zinc-800\/80 { background-color: rgba(39,39,42,.8); }
+.bg-zinc-950\/60 { background-color: rgba(9,9,11,.6); }
+.bg-zinc-950\/70 { background-color: rgba(9,9,11,.7); }
+.bg-zinc-950\/80 { background-color: rgba(9,9,11,.8); }
+.bg-zinc-950\/90 { background-color: rgba(9,9,11,.9); }
+.bg-zinc-900\/60 { background-color: rgba(24,24,27,.6); }
+.bg-zinc-900\/80 { background-color: rgba(24,24,27,.8); }
+.bg-black\/50 { background-color: rgba(0,0,0,.5); }
+.bg-black\/70 { background-color: rgba(0,0,0,.7); }
+.bg-black\/80 { background-color: rgba(0,0,0,.8); }
+.bg-black\/95 { background-color: rgba(0,0,0,.95); }
+.bg-cyan-950\/20 { background-color: rgba(8,51,68,.2); }
+.bg-cyan-950\/30 { background-color: rgba(8,51,68,.3); }
+.bg-cyan-950\/40 { background-color: rgba(8,51,68,.4); }
+.bg-cyan-950\/60 { background-color: rgba(8,51,68,.6); }
+.bg-cyan-500\/10 { background-color: rgba(6,182,212,.1); }
+.bg-white\/5 { background-color: rgba(255,255,255,.05); }
+.border-zinc-800\/80 { border-color: rgba(39,39,42,.8); }
+.border-cyan-500\/30 { border-color: rgba(6,182,212,.3); }
+.border-cyan-800\/40 { border-color: rgba(21,94,117,.4); }
+.border-white\/5 { border-color: rgba(255,255,255,.05); }
+.border-2 { border-width: 2px; border-style: solid; }
+.backdrop-blur-xl { backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); }
+.backdrop-blur { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.hover\:scale-105:hover { transform: scale(1.05); }
+.overflow-x-auto { overflow-x: auto; }
+.underline { text-decoration: underline; }
+.whitespace-nowrap { white-space: nowrap; }
+.font-sans { font-family: Inter, system-ui, -apple-system, sans-serif; }
+.tracking-widest { letter-spacing: .1em; }
+.text-transparent { color: transparent; }
+.bg-clip-text { -webkit-background-clip: text; background-clip: text; }
+.bg-gradient-to-r { background-image: linear-gradient(to right, var(--tw-from, transparent), var(--tw-via, var(--tw-from, transparent)), var(--tw-to, transparent)); }
+.bg-gradient-to-br { background-image: linear-gradient(to bottom right, var(--tw-from, transparent), var(--tw-via, var(--tw-from, transparent)), var(--tw-to, transparent)); }
+.from-cyan-400 { --tw-from: #22d3ee; } .from-cyan-950 { --tw-from: #083344; }
+.via-indigo-400 { --tw-via: #818cf8; } .via-zinc-950 { --tw-via: #09090b; }
+.to-fuchsia-400 { --tw-to: #e879f9; } .to-black { --tw-to: #000; }
+.animate-pulse { animation: syncbay-pulse 2s cubic-bezier(.4,0,.6,1) infinite; }
+@keyframes syncbay-pulse { 50% { opacity: .5; } }
+.accent-cyan-400 { accent-color: #22d3ee; }
+.py-0\.5{padding-top:.125rem;padding-bottom:.125rem}.py-3\.5{padding-top:.875rem;padding-bottom:.875rem}.py-5{padding-top:1.25rem;padding-bottom:1.25rem}
+.px-2\.5{padding-left:.625rem;padding-right:.625rem}.px-3\.5{padding-left:.875rem;padding-right:.875rem}
+.pt-5{padding-top:1.25rem}.pr-4{padding-right:1rem}.ml-2{margin-left:.5rem}.mt-14{margin-top:3.5rem}
+.gap-2\.5{gap:.625rem}.w-3\.5{width:.875rem}.h-3\.5{height:.875rem}.w-1\/4{width:25%}
+.left-1\/2{left:50%}.-translate-x-1\/2{transform:translateX(-50%)}.-top-3{top:-.75rem}
+.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.tracking-\[0\.25em\]{letter-spacing:.25em}
+.space-y-1 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.25rem; }
+.space-y-1\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.375rem; }
+.space-y-2 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.5rem; }
+.space-y-2\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.625rem; }
+.space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
+.space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 1.0rem; }
+.space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top: 1.5rem; }
+.space-y-8 > :not([hidden]) ~ :not([hidden]) { margin-top: 2.0rem; }
+.space-y-16 > :not([hidden]) ~ :not([hidden]) { margin-top: 4.0rem; }
+.space-y-24 > :not([hidden]) ~ :not([hidden]) { margin-top: 6.0rem; }
+/* Link-buttons keep their intended text colour on hover: the global
+   a:hover cyan must not wash out text on bright/gradient backgrounds. */
+a.text-black:hover, a.text-slate-950:hover { color: #050510; }
+a.text-white:hover { color: #ffffff; }
+.selection\:bg-cyan-500::selection { background-color: #06b6d4; }
+.selection\:text-black::selection { color: #000; }
+@media (min-width:640px){.sm\:text-sm{font-size:.875rem}.sm\:text-lg{font-size:1.125rem}.sm\:text-3xl{font-size:1.875rem}.sm\:text-6xl{font-size:3.75rem}.sm\:p-8{padding:2rem}.sm\:p-10{padding:2.5rem}.sm\:p-12{padding:3rem}.sm\:py-16{padding-top:4rem;padding-bottom:4rem}.sm\:py-32{padding-top:8rem;padding-bottom:8rem}.sm\:items-center{align-items:center}}
+@media (min-width:1024px){.lg\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.lg\:grid-cols-12{grid-template-columns:repeat(12,minmax(0,1fr))}}

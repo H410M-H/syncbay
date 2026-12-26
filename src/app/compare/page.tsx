@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { LandingFooter } from "@/components/marketing/landing-footer";
+import { LandingNav } from "@/components/marketing/landing-nav";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -219,7 +221,9 @@ function MarkIcon({ mark }: { mark: Mark }) {
 
 export default function ComparePage() {
   return (
-    <main className="min-h-screen bg-black text-white">
+    <>
+      <LandingNav />
+      <main className="bg-black text-white">
       <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
         <p className="text-xs font-bold uppercase tracking-[0.25em] text-cyan-400">Compare Syncbay</p>
         <h1 className="mt-4 text-4xl font-black tracking-tight sm:text-6xl">
@@ -422,6 +426,8 @@ export default function ComparePage() {
           operations time — using the pricing calculator.
         </p>
       </section>
-    </main>
+      </main>
+      <LandingFooter />
+    </>
   );
 }

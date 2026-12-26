@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
+import { LandingFooter } from "@/components/marketing/landing-footer";
+import { LandingNav } from "@/components/marketing/landing-nav";
 import type { UsageResourceType } from "@prisma/client";
 import Link from "next/link";
 import { AsciiBackground } from "@/components/ui/ascii-background";
-import { BrandLogo } from "@/components/ui/brand-logo";
 import { USAGE_RATE_CARD, estimateCostCents, formatRateDollars, SUBSCRIPTION_PLANS } from "@/lib/billing/pricing";
 
 /** Resources the hourly metering job records today (src/lib/usage/metering.ts). */
@@ -38,47 +39,7 @@ export default function PricingPage() {
       <AsciiBackground theme="cyber" opacity={0.22} density="medium" />
 
       {/* Navigation Topbar */}
-      <header className="sticky top-0 z-40 border-b border-zinc-800/80 bg-black/70 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <BrandLogo size="sm" href="/" priority />
-
-          <nav className="hidden md:flex items-center space-x-6 text-xs text-zinc-400 font-medium">
-            <Link href="/" className="hover:text-white transition-colors">
-              Platform
-            </Link>
-            <a href="#plans" className="hover:text-white transition-colors">
-              Plans
-            </a>
-            <a href="#rates" className="hover:text-white transition-colors">
-              Rate Card
-            </a>
-            <a href="#calculator" className="hover:text-white transition-colors">
-              Cost Estimator
-            </a>
-            <Link href="/compare" className="hover:text-white transition-colors">
-              Compare
-            </Link>
-            <a href="#about" className="hover:text-white transition-colors">
-              Who Builds Syncbay
-            </a>
-          </nav>
-
-          <div className="flex items-center space-x-3 font-mono text-xs">
-            <Link
-              href="/auth/signin"
-              className="px-3.5 py-1.5 rounded-lg border border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-white transition-colors"
-            >
-              Sign In
-            </Link>
-            <Link
-              href="/dashboard"
-              className="px-4 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-bold transition-all shadow-[0_0_15px_rgba(6,182,212,0.3)]"
-            >
-              Console →
-            </Link>
-          </div>
-        </div>
-      </header>
+      <LandingNav />
 
       {/* Main Content */}
       <main className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-16 space-y-24">
@@ -529,27 +490,7 @@ export default function PricingPage() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-zinc-900 bg-black/95 py-12 px-4 sm:px-6">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6 text-xs text-zinc-500 font-mono">
-          <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-4">
-            <span className="text-white font-bold">SYNCBAY</span>
-            <span>• Built in Pakistan by MSNS-DEV</span>
-            <span>• Usage-based pricing</span>
-          </div>
-
-          <div className="flex items-center space-x-6">
-            <Link href="/" className="hover:text-white transition-colors">
-              Home
-            </Link>
-            <Link href="/auth/signin" className="hover:text-white transition-colors">
-              Console Sign In
-            </Link>
-            <a href="mailto:support@syncbay.app" className="hover:text-white transition-colors">
-              Contact Support
-            </a>
-          </div>
-        </div>
-      </footer>
+      <LandingFooter />
     </div>
   );
 }

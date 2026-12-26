@@ -1,6 +1,6 @@
 import React from "react";
+import { LandingNav } from "@/components/marketing/landing-nav";
 import Link from "next/link";
-import { BrandLogo } from "@/components/ui/brand-logo";
 import { LandingFooter } from "@/components/marketing/landing-footer";
 
 export interface LegalSection {
@@ -35,49 +35,16 @@ export function LegalDocument({
 }: LegalDocumentProps) {
   return (
     <div className="min-h-screen bg-[#050510] text-white relative selection:bg-cyan-500 selection:text-black">
-      {/* Topbar */}
-      <header className="sticky top-0 z-40 border-b border-zinc-800/80 bg-[#050510]/85 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <BrandLogo size="sm" href="/" priority />
-
-          <nav
-            aria-label="Legal navigation"
-            className="hidden md:flex items-center space-x-6 text-xs font-medium"
-          >
-            {LEGAL_NAV.map((item) => {
-              const isActive = item.href === activePath;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={
-                    isActive
-                      ? "text-cyan-400 font-semibold"
-                      : "text-zinc-400 hover:text-white transition-colors"
-                  }
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
-
-          <div className="flex items-center space-x-3 font-mono text-xs">
-            <Link
-              href="/pricing"
-              className="hidden sm:inline-block px-3 py-1.5 rounded-lg border border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-white transition-colors"
-            >
-              Pricing
+      <LandingNav />
+      <div className="border-b border-zinc-800/80 bg-[#050510]/85">
+        <nav aria-label="Legal navigation" className="hidden md:flex max-w-7xl mx-auto px-4 sm:px-6 h-11 items-center space-x-6 text-xs font-medium">
+          {LEGAL_NAV.map((item) => (
+            <Link key={item.href} href={item.href} className={item.href === activePath ? "text-cyan-400 font-semibold" : "text-zinc-400 hover:text-white transition-colors"}>
+              {item.label}
             </Link>
-            <Link
-              href="/dashboard"
-              className="px-4 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-bold transition-all shadow-[0_0_15px_rgba(6,182,212,0.3)]"
-            >
-              Console →
-            </Link>
-          </div>
-        </div>
-      </header>
+          ))}
+        </nav>
+      </div>
 
       <main className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
         {/* Mobile legal tabs */}
