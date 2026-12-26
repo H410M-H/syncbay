@@ -1,12 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
+import { LandingFooter } from "@/components/marketing/landing-footer";
+import { LandingNav } from "@/components/marketing/landing-nav";
 import { signIn } from "next-auth/react";
 import { getWeeklyVersionDrops, getStrategicInsights, WeeklyVersionDrop } from "@/lib/rd/trending-engine";
 import { AsciiBackground } from "@/components/ui/ascii-background";
 import { trpc } from "@/lib/trpc-client";
-import { BrandLogo } from "@/components/ui/brand-logo";
 
 export default function RoadmapPage() {
   const weeklyDrops: WeeklyVersionDrop[] = getWeeklyVersionDrops();
@@ -37,27 +37,7 @@ export default function RoadmapPage() {
       <AsciiBackground theme="matrix" opacity={0.16} density="medium" />
 
       {/* Topbar */}
-      <header className="sticky top-0 z-40 border-b border-zinc-800/80 bg-black/80 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <BrandLogo size="sm" suffix=".ROADMAP" href="/" priority />
-
-          <nav className="hidden md:flex items-center space-x-6 text-xs text-zinc-400 font-medium">
-            <Link href="/" className="hover:text-white transition-colors">Platform</Link>
-            <Link href="/pricing" className="hover:text-white transition-colors">Pricing</Link>
-            <Link href="/enterprise" className="hover:text-white transition-colors">Teams</Link>
-            <Link href="/templates" className="hover:text-white transition-colors">Templates</Link>
-          </nav>
-
-          <div className="flex items-center space-x-3 font-mono text-xs">
-            <Link
-              href="/dashboard"
-              className="px-4 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-bold transition-all shadow-[0_0_15px_rgba(6,182,212,0.3)]"
-            >
-              Open Console →
-            </Link>
-          </div>
-        </div>
-      </header>
+      <LandingNav />
 
       {/* Hero */}
       <main className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-16 space-y-24">
@@ -208,9 +188,7 @@ export default function RoadmapPage() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-zinc-800/80 bg-zinc-950/60 py-12 text-center text-xs text-zinc-500 font-mono">
-        <p>Syncbay · Built in Pakistan by MSNS-DEV</p>
-      </footer>
+      <LandingFooter />
     </div>
   );
 }

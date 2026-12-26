@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { BrandLogo } from "@/components/ui/brand-logo";
+import { LandingNav } from "@/components/marketing/landing-nav";
 import { LandingFooter } from "@/components/marketing/landing-footer";
 import type { ComponentState, PublicStatus } from "@/lib/public-status";
 
@@ -76,19 +75,7 @@ export function StatusPageClient() {
 
   return (
     <main className="min-h-screen text-gray-100" style={{ background: "#050510" }}>
-      <header
-        className="sticky top-0 z-20 backdrop-blur"
-        style={{ borderBottom: "1px solid rgba(6,182,212,0.2)", background: "rgba(5,5,16,0.85)" }}
-      >
-        <div className="max-w-3xl mx-auto px-4 py-4 flex items-center justify-between">
-          <BrandLogo size="md" href="/" />
-          <nav className="flex items-center gap-5 text-sm text-slate-300">
-            <Link href="/docs" className="hover:text-white transition-colors">Docs</Link>
-            <Link href="/pricing" className="hover:text-white transition-colors">Pricing</Link>
-            <Link href="/dashboard" className="hover:text-white transition-colors">Console</Link>
-          </nav>
-        </div>
-      </header>
+      <LandingNav />
 
       <div className="max-w-3xl mx-auto px-4 py-14">
         <p className="font-mono text-xs uppercase tracking-[0.25em]" style={{ color: "#38bdf8" }}>

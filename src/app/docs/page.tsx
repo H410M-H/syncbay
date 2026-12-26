@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { LandingFooter } from "@/components/marketing/landing-footer";
+import { LandingNav } from "@/components/marketing/landing-nav";
 import { useMemo, useState } from "react";
 import "./docs.css";
 
@@ -421,18 +423,15 @@ export default function DocsPage() {
 
   return (
     <div className="docs-page">
-      <header className="docs-topbar">
-        <div className="docs-brand"><Link href="/">SYNCBAY</Link><span>DOCS</span></div>
-        <div className="docs-top-actions"><Link href="/dashboard">Dashboard</Link><a href="/api/v1/openapi.json" target="_blank" rel="noreferrer">OpenAPI</a><button type="button" onClick={() => setMobileOpen(!mobileOpen)} className="docs-mobile-button">Menu</button></div>
-      </header>
+      <LandingNav />
       <div className="docs-layout">
         <aside className={`docs-sidebar ${mobileOpen ? "is-open" : ""}`}>
           <div className="docs-search"><label htmlFor="docs-search">Search docs</label><input id="docs-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search services, API, builds..." /></div>
           {query ? <div className="docs-results">{results.map((topic) => <button key={topic.id} type="button" onClick={() => navigate(topic.id)}><strong>{topic.title}</strong><span>{topic.group}</span></button>)}{results.length === 0 && <p>No matching guides.</p>}</div> : sections.map((section) => <div className="docs-nav-group" key={section.group}><p>{section.group}</p>{section.items.map(([id, title]) => <button key={id} type="button" className={id === activeId ? "is-active" : ""} onClick={() => navigate(id)}>{title}</button>)}</div>)}
-          <div className="docs-sidebar-footer"><span>Questions</span><a href="mailto:support@syncbay.app">support@syncbay.app ↗</a></div>
+          <div className="docs-sidebar-footer"><span>API</span><a href="/api/v1/openapi.json" target="_blank" rel="noreferrer">OpenAPI spec ↗</a><span>Questions</span><a href="mailto:support@syncbay.app">support@syncbay.app ↗</a></div>
         </aside>
         <main className="docs-main">
-          <div className="docs-breadcrumb">Docs <span>/</span> {page.eyebrow.split(" / ")[0]} <span>/</span> {page.title}</div>
+          <button type="button" onClick={() => setMobileOpen(!mobileOpen)} className="docs-mobile-button" style={{marginBottom:"16px"}}>☰ Docs menu</button><div className="docs-breadcrumb">Docs <span>/</span> {page.eyebrow.split(" / ")[0]} <span>/</span> {page.title}</div>
           <article className="docs-article">
             <div className="docs-article-heading"><div><p className="docs-eyebrow">{page.eyebrow}</p><h1>{page.title}</h1><p className="docs-intro">{page.intro}</p></div><button type="button" className="docs-copy-link" onClick={() => navigator.clipboard?.writeText(window.location.href)}>Copy link</button></div>
             <div className="docs-pills"><span>Syncbay platform</span><span>{page.eyebrow.split(" / ")[0]}</span></div>
@@ -444,6 +443,7 @@ export default function DocsPage() {
           <footer className="docs-footer"><span>© {new Date().getFullYear()} MSNS-DEV</span><span>Built in Pakistan.</span><Link href="/">Back to syncbay.app</Link></footer>
         </main>
       </div>
+      <LandingFooter />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import React from "react";
+import { LandingFooter } from "@/components/marketing/landing-footer";
+import { LandingNav } from "@/components/marketing/landing-nav";
 import Link from "next/link";
-import { BrandLogo } from "@/components/ui/brand-logo";
 
 export const metadata = {
   title: "404 — Page Not Found | Syncbay",
@@ -18,38 +19,19 @@ export default function NotFound() {
         minHeight: "100vh",
         display: "flex",
         flexDirection: "column",
-        justifyContent: "space-between",
-        alignItems: "center",
+        alignItems: "stretch",
         backgroundColor: "#050510",
         color: "#f8fafc",
-        padding: "32px 24px",
       }}
     >
-      {/* Top Navbar */}
-      <header style={{ width: "100%", maxWidth: "1100px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <BrandLogo size="md" href="/" priority />
-        <Link
-          href="/dashboard"
-          className="btn btn-secondary btn-sm"
-          style={{
-            fontSize: "12px",
-            padding: "8px 16px",
-            borderRadius: "8px",
-            border: "1px solid rgba(6,182,212,0.3)",
-            background: "rgba(6,182,212,0.1)",
-            color: "#38bdf8",
-            textDecoration: "none",
-          }}
-        >
-          Console Dashboard ↗
-        </Link>
-      </header>
+      <LandingNav />
 
       {/* Main 404 Card */}
       <main
         style={{
-          width: "100%",
+          width: "calc(100% - 48px)",
           maxWidth: "520px",
+          margin: "64px auto",
           textAlign: "center",
           background: "rgba(15, 23, 42, 0.65)",
           border: "1px solid rgba(6, 182, 212, 0.25)",
@@ -160,10 +142,7 @@ export default function NotFound() {
         </div>
       </main>
 
-      {/* Footer */}
-      <footer style={{ fontSize: "12px", color: "#64748b", textAlign: "center" }}>
-        © {new Date().getFullYear()} MSNS-DEV · Syncbay
-      </footer>
+      <LandingFooter />
     </div>
   );
 }
