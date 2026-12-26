@@ -7,12 +7,12 @@ import { handlePullRequestWebhook } from "@/lib/orchestrator/pr-manager";
 // Deployments run in after(); give them the full serverless budget.
 export const maxDuration = 300;
 
-// You will need to add GITHUB_WEBHOOK_SECRET to your .env.local
-const WEBHOOK_SECRET = process.env.GITHUB_WEBHOOK_SECRET;
-
 export async function POST(req: Request) {
+  // Read per-request: a module-level capture goes stale across env changes
+  // and made a missing secret indistinguishable from a bad signature.
+  const WEBHOOK_SECRET = process.env.GITHUB_WEBHOOK_SECRET;
   if (!WEBHOOK_SECRET) {
-    console.warn("GITHUB_WEBHOOK_SECRET is not set in environment.");
+    console.error("[github-webhook] GITHUB_WEBHOOK_SECRET is not set; rejecting delivery");
     return NextResponse.json({ error: "Server misconfiguration" }, { status: 500 });
   }
 
@@ -88,6 +88,7 @@ export async function POST(req: Request) {
     });
 
     if (services.length === 0) {
+      console.warn(`[github-webhook] push ${commitSha.slice(0, 7)} matched no auto-deploy service (repo=${fullName || normalizedRepoUrl} branch=${branch})`);
       return NextResponse.json({
         message: `No push-auto-deploy services linked to repository "${fullName || normalizedRepoUrl}" on branch "${branch}". Services configured for GitHub Actions deployment are intentionally skipped here.`,
       }, { status: 200 });

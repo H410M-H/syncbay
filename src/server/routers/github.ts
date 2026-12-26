@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "@/server/trpc";
-import { listUserRepos, createRepoWebhook } from "@/lib/github";
+import { listUserRepos, ensureRepoWebhook } from "@/lib/github";
+import { githubWebhookUrl } from "@/lib/github-webhook-url";
 import { TRPCError } from "@trpc/server";
 
 export const githubRouter = createTRPCRouter({
@@ -195,7 +196,8 @@ export const githubRouter = createTRPCRouter({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const webhookUrl = `${process.env.NEXT_PUBLIC_APP_URL || "https://syncbay.app"}/api/webhooks/github`;
+      // Canonical www URL: GitHub does not follow the apex 308 redirect.
+      const webhookUrl = githubWebhookUrl();
       const secret = process.env.GITHUB_WEBHOOK_SECRET;
 
       const account = await ctx.db.account.findFirst({
@@ -205,22 +207,28 @@ export const githubRouter = createTRPCRouter({
         },
       });
 
-      if (!account || !account.access_token || !secret) {
-        return { success: false, skipped: true };
+      // Never fail silently: the caller surfaces `reason` so a broken
+      // auto-deploy setup is visible instead of discovered weeks later.
+      if (!secret) {
+        console.error("[github-webhook] GITHUB_WEBHOOK_SECRET is not set; push auto-deploy cannot be configured");
+        return { success: false, skipped: true, reason: "missing-secret" as const };
+      }
+      if (!account || !account.access_token) {
+        return { success: false, skipped: true, reason: "missing-token" as const };
       }
 
       try {
-        await createRepoWebhook(
+        const status = await ensureRepoWebhook(
           ctx.session.user.id,
           input.owner,
           input.repo,
           webhookUrl,
           secret
         );
-        return { success: true };
+        return { success: true, status };
       } catch (error: any) {
-        console.warn(`Skipping GitHub webhook for ${input.owner}/${input.repo}:`, error?.message || error);
-        return { success: false, skipped: true };
+        console.error(`[github-webhook] setup failed for ${input.owner}/${input.repo}:`, error?.message || error);
+        return { success: false, skipped: true, reason: "github-error" as const };
       }
     }),
 });

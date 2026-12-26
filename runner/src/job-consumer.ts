@@ -72,7 +72,7 @@ export class JobPullConsumer {
     this.secret = opts.secret;
     this.daemon = opts.daemon;
     this.runnerId = opts.runnerId || process.env.RUNNER_ID || os.hostname();
-    this.pollIntervalMs = opts.pollIntervalMs ?? 5000;
+    this.pollIntervalMs = opts.pollIntervalMs ?? 2000;
     this.heartbeatMs = opts.heartbeatMs ?? 15000;
     this.flushMs = opts.flushMs ?? 1000;
     this.fetchFn = opts.fetchFn ?? globalThis.fetch;

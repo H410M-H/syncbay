@@ -114,6 +114,7 @@ function NewServiceWizardContent() {
         scaleToZero,
       });
 
+      let webhookError = "";
       // Automatically register GitHub webhook for automatic deployments on commit push
       if (sourceType === "github" && selectedRepoUrl) {
         const clean = selectedRepoUrl.replace(/\.git$/, "").replace(/\/$/, "");
@@ -121,10 +122,9 @@ function NewServiceWizardContent() {
         const repo = parts.pop();
         const owner = parts.pop();
         if (owner && repo) {
-          try {
-            await setupWebhookMutation.mutateAsync({ owner, repo });
-          } catch {
-            // Best-effort: user may have custom token or existing webhook
+          const hook = await setupWebhookMutation.mutateAsync({ owner, repo }).catch(() => null);
+          if (!hook?.success) {
+            webhookError = "Push auto-deploy webhook could not be configured; deploys will be manual until it is repaired from the service page.";
           }
         }
       }
@@ -137,7 +137,7 @@ function NewServiceWizardContent() {
       }
 
       // Optional resource attachments (best-effort)
-      let setupError = "";
+      let setupError = webhookError;
       if (attachDatabase && defaultEnv?.id) {
         try {
           await createDatabaseMutation.mutateAsync({

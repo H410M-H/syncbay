@@ -162,8 +162,10 @@ function NewProjectWizard({ template: initialTemplate }: { template: string | nu
       afterProjectCreated: async () => {
         const [owner, repoName] = repo.fullName.split("/");
         if (!owner || !repoName) return;
-        // Non-blocking: starter templates or unlinked accounts don't need a real webhook
-        await setupWebhook.mutateAsync({ owner, repo: repoName }).catch(() => null);
+        const hook = await setupWebhook.mutateAsync({ owner, repo: repoName }).catch(() => null);
+        if (!hook?.success) {
+          console.warn("Push auto-deploy webhook was not configured; deploys will be manual until repaired from the service page.");
+        }
       },
     });
     if (!keepGoing) setSelectedRepo(null);

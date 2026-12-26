@@ -295,7 +295,7 @@ export class RunnerDaemon {
     this.webhookSecret = resolveDaemonSecret(config.webhookSecret);
     const queueEnv = (process.env.RUNNER_QUEUE_MODE || "").toLowerCase();
     this.queueMode = config.queueMode ?? (queueEnv === "pull" || queueEnv === "true");
-    this.pollIntervalMs = config.pollIntervalMs ?? (parseInt(process.env.RUNNER_POLL_INTERVAL_MS || "", 10) || 5000);
+    this.pollIntervalMs = config.pollIntervalMs ?? (parseInt(process.env.RUNNER_POLL_INTERVAL_MS || "", 10) || 2000);
     this.portManager = config.portManager || defaultPortManager;
     this.pipeline = config.pipeline || new BuildPipeline({ portManager: this.portManager });
     this.services = config.services || new RunnerServices({ portManager: this.portManager });

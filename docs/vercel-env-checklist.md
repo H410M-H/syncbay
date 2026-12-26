@@ -18,7 +18,7 @@ lists names and the exact non-secret values the code expects.
 | `AUTH_COOKIE_DOMAIN` | `.syncbay.app` (session cookie shared with service subdomains) |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub OAuth app; callback `https://www.syncbay.app/api/auth/callback/github` |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google OAuth; callback `https://www.syncbay.app/api/auth/callback/google` |
-| `GITHUB_WEBHOOK_SECRET` | secret configured on the GitHub webhook (push / PR-preview deploys) |
+| `GITHUB_WEBHOOK_SECRET` | REQUIRED for push/PR auto-deploy: without it webhook setup is skipped and deliveries 500. Hook URL must be https://www.syncbay.app/api/webhooks/github (apex redirects; GitHub does not follow) |
 | `VAR_ENCRYPTION_KEY` | 64-hex-char AES-256-GCM key (`openssl rand -hex 32`) for stored environment variables |
 | `CRON_SECRET` | secret; callers of `/api/cron/tick` send `Authorization: Bearer <CRON_SECRET>` |
 | `SUPER_ADMIN_EMAILS` | comma-separated admin emails |
