@@ -93,6 +93,17 @@ export interface RunnerHealth {
   outdated?: boolean;
   /** Last result of the host's auto-updater, when one runs (AWS ECS task deployment). */
   update?: { result: string; checkedAt: string; commit?: string; message?: string } | null;
+  /** Allowlisted tunnel state from /health (driver + status enum only; no endpoints/hosts). */
+  tunnel?: { driver: string; status: string };
+}
+
+const TUNNEL_STATUSES = new Set(["RUNNING", "RECONNECTING", "DEGRADED", "STARTING", "STOPPED", "ERROR"]);
+
+function parseTunnel(value: unknown): RunnerHealth["tunnel"] {
+  if (!value || typeof value !== "object") return undefined;
+  const t = value as Record<string, unknown>;
+  if (typeof t.status !== "string" || !TUNNEL_STATUSES.has(t.status)) return undefined;
+  return { driver: typeof t.driver === "string" ? t.driver.slice(0, 32) : "unknown", status: t.status };
 }
 
 /** Oldest runner release this control plane is written for (see runner/src/version.ts). */
@@ -420,6 +431,7 @@ export async function checkRunnerHealth(): Promise<RunnerHealth> {
       version,
       outdated: isRunnerOutdated(version),
       update: parseUpdate(body.update),
+      tunnel: parseTunnel(body.tunnel),
       ...meta,
     };
   } catch (err) {

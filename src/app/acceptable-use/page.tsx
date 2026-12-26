@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description:
     "Rules and prohibited workloads for hosting applications, containers, and databases on Syncbay.",
   alternates: {
-    canonical: "https://syncbay.app/acceptable-use",
+    canonical: "https://www.syncbay.app/acceptable-use",
   },
 };
 
@@ -64,6 +64,26 @@ const SECTIONS: LegalSection[] = [
             software, copyrighted media, or counterfeit materials without authorization.
           </li>
           <li>
+            <strong>Repeat Infringement:</strong> We may suspend or terminate workspaces
+            that repeatedly infringe intellectual-property rights. Copyright owners may
+            report infringing content via{" "}
+            <Link href="/report-abuse">syncbay.app/report-abuse</Link> or{" "}
+            <a href="mailto:abuse@syncbay.app">abuse@syncbay.app</a>.
+          </li>
+          <li>
+            <strong>Fair Use of Shared Resources:</strong> Workloads must stay within your
+            plan limits and any spending cap you set. Sustained use designed to evade
+            metering, plan limits, or spending caps—including through multiple
+            accounts—is prohibited.
+          </li>
+          <li>
+            <strong>Security Research:</strong> Do not test Syncbay&apos;s own
+            infrastructure, other customers&apos; deployments, or third-party systems
+            without prior written permission. To request permission or report a
+            vulnerability in Syncbay itself, contact{" "}
+            <a href="mailto:support@syncbay.app">support@syncbay.app</a>.
+          </li>
+          <li>
             <strong>Platform Tampering:</strong> Attempt to escape container isolation,
             probe Syncbay&apos;s control plane or runner host internals, bypass WAF rules or
             spending caps, or abuse free tiers via multiple fake accounts.
@@ -78,11 +98,17 @@ const SECTIONS: LegalSection[] = [
     body: (
       <>
         <p>
-          We maintain automated abuse telemetry, WAF protections, and manual moderation
-          review. If a deployment violates this AUP, we may immediately throttle, pause, or
-          terminate the offending service or workspace—with or without prior notice for
-          high-severity threats such as phishing, malware, or active attacks—and preserve
-          relevant logs where required by law.
+          We operate WAF and rate-limiting protections, review abuse reports, and
+          moderate the platform through our staff console. If a deployment violates this
+          AUP, we may throttle, pause, or terminate the offending service or workspace.
+          For high-severity threats such as phishing, malware, or active attacks we may
+          act immediately and without prior notice; for other violations we will
+          normally notify the workspace owner and give a reasonable opportunity to fix
+          the problem first. We preserve relevant logs where required by law. If you
+          believe enforcement was mistaken, email{" "}
+          <a href="mailto:abuse@syncbay.app">abuse@syncbay.app</a> or{" "}
+          <a href="mailto:support@syncbay.app">support@syncbay.app</a> with your
+          workspace details and we will review the decision.
         </p>
       </>
     ),
@@ -111,7 +137,7 @@ export default function AcceptableUsePage() {
       eyebrow="Legal · Trust & Safety"
       title="Acceptable Use Policy"
       summary="Standards for hosting containers, web services, and databases on Syncbay, plus how to report abusive workloads."
-      lastUpdated="December 4, 2026"
+      lastUpdated="December 26, 2026"
       sections={SECTIONS}
     />
   );

@@ -10,12 +10,12 @@ export const metadata: Metadata = {
   title: "Sign In",
   description: "Sign in to Syncbay with GitHub, Google or email to manage your services, deployments, managed databases and web shell.",
   alternates: {
-    canonical: "https://syncbay.app/auth/signin",
+    canonical: "https://www.syncbay.app/auth/signin",
   },
   openGraph: {
     title: "Sign In to Syncbay",
     description: "Manage your services, managed databases and PR preview deployments.",
-    url: "https://syncbay.app/auth/signin",
+    url: "https://www.syncbay.app/auth/signin",
   },
 };
 
@@ -46,6 +46,12 @@ export default function SignInPage() {
         <Suspense fallback={<div style={{ textAlign: "center", color: "var(--text-secondary)", fontSize: "0.85rem", padding: "16px" }}>Loading...</div>}>
           <SignInForm />
         </Suspense>
+        <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)", textAlign: "center", marginTop: "16px" }}>
+          By continuing, you agree to Syncbay&apos;s{" "}
+          <Link href="/terms">Terms of Service</Link> and{" "}
+          <Link href="/acceptable-use">Acceptable Use Policy</Link> and acknowledge our{" "}
+          <Link href="/privacy">Privacy Policy</Link>.
+        </p>
       </div>
     </main>
   );
