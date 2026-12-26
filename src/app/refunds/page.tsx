@@ -5,37 +5,42 @@ import { LegalDocument, type LegalSection } from "@/components/legal/legal-docum
 export const metadata: Metadata = {
   title: "Refund & Cancellation Policy",
   description:
-    "Refund eligibility, cancellation rules, and Polar.sh Merchant of Record billing terms for Syncbay prepaid compute credit packs.",
+    "Refund eligibility, subscription cancellation, and billing terms for Syncbay plans and prepaid compute credit packs.",
   alternates: {
-    canonical: "https://syncbay.app/refunds",
+    canonical: "https://www.syncbay.app/refunds",
   },
 };
 
 const SECTIONS: LegalSection[] = [
   {
     id: "merchant-of-record",
-    title: "Merchant of Record (Polar)",
+    title: "How Billing Works: Stripe and Polar",
     body: (
       <>
         <p>
-          All paid purchases on Syncbay are processed by{" "}
-          <strong>Polar (Polar Software, Inc., polar.sh)</strong> as our{" "}
-          <strong>Merchant of Record</strong>. Polar handles checkout, collects applicable
-          sales tax/VAT/GST, issues your official receipt/invoice, and processes approved
-          refunds back to your original payment method. Your card or bank statement may
-          display &ldquo;Polar&rdquo; as the charge descriptor.
+          Syncbay bills through two payment providers.{" "}
+          <strong>Stripe, Inc.</strong> processes monthly subscription plans, saved
+          payment cards, and monthly usage invoices; charges for those appear from
+          Syncbay via Stripe. <strong>Polar (Polar Software, Inc., polar.sh)</strong>{" "}
+          processes prepaid compute credit pack purchases as our{" "}
+          <strong>Merchant of Record</strong>: Polar handles checkout, collects applicable
+          sales tax/VAT/GST, issues your official receipt/invoice for pack purchases, and
+          processes approved pack refunds back to your original payment method. Your card
+          or bank statement may display &ldquo;Polar&rdquo; as the descriptor for credit
+          pack purchases.
         </p>
       </>
     ),
   },
   {
     id: "what-we-sell",
-    title: "Prepaid Compute Credit Packs (No Auto-Renewing Subscriptions)",
+    title: "What We Sell: Subscriptions and Prepaid Credit Packs",
     body: (
       <>
         <p>
-          Syncbay sells one-time prepaid compute credit packs triggered directly from inside
-          your authenticated Syncbay workspace dashboard:
+          Syncbay sells monthly subscription plans (Hobby, Pro, Max, Team, and
+          Enterprise) billed through Stripe, and one-time prepaid compute credit packs
+          purchased from inside your authenticated Syncbay workspace dashboard:
         </p>
         <ul>
           <li>
@@ -51,9 +56,30 @@ const SECTIONS: LegalSection[] = [
           </li>
         </ul>
         <p>
-          Because credit packs are <strong>one-time purchases</strong>, you will never be
-          automatically rebilled or charged a recurring subscription fee without explicitly
-          initiating a new top-up.
+          Credit packs are one-time purchases: buying a pack never starts a recurring
+          charge. Subscriptions are different: they{" "}
+          <strong>renew automatically each month until cancelled</strong>, and monthly
+          usage not covered by credits is invoiced through Stripe and, if you have a
+          card on file, charged automatically. The rest of this policy explains refunds
+          and cancellation for both.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "subscription-cancellation",
+    title: "Cancelling a Subscription",
+    body: (
+      <>
+        <p>
+          You may cancel a paid subscription at any time in Dashboard → Usage &amp;
+          Billing. Cancellation takes effect at the end of the current billing period:
+          you keep your plan&apos;s limits and included credits until then, and you will
+          not be charged again unless you resubscribe. We do not refund the current
+          period on cancellation except where required by applicable consumer law.
+          Cancelling a subscription does not delete your services or data, and deleting
+          services or projects does not cancel your subscription. Usage already incurred
+          remains payable after cancellation.
         </p>
       </>
     ),
@@ -82,6 +108,19 @@ const SECTIONS: LegalSection[] = [
             protection law.
           </li>
           <li>
+            <strong>Partially Used Credit Packs:</strong> If you request a refund within
+            14 calendar days and part of the pack has been consumed, contact us and we
+            will review a refund of the unused portion; where the credits have
+            substantially been spent, a refund may be declined.
+          </li>
+          <li>
+            <strong>Subscription and Usage Invoice Charges (Stripe):</strong> If a
+            subscription or usage-invoice charge was made in error, duplicated, or for
+            usage you did not incur, contact us and we will refund or credit the incorrect
+            amount to your original payment method via Stripe. Correctly metered usage is
+            not refundable except where required by law.
+          </li>
+          <li>
             <strong>Statutory Consumer Rights:</strong> Nothing in this policy limits any
             mandatory statutory refund or withdrawal rights you may have under local
             consumer law (including EU/EEA and UK consumer protection rules).
@@ -99,7 +138,7 @@ const SECTIONS: LegalSection[] = [
         <ul>
           <li>
             <strong>Email Syncbay Support:</strong> Send your workspace name, the email
-            address used at checkout, and your Polar order ID (from your receipt) to{" "}
+            address used at checkout, and your Polar order ID or Stripe invoice ID (from your receipt) to{" "}
             <a href="mailto:support@syncbay.app">support@syncbay.app</a> or{" "}
             <a href="mailto:admin@syncbay.app">admin@syncbay.app</a>. We review requests
             within 2 business days.
@@ -111,10 +150,12 @@ const SECTIONS: LegalSection[] = [
           </li>
         </ul>
         <p>
-          Once approved, Polar returns the refund to your original payment method. Bank and
-          card posting times typically take <strong>5–10 business days</strong>. When a
-          refund is issued, Syncbay automatically reverses the refunded pack&apos;s credits
-          from your workspace balance via our billing webhook.
+          Once approved, refunds return to your original payment method—via Polar for
+          credit pack purchases and via Stripe for subscription and usage-invoice
+          charges. Bank and card posting times typically take{" "}
+          <strong>5–10 business days</strong>. When a credit pack refund is issued,
+          Syncbay automatically reverses the refunded pack&apos;s credits from your
+          workspace balance via our billing webhook.
         </p>
       </>
     ),
@@ -125,10 +166,11 @@ const SECTIONS: LegalSection[] = [
     body: (
       <>
         <p>
-          Because Syncbay uses prepaid credit top-ups rather than recurring subscriptions,
-          there is no recurring plan you need to cancel to avoid future charges. To stop
-          consuming your remaining credit balance at any time, simply pause or delete your
-          running services and databases in the Syncbay dashboard.
+          To stop all future charges you must do both: cancel any paid subscription in
+          Dashboard → Usage &amp; Billing, and pause or delete running services and
+          databases so no further usage is metered. To close your account or workspace
+          entirely, email <a href="mailto:support@syncbay.app">support@syncbay.app</a>;
+          outstanding invoiced amounts remain payable.
         </p>
       </>
     ),
@@ -156,8 +198,8 @@ export default function RefundsPage() {
       activePath="/refunds"
       eyebrow="Legal · Billing & Refunds"
       title="Refund & Cancellation Policy"
-      summary="Clear refund rules for Syncbay prepaid compute credit packs, how Polar processes refunds as Merchant of Record, and how to stop usage at any time."
-      lastUpdated="December 4, 2026"
+      summary="Clear refund rules for Syncbay prepaid compute credit packs, how subscription cancellation works, and how to stop usage at any time."
+      lastUpdated="December 26, 2026"
       sections={SECTIONS}
     />
   );
