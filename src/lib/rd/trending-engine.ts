@@ -91,14 +91,92 @@ const WEEKLY_DROPS: WeeklyVersionDrop[] = [
     status: "RELEASED",
   },
   {
+    version: "v1.6",
+    codename: "Runner HA",
+    headline: "Runner high availability and health alerts",
+    features: [
+      "Runner HA with two ECS instances behind a Caddy TLS proxy",
+      "Health monitor email alerts when a service is auto-healed",
+      "Build builder and detected stack shown in deployment details",
+    ],
+    outcome: "A single runner host is no longer the only place your apps can run",
+    status: "RELEASED",
+  },
+  {
+    version: "v1.7",
+    codename: "Security & Data Safety",
+    headline: "Env encryption, network isolation and database backups",
+    features: [
+      "Environment variable values encrypted at rest (AES-256-GCM)",
+      "Per-service Docker networks, so tenants on one runner cannot reach each other",
+      "Scheduled database backups to Cloudflare R2",
+    ],
+    outcome: "Secrets and tenant traffic are isolated, and databases are backed up",
+    status: "RELEASED",
+  },
+  {
+    version: "v1.8",
+    codename: "ECS Runners",
+    headline: "ECS runner migration and CodeBuild pipeline",
+    features: [
+      "Runners migrated to ECS tasks on dedicated EC2 hosts",
+      "CodeBuild pipeline for the runner image, with the infrastructure defined in CDK",
+    ],
+    outcome: "Runner infrastructure is reproducible from code",
+    status: "RELEASED",
+  },
+  {
+    version: "v1.9",
+    codename: "Runner TLS",
+    headline: "Caddy TLS proxy for the runner endpoint",
+    features: [
+      "runner.syncbay.app served over HTTPS with a Let's Encrypt certificate via Caddy",
+    ],
+    outcome: "Control-plane-to-runner traffic uses valid public TLS",
+    status: "RELEASED",
+  },
+  {
+    version: "v2.0",
+    codename: "Global Accelerator",
+    headline: "NLB and Global Accelerator for runner ingress",
+    features: [
+      "Network Load Balancer in front of the ECS runner instances",
+      "AWS Global Accelerator in front of the NLB; CDK stack deployed",
+    ],
+    outcome: "Runner ingress has a managed, health-checked front door",
+    status: "RELEASED",
+  },
+  {
+    version: "v2.1",
+    codename: "Security Hardening",
+    headline: "Security headers, www primary and Google OAuth",
+    features: [
+      "Security headers and CSP across the control plane",
+      "www.syncbay.app as the primary host; Google OAuth sign-in live",
+    ],
+    outcome: "Sign-in and browser security posture tightened",
+    status: "RELEASED",
+  },
+  {
+    version: "v2.2",
+    codename: "Health Probes & Customers",
+    headline: "Health probe fix and staff Customers tab",
+    features: [
+      "Health probing retries longer and tries both /health and /, so heavy cold starts are not failed early",
+      "Staff console Customers tab for support and moderation",
+    ],
+    outcome: "Slow-starting apps get a fair health check",
+    status: "RELEASED",
+  },
+  {
     version: "Next",
     codename: "Planned",
-    headline: "Backups, isolation and more runners",
+    headline: "More runners, volume snapshots and queue mode",
     features: [
-      "Database backups (scheduled pg_dump to R2) and restore",
-      "Per-environment Docker networks between tenants on one runner",
-      "Encrypt environment variable values and database credentials at rest",
       "Several runners per workspace, with placement and capacity reporting",
+      "Volume size enforcement and volume snapshots",
+      "Queue-mode runners: control plane queues jobs and runners pull and claim them",
+      "Encrypt database credentials at rest",
     ],
     outcome: "Planned work; not available yet",
     status: "UPCOMING",
@@ -144,7 +222,6 @@ const STRATEGIC_INSIGHTS: RDStrategyInsight[] = [
 
 // In-memory store for community feature votes (per server instance; resets on restart).
 const featureVotesStore: Map<string, number> = new Map([
-  ["Database backups and restore", 0],
   ["Several runners per workspace", 0],
   ["Volume snapshots", 0],
   ["Alerts when a service is auto-restarted", 0],

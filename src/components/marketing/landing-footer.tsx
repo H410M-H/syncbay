@@ -98,7 +98,7 @@ export function LandingFooter() {
             <BrandLogo size="lg" href="/" />
 
             <p className="text-sm font-medium leading-relaxed max-w-lg text-slate-300">
-              A hybrid PaaS with an AWS Amplify Gen 3 control plane, Aurora Serverless v2 data store and EventBridge-driven platform jobs. Build and run apps on Syncbay or customer-managed Linux runners, with Cloudflare DNS, tunnels and R2 storage. Deploy from GitHub with health-checked releases, managed databases and an in-browser shell.
+              A hybrid PaaS with a Vercel-hosted control plane, Aurora Serverless v2 data store on AWS and EventBridge-driven platform jobs. Build and run apps on Syncbay or customer-managed Linux runners, with Cloudflare DNS, tunnels and R2 storage. Deploy from GitHub with health-checked releases, managed databases and an in-browser shell.
             </p>
 
             {/* Live Status Badge */}

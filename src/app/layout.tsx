@@ -22,11 +22,11 @@ function getBaseUrl() {
 
 export const metadata: Metadata = {
   title: {
-    default: "Syncbay — AWS-Powered Hybrid PaaS for GitHub Deployments",
+    default: "Syncbay — Hybrid PaaS for GitHub Deployments",
     template: "%s — Syncbay",
   },
   description:
-    "Deploy GitHub applications with Syncbay: an AWS-hosted control plane on Amplify and Aurora, plus builds and app runtimes on attached Linux runners. Ship health-checked releases, managed databases, object storage and a web shell.",
+    "Deploy GitHub applications with Syncbay: a Vercel-hosted control plane with Aurora data on AWS, plus builds and app runtimes on attached Linux runners. Ship health-checked releases, managed databases, object storage and a web shell.",
   keywords: [
     "PaaS",
     "Hybrid PaaS",
@@ -45,7 +45,7 @@ export const metadata: Metadata = {
     "SQL Query Studio",
     "Next.js Hosting",
     "Bring Your Own Server",
-    "AWS Amplify Gen 3",
+    "Vercel",
     "Amazon Aurora Serverless v2",
     "Amazon EventBridge Scheduler",
     "AWS Lambda",
@@ -76,9 +76,9 @@ export const metadata: Metadata = {
     type: "website",
     locale: "en_US",
     url: "https://syncbay.app",
-    title: "Syncbay — AWS-Powered Hybrid PaaS for GitHub Deployments",
+    title: "Syncbay — Hybrid PaaS for GitHub Deployments",
     description:
-      "An AWS Amplify and Aurora control plane for deploying GitHub apps to attached Linux runners, with Cloudflare-managed ingress, databases, storage and health-checked releases.",
+      "A Vercel-hosted control plane with Aurora data on AWS for deploying GitHub apps to attached Linux runners, with Cloudflare-managed ingress, databases, storage and health-checked releases.",
     siteName: "Syncbay",
     images: [
       {
@@ -99,9 +99,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Syncbay — AWS-Powered Hybrid PaaS for GitHub Deployments",
+    title: "Syncbay — Hybrid PaaS for GitHub Deployments",
     description:
-      "Deploy GitHub apps to attached Linux runners. AWS-hosted control plane, Aurora database, EventBridge jobs and Cloudflare ingress.",
+      "Deploy GitHub apps to attached Linux runners. Vercel-hosted control plane, Aurora database on AWS, EventBridge jobs and Cloudflare ingress.",
     images: ["https://syncbay.app/og-image.png"],
   },
   robots: {
@@ -149,7 +149,7 @@ const jsonLd = {
       "@id": "https://syncbay.app/#website",
       "url": "https://syncbay.app",
       "name": "Syncbay",
-      "description": "AWS-hosted hybrid PaaS for GitHub deploys to attached Linux runners",
+      "description": "Hybrid PaaS for GitHub deploys to attached Linux runners",
       "publisher": { "@id": "https://syncbay.app/#organization" }
     },
     {
@@ -158,7 +158,7 @@ const jsonLd = {
       "name": "Syncbay",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Linux (runner hosts), web dashboard",
-      "description": "Syncbay is a hybrid PaaS by MSNS-DEV. Its control plane runs on AWS Amplify Gen 3 with Aurora Serverless v2 and EventBridge Scheduler to Lambda; builds and customer applications run on attached Linux runners, with Cloudflare DNS, tunnels and R2 storage.",
+      "description": "Syncbay is a hybrid PaaS by MSNS-DEV. Its control plane runs on Vercel, with Aurora Serverless v2 data and EventBridge Scheduler to Lambda on AWS; builds and customer applications run on attached Linux runners, with Cloudflare DNS, tunnels and R2 storage.",
       "image": "https://syncbay.app/og-image.png",
       "screenshot": "https://syncbay.app/og-image.png",
       "publisher": { "@id": "https://syncbay.app/#organization" },
