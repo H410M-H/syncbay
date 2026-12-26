@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { Octokit } from "@octokit/rest";
-import { isSyncbayGithubHookUrl } from "./github-webhook-url";
+import { planWebhookSync } from "./github-webhook-sync";
 
 type TokenCheck = (token: string) => Promise<"valid" | "revoked" | "unknown">;
 
@@ -90,8 +90,12 @@ export async function getGitHubClientForUser(userId: string) {
  * The old create-only version treated GitHub's 422 ("hook already exists") as
  * success even when the existing hook pointed at the redirecting apex host,
  * carried a stale secret, or missed events — auto-deploy then silently never
- * fired. Now: find our hook, update it when URL/events/active drift, create
- * it when absent.
+ * fired. A later version repaired visible drift (URL/events/active) but
+ * returned "exists" for a healthy-looking hook — and GitHub never returns a
+ * hook's secret, so a hook created before GITHUB_WEBHOOK_SECRET existed kept
+ * its old secret and every delivery 401'd. Now an existing hook is ALWAYS
+ * PATCHed with config.secret (idempotent), re-syncing the invisible secret
+ * alongside URL/events/active; absent hooks are created.
  */
 export async function ensureRepoWebhook(
   userId: string,
@@ -99,25 +103,19 @@ export async function ensureRepoWebhook(
   repo: string,
   webhookUrl: string,
   secret: string
-): Promise<"created" | "updated" | "exists"> {
+): Promise<"created" | "updated"> {
   const octokit = await getGitHubClientForUser(userId);
-  const events = ["push", "pull_request"];
-  const config = { url: webhookUrl, content_type: "json", secret, insecure_ssl: "0" };
-
   const { data: hooks } = await octokit.rest.repos.listWebhooks({ owner, repo, per_page: 100 });
-  const ours = hooks.find((h) => isSyncbayGithubHookUrl(h.config?.url));
-  if (ours) {
-    const drifted =
-      ours.config?.url !== webhookUrl ||
-      !ours.active ||
-      events.some((e) => !ours.events?.includes(e));
-    if (!drifted) return "exists";
+  const plan = planWebhookSync(hooks, webhookUrl, secret);
+  if (plan.action === "update") {
     await octokit.rest.repos.updateWebhook({
-      owner, repo, hook_id: ours.id, active: true, events, config,
+      owner, repo, hook_id: plan.hookId, active: true, events: plan.events, config: plan.config,
     });
     return "updated";
   }
-  await octokit.rest.repos.createWebhook({ owner, repo, name: "web", active: true, events, config });
+  await octokit.rest.repos.createWebhook({
+    owner, repo, name: "web", active: true, events: plan.events, config: plan.config,
+  });
   return "created";
 }
 
