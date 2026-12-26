@@ -60,7 +60,7 @@ const competitors: Platform[] = [
     shortPrice: "Hobby $5/mo",
     pricing: "Hobby $5/mo incl. $5 usage; Pro $20/workspace incl. $20",
     chooseThemIf: "You want the most polished full-stack DX today.",
-    chooseSyncbayIf: "You want to bring your own runner and pay no per-seat fees.",
+    chooseSyncbayIf: "You want assisted bring-your-own-server setup and no per-seat fees within plan member limits.",
     source: "https://resilis.io/guides/railway-pricing/",
     sourceLabel: "Source",
     marks: {
@@ -257,9 +257,9 @@ export default function ComparePage() {
           <ul className="mt-8 grid gap-3 text-base font-bold sm:grid-cols-2">
             <li><span className="text-emerald-400">✓</span> One-click databases — no external provider to wire up</li>
             <li><span className="text-emerald-400">✓</span> Workers and jobs next to your app</li>
-            <li><span className="text-emerald-400">✓</span> Bring your own Linux runner when costs matter</li>
+            <li><span className="text-emerald-400">✓</span> Bring your own Linux runner with assisted setup when costs matter</li>
             <li><span className="text-emerald-400">✓</span> Spending caps — services pause at 100%</li>
-            <li><span className="text-emerald-400">✓</span> Invite the whole team, no seat cliff</li>
+            <li><span className="text-emerald-400">✓</span> Invite members within your plan limit, no per-seat fee</li>
             <li><span className="text-amber-400">◐</span> Pakistan-first: PKR/local payments on the roadmap</li>
           </ul>
 

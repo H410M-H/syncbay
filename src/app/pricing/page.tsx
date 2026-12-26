@@ -97,8 +97,7 @@ export default function PricingPage() {
           </h1>
 
           <p className="text-base sm:text-lg text-zinc-400 leading-relaxed font-sans mb-8">
-            Syncbay bills by usage from one rate card: compute, memory and network egress, invoiced monthly. Invite your
-            whole team at no extra charge, and set a spending cap so a busy month never surprises you. Built in Pakistan,
+            Syncbay bills by usage from one rate card: compute, memory and network egress, invoiced monthly. Invite members within your plan&apos;s limit at no per-seat charge, and set a spending cap so a busy month never surprises you. Built in Pakistan,
             Syncbay aims to cost less than US providers.
           </p>
         </div>
@@ -119,13 +118,13 @@ export default function PricingPage() {
                   <span className="text-emerald-400">✓</span> Workspaces with Owner, Admin, Member, Viewer
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-emerald-400">✓</span> No per-seat charge
+                  <span className="text-emerald-400">✓</span> No per-seat charge (member limits by plan)
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-emerald-400">✓</span> One-click open-source templates
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-emerald-400">✓</span> Custom domains with TLS via Cloudflare
+                  <span className="text-emerald-400">✓</span> Custom domains with TLS via Cloudflare (Pro plan and higher)
                 </div>
               </div>
             </div>
@@ -237,7 +236,7 @@ export default function PricingPage() {
                   : `$${(plan.monthlyPriceCents / 100).toFixed(0)}/mo`;
               const creditsLabel =
                 plan.includedCreditsCents === -1
-                  ? "Unlimited"
+                  ? "Custom credits"
                   : `$${(plan.includedCreditsCents / 100).toFixed(0)} credits/mo`;
 
               return (
@@ -344,7 +343,10 @@ export default function PricingPage() {
           </div>
 
           <p className="text-center text-xs text-zinc-500 mt-6 font-mono">
-            All plans include usage-based billing above included credits · No per-seat fees ·{" "}
+            Free includes no credits: usage on the Free plan is metered from the rate card and invoiced monthly, so set a
+            spending cap (a $0 cap pauses services once usage accrues) if you want a hard stop. Paid plans include credits
+            equal to the plan price. All plans include usage-based billing above included credits · No per-seat fees within
+            plan member limits ·{" "}
             <a href="mailto:support@syncbay.app" className="hover:text-zinc-300 underline underline-offset-2">
               Questions?
             </a>

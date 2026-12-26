@@ -14,6 +14,7 @@ import { SocialProof } from "@/components/marketing/social-proof";
 import { LandingFaq } from "@/components/marketing/landing-faq";
 import { LandingFooter } from "@/components/marketing/landing-footer";
 import { BrandLogo } from "@/components/ui/brand-logo";
+import { SUBSCRIPTION_PLANS } from "@/lib/billing/pricing";
 
 export default function HomePage() {
   const [sessionUser, setSessionUser] = useState<{ name?: string | null; email?: string | null } | null>(null);
@@ -274,35 +275,23 @@ export default function HomePage() {
               Plans for Every Stage
             </h2>
             <p className="text-sm text-zinc-400 max-w-xl mx-auto">
-              Start free, scale with usage. All plans include managed PostgreSQL, Redis, R2 buckets and health-checked zero-downtime deploys.
+              Start on Free (no included credits; usage is metered and invoiced monthly), scale with usage. Paid plans include credits equal to the plan price, plus managed PostgreSQL, Redis, R2 buckets and health-checked zero-downtime deploys.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 max-w-4xl mx-auto">
-            {[
-              {
-                name: "Hobby",
-                price: "$5/mo",
-                credits: "$5 credits/mo",
-                features: ["5 services", "1 member", "syncbay.app subdomain"],
-                highlight: false,
-              },
-              {
-                name: "Max",
-                price: "$50/mo",
-                credits: "$50 credits/mo",
-                features: ["50 services", "15 members", "Custom domains + TLS"],
-                highlight: true,
-                badge: "Most Popular",
-              },
-              {
-                name: "Team",
-                price: "$100/mo",
-                credits: "$100 credits/mo",
-                features: ["Unlimited services", "Unlimited members", "Priority + Slack support"],
-                highlight: false,
-              },
-            ].map((plan) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 max-w-5xl mx-auto">
+            {SUBSCRIPTION_PLANS.filter((p) => ["free", "hobby", "pro", "max"].includes(p.key)).map((p) => ({
+              name: p.name,
+              price: p.monthlyPriceCents === 0 ? "$0/mo" : `$${p.monthlyPriceCents / 100}/mo`,
+              credits: p.includedCreditsCents === 0 ? "No included credits" : `$${p.includedCreditsCents / 100} credits/mo`,
+              features: [
+                p.maxServices === -1 ? "Unlimited services" : `${p.maxServices} service${p.maxServices > 1 ? "s" : ""}`,
+                p.maxMembers === -1 ? "Unlimited members" : `${p.maxMembers} member${p.maxMembers > 1 ? "s" : ""}`,
+                p.customDomains ? "Custom domains + TLS" : "syncbay.app subdomain",
+              ],
+              highlight: p.key === "max",
+              badge: p.badge,
+            })).map((plan) => (
               <div
                 key={plan.name}
                 className="rounded-2xl p-6 flex flex-col"
@@ -352,7 +341,7 @@ export default function HomePage() {
 
           <div className="text-center mt-8">
             <Link href="/pricing" className="text-xs text-cyan-400 hover:text-cyan-300 font-mono transition-colors">
-              See full pricing including usage rates and Enterprise plans →
+              See full pricing including Team, Enterprise and usage rates →
             </Link>
           </div>
         </div>
@@ -464,7 +453,7 @@ export default function HomePage() {
             name: "Syncbay",
             applicationCategory: "DeveloperApplication",
             operatingSystem: "Linux (runner hosts), web dashboard",
-            url: "https://syncbay.app",
+            url: "https://www.syncbay.app",
             publisher: {
               "@type": "Organization",
               name: "MSNS-DEV",

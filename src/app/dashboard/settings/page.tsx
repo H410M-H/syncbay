@@ -808,7 +808,7 @@ export default function SettingsPage() {
                 </p>
                 <div style={{ background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", padding: "12px", marginBottom: "20px", fontSize: "0.8125rem", fontFamily: "monospace", textAlign: "left", color: "var(--text-secondary)" }}>
                   curl -H &quot;Authorization: Bearer {createdRawToken?.slice(0, 24)}…&quot; \<br />
-                  &nbsp;&nbsp;https://syncbay.app/api/v1/projects
+                  &nbsp;&nbsp;https://www.syncbay.app/api/v1/projects
                 </div>
                 <button className="btn btn-primary" onClick={() => { setTokenModalStep(0); setCreatedRawToken(null); }}>Done</button>
               </div>

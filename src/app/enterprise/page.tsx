@@ -130,7 +130,7 @@ export default function EnterprisePage() {
         <div id="own-server" className="p-8 sm:p-12 rounded-2xl border border-zinc-800 bg-zinc-950/80 backdrop-blur-xl">
           <div className="text-center max-w-2xl mx-auto mb-10">
             <h2 className="text-2xl sm:text-3xl font-bold text-white mb-3">
-              Bring Your Own Server
+              Bring Your Own Server <span className="text-sm align-middle text-cyan-400 font-mono">(assisted setup)</span>
             </h2>
             <p className="text-sm text-zinc-400">
               The Syncbay runner is a daemon that clones, builds and runs services on any Linux host. The repository ships a
@@ -166,7 +166,7 @@ export default function EnterprisePage() {
 RUNNER_URL=https://<your-runner-domain>
 RUNNER_SECRET=<shared secret>`}</pre>
               <div className="pt-4 border-t border-zinc-800 text-xs text-zinc-400">
-                Contact us to connect a server; we set these on the control plane for you.
+                Assisted setup, not self-serve yet: contact us to connect a server and we set these on the control plane for you.
               </div>
             </div>
           </div>

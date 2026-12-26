@@ -218,7 +218,7 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
     eyebrow: "Developers / API",
     title: "REST API",
     intro: "The REST API under /api/v1 uses Bearer API tokens created in the dashboard (sb_live_…; shown once, stored hashed). Every token belongs to one workspace and has a scope: read-only, deploy-only or full access. Any active token can read; writes check the scope per endpoint. Errors are JSON: { \"error\": \"…\" }.",
-    code: "curl -H \"Authorization: Bearer $SYNCBAY_API_TOKEN\" \\\n  https://syncbay.app/api/v1/projects\n\n# deploy a service (deploy-only or full-access token)\ncurl -X POST -H \"Authorization: Bearer $SYNCBAY_API_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"serviceId\":\"<service-id>\",\"commitSha\":\"<sha>\"}' \\\n  https://syncbay.app/api/v1/deployments",
+    code: "curl -H \"Authorization: Bearer $SYNCBAY_API_TOKEN\" \\\n  https://www.syncbay.app/api/v1/projects\n\n# deploy a service (deploy-only or full-access token)\ncurl -X POST -H \"Authorization: Bearer $SYNCBAY_API_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"serviceId\":\"<service-id>\",\"commitSha\":\"<sha>\"}' \\\n  https://www.syncbay.app/api/v1/deployments",
     cards: [
       ["Scopes", "READ_ONLY reads everything. DEPLOY_ONLY also creates services and triggers/redeploys deployments — use it for CI. FULL_ACCESS also creates projects and databases.", "Viewers cannot create tokens. Revoke a token in the dashboard and it stops working immediately; revoked, invalid or suspended-account tokens answer 401."],
       ["Resources", "GET/POST /projects, GET/POST /services, GET/POST /deployments, GET/POST /databases, plus the OpenAPI document at /openapi.json.", "There are no update/delete endpoints yet — use the dashboard for those. Dashboard-only features (domains, variables, buckets, crons, billing) are not in the REST API."],
@@ -230,7 +230,7 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
     eyebrow: "Developers / Reference",
     title: "OpenAPI reference",
     intro: "Download the OpenAPI 3.1 document at /api/v1/openapi.json (no auth needed) to generate clients or explore the API. It covers projects, services, deployments and databases; token management is dashboard-only.",
-    code: "curl https://syncbay.app/api/v1/openapi.json",
+    code: "curl https://www.syncbay.app/api/v1/openapi.json",
     cards: [
       ["Format", "OpenAPI 3.1 JSON, served by the control plane with the production and local servers listed.", "BearerAuth security scheme: Authorization: Bearer sb_live_…"],
       ["Auth & scopes", "Reads accept any active token; service creation and deploys need deploy-only or full access; project and database creation need full access.", "Create tokens in the dashboard; the raw token is shown once."],
@@ -347,7 +347,7 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
     eyebrow: "Developers / API",
     title: "API authentication",
     intro: "REST API tokens are created in the dashboard, belong to one workspace, and are shown once — Syncbay stores only a hash. Send the token as a Bearer header on every /api/v1 request except the public OpenAPI document.",
-    code: "curl -H \"Authorization: Bearer $SYNCBAY_API_TOKEN\" \\\n  https://syncbay.app/api/v1/projects",
+    code: "curl -H \"Authorization: Bearer $SYNCBAY_API_TOKEN\" \\\n  https://www.syncbay.app/api/v1/projects",
     cards: [
       ["Scopes", "READ_ONLY reads everything. DEPLOY_ONLY also creates services and triggers deployments. FULL_ACCESS also creates projects and databases.", "Any active token can read; writes check the scope per endpoint and answer 403 when it is too narrow."],
       ["CI guidance", "Use a deploy-only token in CI, stored as a repository secret — never a full-access token.", "Poll GET /deployments?serviceId=… for status; a 202 means queued, not live."],

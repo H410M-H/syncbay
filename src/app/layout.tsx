@@ -10,7 +10,7 @@ export const viewport: Viewport = {
   colorScheme: "dark",
 };
 
-const CANONICAL_ORIGIN = "https://syncbay.app";
+const CANONICAL_ORIGIN = "https://www.syncbay.app";
 
 function getBaseUrl() {
   const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || process.env.NEXTAUTH_URL?.trim();
@@ -55,7 +55,7 @@ export const metadata: Metadata = {
   publisher: "MSNS-DEV",
   metadataBase: new URL(getBaseUrl()),
   alternates: {
-    canonical: "https://syncbay.app",
+    canonical: "https://www.syncbay.app",
   },
   icons: {
     icon: [
@@ -75,21 +75,21 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "en_US",
-    url: "https://syncbay.app",
+    url: "https://www.syncbay.app",
     title: "Syncbay — Hybrid PaaS for GitHub Deployments",
     description:
       "A Vercel-hosted control plane with Aurora data on AWS for deploying GitHub apps to attached Linux runners, with Cloudflare-managed ingress, databases, storage and health-checked releases.",
     siteName: "Syncbay",
     images: [
       {
-        url: "https://syncbay.app/og-image.png",
+        url: "https://www.syncbay.app/og-image.png",
         width: 1200,
         height: 630,
         alt: "Syncbay — Hybrid PaaS for GitHub Deploys",
         type: "image/png",
       },
       {
-        url: "https://syncbay.app/brand-logo.png",
+        url: "https://www.syncbay.app/brand-logo.png",
         width: 600,
         height: 160,
         alt: "Syncbay Official Brand Logo",
@@ -102,7 +102,7 @@ export const metadata: Metadata = {
     title: "Syncbay — Hybrid PaaS for GitHub Deployments",
     description:
       "Deploy GitHub apps to attached Linux runners. Vercel-hosted control plane, Aurora database on AWS, EventBridge jobs and Cloudflare ingress.",
-    images: ["https://syncbay.app/og-image.png"],
+    images: ["https://www.syncbay.app/og-image.png"],
   },
   robots: {
     index: true,
@@ -128,15 +128,15 @@ const jsonLd = {
   "@graph": [
     {
       "@type": "Organization",
-      "@id": "https://syncbay.app/#organization",
+      "@id": "https://www.syncbay.app/#organization",
       "name": "MSNS-DEV",
       "url": "https://github.com/MSNS-DEV",
-      "logo": "https://syncbay.app/brand-logo.png",
-      "image": "https://syncbay.app/syncbay-avatar.png",
+      "logo": "https://www.syncbay.app/brand-logo.png",
+      "image": "https://www.syncbay.app/syncbay-avatar.png",
       "brand": {
         "@type": "Brand",
         "name": "Syncbay",
-        "logo": "https://syncbay.app/brand-icon.png"
+        "logo": "https://www.syncbay.app/brand-icon.png"
       },
       "sameAs": ["https://github.com/MSNS-DEV"],
       "address": {
@@ -146,22 +146,22 @@ const jsonLd = {
     },
     {
       "@type": "WebSite",
-      "@id": "https://syncbay.app/#website",
-      "url": "https://syncbay.app",
+      "@id": "https://www.syncbay.app/#website",
+      "url": "https://www.syncbay.app",
       "name": "Syncbay",
       "description": "Hybrid PaaS for GitHub deploys to attached Linux runners",
-      "publisher": { "@id": "https://syncbay.app/#organization" }
+      "publisher": { "@id": "https://www.syncbay.app/#organization" }
     },
     {
       "@type": "SoftwareApplication",
-      "@id": "https://syncbay.app/#application",
+      "@id": "https://www.syncbay.app/#application",
       "name": "Syncbay",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Linux (runner hosts), web dashboard",
       "description": "Syncbay is a hybrid PaaS by MSNS-DEV. Its control plane runs on Vercel, with Aurora Serverless v2 data and EventBridge Scheduler to Lambda on AWS; builds and customer applications run on attached Linux runners, with Cloudflare DNS, tunnels and R2 storage.",
-      "image": "https://syncbay.app/og-image.png",
-      "screenshot": "https://syncbay.app/og-image.png",
-      "publisher": { "@id": "https://syncbay.app/#organization" },
+      "image": "https://www.syncbay.app/og-image.png",
+      "screenshot": "https://www.syncbay.app/og-image.png",
+      "publisher": { "@id": "https://www.syncbay.app/#organization" },
       "featureList": [
         "Deploy from GitHub with Dockerfile, Syncbay-generated Dockerfiles or Nixpacks",
         "Health-checked zero-downtime releases, instant rollback, restart and pause",
@@ -176,7 +176,7 @@ const jsonLd = {
     },
     {
       "@type": "FAQPage",
-      "@id": "https://syncbay.app/#faq",
+      "@id": "https://www.syncbay.app/#faq",
       "mainEntity": FAQS.map((faq) => ({
         "@type": "Question",
         "name": faq.question,

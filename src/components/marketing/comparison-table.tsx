@@ -30,8 +30,8 @@ const FEATURES: CapabilityRow[] = [
   {
     name: "Bring your own server",
     category: "Compute & Builds",
-    syncbay: "Supported",
-    detail: "Run the Syncbay runner daemon on your own Linux host and connect it to the control plane",
+    syncbay: "Assisted setup",
+    detail: "Run the Syncbay runner daemon on your own Linux host; we connect it to the control plane for you (not self-serve yet)",
   },
   {
     name: "Managed PostgreSQL (pgvector)",
@@ -87,7 +87,7 @@ const FEATURES: CapabilityRow[] = [
     name: "Custom domains and TLS",
     category: "Edge & Security",
     syncbay: "Via Cloudflare",
-    detail: "DNS-verified domains with TLS; every service also gets a syncbay.app host",
+    detail: "DNS-verified domains with TLS on Pro and higher; every service also gets a syncbay.app host",
     highlight: true,
   },
   {

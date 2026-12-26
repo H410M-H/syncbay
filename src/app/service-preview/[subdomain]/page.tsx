@@ -258,7 +258,7 @@ export default async function ServicePreviewPage({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-          <BrandLogo size="sm" suffix=".EDGE" href="https://syncbay.app" priority />
+          <BrandLogo size="sm" suffix=".EDGE" href="https://www.syncbay.app" priority />
           <span
             style={{
               fontSize: "11px",
@@ -275,7 +275,7 @@ export default async function ServicePreviewPage({
 
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
           <a
-            href="https://syncbay.app/dashboard"
+            href="https://www.syncbay.app/dashboard"
             style={{
               fontSize: "13px",
               color: "#06b6d4",
@@ -505,7 +505,7 @@ export default async function ServicePreviewPage({
             )}
 
             <a
-              href="https://syncbay.app/dashboard"
+              href="https://www.syncbay.app/dashboard"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
