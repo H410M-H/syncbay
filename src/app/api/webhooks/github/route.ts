@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import crypto from "crypto";
 import { db } from "@/lib/db";
 import { scheduleDeployment } from "@/lib/orchestrator/schedule";
 import { handlePullRequestWebhook } from "@/lib/orchestrator/pr-manager";
+import { verifyGithubSignature } from "@/lib/github-webhook-sync";
 
 // Deployments run in after(); give them the full serverless budget.
 export const maxDuration = 300;
@@ -26,12 +26,7 @@ export async function POST(req: Request) {
 
   const payloadText = await req.text();
 
-  // Verify HMAC signature
-  const hmac = crypto.createHmac("sha256", WEBHOOK_SECRET);
-  const digest = Buffer.from("sha256=" + hmac.update(payloadText).digest("hex"));
-  const provided = Buffer.from(signature);
-
-  if (provided.length !== digest.length || !crypto.timingSafeEqual(provided, digest)) {
+  if (!verifyGithubSignature(payloadText, signature, WEBHOOK_SECRET)) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
   }
 
