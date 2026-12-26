@@ -49,6 +49,28 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
   const [newWsSlug, setNewWsSlug] = useState("");
   const [creatingWs, setCreatingWs] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  // Stale-tab guard: a long-open dashboard tab must not keep running pre-deploy
+  // JS (old alert() domain errors). If the server build changes, reload once.
+  useEffect(() => {
+    let first: string | null = null;
+    const check = async () => {
+      try {
+        const r = await fetch("/api/healthz", { cache: "no-store" });
+        const j = await r.json();
+        if (!j?.build) return;
+        if (first === null) { first = j.build; return; }
+        if (j.build !== first && !sessionStorage.getItem("sb-reloaded-" + j.build)) {
+          sessionStorage.setItem("sb-reloaded-" + j.build, "1");
+          window.location.reload();
+        }
+      } catch {}
+    };
+    check();
+    const id = setInterval(check, 5 * 60_000);
+    const onVis = () => { if (document.visibilityState === "visible") check(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", onVis); };
+  }, []);
 
   // Collapsible & Mobile states
   const [isCollapsed, setIsCollapsed] = useState(false);

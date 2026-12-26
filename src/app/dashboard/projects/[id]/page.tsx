@@ -136,9 +136,9 @@ function ProjectConsoleContent() {
   const [pendingRedeployServiceId, setPendingRedeployServiceId] = useState<string | null>(null);
 
   const handleSaveUrlDomain = async (serviceId: string) => {
-    const hostname = editingUrlValue.trim().toLowerCase();
+    const classified = classifyHostname(editingUrlValue);
+    const hostname = classified.hostname;
     if (!hostname) return;
-    const classified = classifyHostname(hostname);
     if (classified.kind === "invalid") { setEditingUrlError(classified.reason); return; }
     setEditingUrlError("");
     try {
@@ -596,7 +596,7 @@ function ProjectConsoleContent() {
     try {
       await createDomainMutation.mutateAsync({
         serviceId: activeService.id,
-        hostname: domainHostname.trim().toLowerCase(),
+        hostname: classified.hostname,
       });
       setDomainHostname("");
       setShowDomainModal(false);
