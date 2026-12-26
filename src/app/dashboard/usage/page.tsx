@@ -1030,7 +1030,7 @@ export default function UsagePage() {
                           #{inv.id.slice(0, 8).toUpperCase()}
                         </div>
                         <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                          {new Date(inv.createdAt).toLocaleDateString()}
+                          {inv.description || new Date(inv.createdAt).toLocaleDateString()}
                         </div>
                       </td>
                       <td>

@@ -52,7 +52,8 @@
     "test:billing-limits": "node node_modules/tsx/dist/cli.mjs tests/verify-billing-limits.ts",
     "test:csp": "node node_modules/tsx/dist/cli.mjs tests/verify-customer-csp.ts",
     "test:domain-alias": "node node_modules/tsx/dist/cli.mjs tests/verify-domain-alias.ts",
-    "test:polar-webhook": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-webhook.ts"
+    "test:polar-webhook": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-webhook.ts",
+    "test:polar-invoices": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-invoice-display.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"
