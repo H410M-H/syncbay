@@ -121,17 +121,6 @@ export async function ensureRepoWebhook(
   return "created";
 }
 
-/** @deprecated Use ensureRepoWebhook (repairs drift instead of trusting a 422). */
-export async function createRepoWebhook(
-  userId: string,
-  owner: string,
-  repo: string,
-  webhookUrl: string,
-  secret: string
-) {
-  return ensureRepoWebhook(userId, owner, repo, webhookUrl, secret);
-}
-
 /**
  * Fetches the list of repositories the user has access to.
  */
