@@ -41,7 +41,7 @@ export function GeoLatencyWidget() {
           How a Request Reaches Your App
         </h2>
         <p className="text-sm font-medium" style={{ color: "#94a3b8" }}>
-          The AWS control plane (Amplify Gen 3, Aurora Serverless v2 and EventBridge-to-Lambda jobs) manages deployments and routing records. Customer traffic reaches services through Cloudflare and a Cloudflare Tunnel to the runner host; only healthy versions receive traffic. Runner capacity is separate from the control plane and is currently concentrated in one region.
+          The control plane (Vercel dashboard/API, Aurora Serverless v2 data on AWS and EventBridge-to-Lambda jobs) manages deployments and routing records. Customer traffic reaches services through Cloudflare and a Cloudflare Tunnel to the runner host; only healthy versions receive traffic. Runner capacity is separate from the control plane and is currently concentrated in one region.
         </p>
       </div>
 

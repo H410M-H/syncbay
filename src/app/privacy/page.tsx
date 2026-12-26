@@ -106,7 +106,10 @@ const SECTIONS: LegalSection[] = [
             .
           </li>
           <li>
-            <strong>Amazon Web Services:</strong> Hosting and managed infrastructure for the Syncbay control plane, including AWS Amplify Gen 3, Aurora Serverless v2, EventBridge Scheduler and AWS Lambda.
+            <strong>Vercel Inc.:</strong> Hosting for the Syncbay control plane (dashboard and API).
+          </li>
+          <li>
+            <strong>Amazon Web Services:</strong> Managed infrastructure for platform data, scheduled jobs and runner hosts, including Aurora Serverless v2, EventBridge Scheduler and AWS Lambda.
           </li>
           <li>
             <strong>Cloudflare, Inc.:</strong> DNS, TLS termination, WAF, Cloudflare

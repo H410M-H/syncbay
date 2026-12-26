@@ -281,7 +281,7 @@ export default function PricingPage() {
                       <li className="flex gap-2 items-start">
                         <span style={{ color: isPro ? "#22d3ee" : "#4ade80" }}>✓</span>
                         <span className="text-zinc-300">
-                          {plan.maxServices === -1 ? "Unlimited services" : `Up to ${plan.maxServices} services`}
+                          {plan.maxServices === -1 ? "Unlimited services" : plan.maxServices === 1 ? "1 service" : `Up to ${plan.maxServices} services`}
                         </span>
                       </li>
                       <li className="flex gap-2 items-start">

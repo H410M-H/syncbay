@@ -11,7 +11,7 @@ export const FAQS: FAQItem[] = [
     category: "Architecture",
     question: "Where do my apps actually run?",
     answer:
-      "Syncbay is a hybrid PaaS. The control plane runs on AWS Amplify Gen 3, with customer and workspace data in Amazon Aurora Serverless v2 and scheduled platform jobs dispatched through EventBridge Scheduler to AWS Lambda. Builds and app runtimes run on Syncbay-managed or customer-managed Linux runner hosts; application traffic uses Cloudflare DNS and Cloudflare Tunnel. Runner capacity is separate from the AWS control plane, and you can attach your own Linux server.",
+      "Syncbay is a hybrid PaaS. The control plane (dashboard and API) runs on Vercel, with customer and workspace data in Amazon Aurora Serverless v2 on AWS and scheduled platform jobs dispatched through EventBridge Scheduler to AWS Lambda. Builds and app runtimes run on Syncbay-managed or customer-managed Linux runner hosts; application traffic uses Cloudflare DNS and Cloudflare Tunnel. Runner capacity is separate from the control plane, and you can attach your own Linux server.",
   },
   {
     category: "Builds & Runtimes",
@@ -41,6 +41,6 @@ export const FAQS: FAQItem[] = [
     category: "Domains & Billing",
     question: "Custom domains, TLS and pricing?",
     answer:
-      "Every service gets a <service>-<env>.syncbay.app host. Add your own domain, create the DNS records Syncbay shows you, and it is verified and served with TLS through Cloudflare. Billing is usage-based with no per-seat fees — see the pricing page for the rate card — and you can set a monthly spending cap that pauses services when it is reached.",
+      "Every service gets its own service-environment.syncbay.app host. Add your own domain, create the DNS records Syncbay shows you, and it is verified and served with TLS through Cloudflare. Billing is usage-based with no per-seat fees — see the pricing page for the rate card — and you can set a monthly spending cap that pauses services when it is reached.",
   },
 ];
