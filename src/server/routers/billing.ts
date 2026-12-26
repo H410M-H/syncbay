@@ -32,6 +32,7 @@ import {
   mapStripeSubscriptionStatus,
 } from "@/lib/billing/subscription-engine";
 import { effectivePlan } from "@/lib/billing/pricing";
+import { mergeInvoiceDisplayRows } from "@/lib/billing/invoice-display";
 import {
   CREDIT_PACKS,
   getPolarProductIdForPack,
@@ -369,10 +370,19 @@ export const billingRouter = createTRPCRouter({
 
   listInvoices: protectedProcedure.input(workspaceInput).query(async ({ ctx, input }) => {
     await assertMember(ctx.db, ctx.session.user.id, input.workspaceId);
-    return ctx.db.invoice.findMany({
-      where: { workspaceId: input.workspaceId },
-      orderBy: { createdAt: "desc" },
-    });
+    const [invoices, transactions] = await Promise.all([
+      ctx.db.invoice.findMany({
+        where: { workspaceId: input.workspaceId },
+        orderBy: { createdAt: "desc" },
+      }),
+      // Polar top-ups live in credit_transactions, not invoices — merge so a
+      // successful Polar checkout shows as a PAID receipt instead of 0.
+      ctx.db.creditTransaction.findMany({
+        where: { workspaceId: input.workspaceId },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
+    return mergeInvoiceDisplayRows(invoices, transactions);
   }),
 
   // ── Subscription plans (monthly billing via Stripe Checkout) ──────────────
@@ -455,6 +465,7 @@ export const billingRouter = createTRPCRouter({
       include: {
         paymentMethods: { orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }] },
         invoices: { orderBy: { createdAt: "desc" }, take: 5 },
+        creditTransactions: { orderBy: { createdAt: "desc" }, take: 5 },
       },
     });
     if (!workspace) throw new TRPCError({ code: "NOT_FOUND" });
@@ -470,7 +481,7 @@ export const billingRouter = createTRPCRouter({
       spendingCapCents: workspace.spendingCapCents,
       cardsCount: cards.length,
       defaultCard,
-      recentInvoices: workspace.invoices,
+      recentInvoices: mergeInvoiceDisplayRows(workspace.invoices, workspace.creditTransactions).slice(0, 5),
       unpaidInvoicesCount: workspace.invoices.filter((inv) => inv.status === "OPEN" || inv.status === "PAST_DUE").length,
     };
   }),
