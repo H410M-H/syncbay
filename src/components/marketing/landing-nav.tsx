@@ -46,10 +46,8 @@ export function LandingNav() {
       className="sticky top-0 z-50"
       style={{
         borderBottom: "1px solid rgba(6,182,212,0.25)",
-        background: "rgba(8,8,18,0.85)",
-        backdropFilter: "blur(20px) saturate(1.5)",
-        WebkitBackdropFilter: "blur(20px) saturate(1.5)",
-        boxShadow: "0 4px 30px rgba(0,0,0,0.5)",
+        background: "transparent",
+        textShadow: "0 1px 8px rgba(0,0,0,0.9), 0 0 2px rgba(0,0,0,0.9)",
       }}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
@@ -124,7 +122,7 @@ export function LandingNav() {
           <div
             className="fixed inset-y-0 right-0 w-full max-w-xs flex flex-col p-6 shadow-2xl"
             style={{
-              background: "rgba(10, 10, 26, 0.98)",
+              background: "rgba(10, 10, 26, 0.16)", backdropFilter: "blur(18px) saturate(1.3)", WebkitBackdropFilter: "blur(18px) saturate(1.3)",
               borderLeft: "1px solid rgba(6, 182, 212, 0.3)",
             }}
             onClick={(e) => e.stopPropagation()}

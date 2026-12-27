@@ -73,7 +73,7 @@ export function SecurityCompliance() {
             <div
               className="p-8 rounded-3xl h-full flex flex-col justify-between"
               style={{
-                background: "linear-gradient(135deg, rgba(18, 18, 36, 0.9), rgba(10, 10, 22, 0.95))",
+                background: "linear-gradient(135deg, rgba(18, 18, 36, 0.14), rgba(10, 10, 22, 0.14))",
                 border: "1px solid rgba(255, 255, 255, 0.08)",
                 boxShadow: "0 20px 40px -15px rgba(0,0,0,0.7)",
               }}
@@ -83,7 +83,7 @@ export function SecurityCompliance() {
                   <div
                     className="w-14 h-14 rounded-2xl flex items-center justify-center text-2xl shadow-lg"
                     style={{
-                      background: "rgba(8, 8, 18, 0.9)",
+                      background: "rgba(8, 8, 18, 0.14)",
                       border: "1px solid rgba(255, 255, 255, 0.12)",
                       boxShadow: `0 0 20px ${pillar.glowColor}`,
                     }}

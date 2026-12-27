@@ -114,7 +114,7 @@ export function HowItWorks() {
               style={{
                 background: isSelected
                   ? "linear-gradient(135deg, rgba(6, 182, 212, 0.18), rgba(124, 58, 237, 0.15))"
-                  : "rgba(15, 15, 31, 0.6)",
+                  : "rgba(15, 15, 31, 0.14)",
                 border: isSelected
                   ? "1px solid rgba(6, 182, 212, 0.6)"
                   : "1px solid rgba(255, 255, 255, 0.06)",
@@ -153,7 +153,7 @@ export function HowItWorks() {
         <div
           className="lg:col-span-5 p-8 rounded-3xl flex flex-col justify-between"
           style={{
-            background: "linear-gradient(135deg, rgba(20, 20, 38, 0.8), rgba(10, 10, 24, 0.9))",
+            background: "linear-gradient(135deg, rgba(20, 20, 38, 0.14), rgba(10, 10, 24, 0.14))",
             border: "1px solid rgba(6, 182, 212, 0.25)",
             backdropFilter: "blur(20px)",
           }}
@@ -223,7 +223,7 @@ export function HowItWorks() {
             <div
               className="rounded-3xl p-6 sm:p-8 h-full flex flex-col justify-between font-mono"
               style={{
-                background: "rgba(7, 7, 16, 0.95)",
+                background: "rgba(7, 7, 16, 0.14)",
                 border: "1px solid rgba(6, 182, 212, 0.35)",
                 boxShadow: "0 25px 60px -15px rgba(0,0,0,0.8), 0 0 35px rgba(6,182,212,0.15)",
               }}

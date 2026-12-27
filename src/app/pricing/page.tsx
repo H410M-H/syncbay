@@ -207,8 +207,8 @@ export default function PricingPage() {
                   style={{
                     border: isPro ? "2px solid #06b6d4" : "1px solid rgb(39,39,42)",
                     background: isPro
-                      ? "linear-gradient(to bottom, rgba(8,47,54,0.6), rgba(9,9,18,0.95))"
-                      : "rgba(9,9,18,0.8)",
+                      ? "linear-gradient(to bottom, rgba(8,47,54,0.6), rgba(9, 9, 18, 0.14))"
+                      : "rgba(9, 9, 18, 0.14)",
                     boxShadow: isPro ? "0 0 30px rgba(6,182,212,0.2)" : undefined,
                   }}
                 >
