@@ -207,8 +207,10 @@ export async function processPolarOrderPaid(
 
   const pack = resolveCreditPack({ packKey: metadata.pack_key, productId: order.product_id });
   if (!pack) return { status: "ignored", reason: "unknown_credit_pack" };
+  // Top-ups are attributed only by checkout metadata / external customer id
+  // (set by our checkout), never by Polar customer alone.
   const workspaceId = metadataWorkspaceId(metadata) ?? order.customer?.external_id ?? null;
-  if (!workspaceId && !order.customer_id) {
+  if (!workspaceId) {
     return { status: "ignored", reason: "missing_workspace_id" };
   }
 
@@ -216,7 +218,6 @@ export async function processPolarOrderPaid(
     const workspace = await resolveWorkspace(tx, {
       metadata,
       externalCustomerId: order.customer?.external_id,
-      polarCustomerId: order.customer_id,
     });
     if (!workspace) return { status: "ignored", reason: "missing_workspace_id" } as const;
     const granted = await grantOnce(tx, {
