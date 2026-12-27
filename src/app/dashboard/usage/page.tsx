@@ -5,12 +5,10 @@ import { trpc } from "@/lib/trpc-client";
 import Link from "next/link";
 import { useDashboard } from "../dashboard-shell";
 import { BackButton } from "@/components/ui/back-button";
-import { formatExpiry, getBrandMetadata } from "@/lib/billing/card-display";
 import { SUBSCRIPTION_PLANS, USAGE_RATES_CENTS, formatRateDollars } from "@/lib/billing/pricing";
-import { StripeCardSetup } from "@/components/billing/stripe-card-setup";
 import { CreditTopUpModal } from "@/components/billing/credit-top-up-modal";
 import type { CreditPackKey } from "@/lib/billing/polar-products";
-import { pushToast, confirmAction } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/toast";
 
 export default function UsagePage() {
   const dashboard = useDashboard();
@@ -38,45 +36,38 @@ export default function UsagePage() {
   const {
     data: billingSummary,
     refetch: refetchBillingSummary,
-    isLoading: summaryLoading,
   } = trpc.billing.getBillingSummary.useQuery(
     { workspaceId: workspaceId! },
     { enabled: !!workspaceId }
   );
 
   const {
-    data: paymentMethods,
-    refetch: refetchPaymentMethods,
-    isLoading: methodsLoading,
-  } = trpc.billing.listPaymentMethods.useQuery(
-    { workspaceId: workspaceId! },
-    { enabled: !!workspaceId }
-  );
-
-  const {
     data: invoices,
-    refetch: refetchInvoices,
     isLoading: invoicesLoading,
   } = trpc.billing.listInvoices.useQuery(
     { workspaceId: workspaceId! },
     { enabled: !!workspaceId }
   );
 
-  // Stripe configuration (publishable key for Elements; "unconfigured" disables card payments)
-  const { data: stripeConfig } = trpc.billing.getConfig.useQuery(
-    { workspaceId: workspaceId! },
-    { enabled: !!workspaceId }
-  );
-  const stripeReady = !!stripeConfig?.configured && !!stripeConfig?.publishableKey;
-
   // Billing Mutations (no procedure ever receives card data)
   const { data: subscription, refetch: refetchSubscription } = trpc.billing.getSubscription.useQuery(
     { workspaceId: workspaceId! },
     { enabled: !!workspaceId }
   );
-  const subscribeMutation = trpc.billing.createSubscriptionCheckout.useMutation({
+  const subscribeMutation = trpc.billing.createPlanCheckout.useMutation({
     onSuccess: ({ url }) => { window.location.assign(url); },
-    onError: (err) => setBillingNotice({ type: "error", message: err.message || "Unable to start subscription checkout." }),
+    onError: (err) => setBillingNotice({ type: "error", message: err.message || "Unable to start Polar plan checkout." }),
+  });
+  const portalMutation = trpc.billing.createCustomerPortalSession.useMutation({
+    onSuccess: ({ url }) => { window.location.assign(url); },
+    onError: (err) => setBillingNotice({ type: "error", message: err.message || "Unable to open Polar Manage billing." }),
+  });
+  const resumeSubMutation = trpc.billing.resumeSubscription.useMutation({
+    onSuccess: async (res) => {
+      setBillingNotice({ type: "success", message: res.message });
+      await refetchSubscription();
+    },
+    onError: (err) => setBillingNotice({ type: "error", message: err.message || "Unable to resume subscription." }),
   });
   const cancelSubMutation = trpc.billing.cancelSubscription.useMutation({
     onSuccess: async (res) => {
@@ -85,9 +76,6 @@ export default function UsagePage() {
     },
     onError: (err) => setBillingNotice({ type: "error", message: err.message || "Unable to cancel subscription." }),
   });
-  const setDefaultMutation = trpc.billing.setDefaultCard.useMutation();
-  const removeCardMutation = trpc.billing.removeCard.useMutation();
-  const payInvoiceMutation = trpc.billing.payInvoice.useMutation();
 
   // Role check
   const currentMember = activeWorkspace?.members?.find((m: any) => m.userId === dashboard?.user?.id);
@@ -95,16 +83,13 @@ export default function UsagePage() {
   const canManageBilling = userRole === "OWNER" || userRole === "ADMIN";
 
   // Modal & interaction state
-  const [showAddCardModal, setShowAddCardModal] = useState(false);
   const [showTopUpModal, setShowTopUpModal] = useState(false);
   const [selectedPackKey, setSelectedPackKey] = useState<CreditPackKey>("builder_25");
   const [billingNotice, setBillingNotice] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
-  // Add Card (Stripe Elements) state
-  const [setAsDefault, setSetAsDefault] = useState(true);
-
-  // Invoice payment loading state
-  const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
+  // Plan checkout interval + deep-linked plan (?plan=&interval= from /pricing)
+  const [billingInterval, setBillingInterval] = useState<"monthly" | "annual">("monthly");
+  const [highlightPlan, setHighlightPlan] = useState<string | null>(null);
 
   const costDollars = (usage?.estimatedCostCents ?? 0) / 100;
   const capDollars = activeWorkspace?.spendingCapCents ? activeWorkspace.spendingCapCents / 100 : null;
@@ -130,49 +115,13 @@ export default function UsagePage() {
 
   const creditBalanceDollars = ((billingSummary?.creditBalanceCents ?? 0) / 100).toFixed(2);
 
-  // Handlers
-  const handleCardSaved = async (card: { brand: string; last4: string }) => {
-    setShowAddCardModal(false);
-    setBillingNotice({
-      type: "success",
-      message: `${getBrandMetadata(card.brand).name} ending in ${card.last4} saved with Stripe.`,
-    });
-    setTimeout(() => setBillingNotice(null), 5000);
-    await refetchPaymentMethods();
-    await refetchBillingSummary();
-  };
-
-  const handleSetDefaultCard = async (methodId: string) => {
-    if (!workspaceId) return;
-    try {
-      await setDefaultMutation.mutateAsync({ workspaceId, paymentMethodId: methodId });
-      setBillingNotice({ type: "success", message: "Default payment card updated." });
-      setTimeout(() => setBillingNotice(null), 4000);
-      await refetchPaymentMethods();
-      await refetchBillingSummary();
-    } catch (err: any) {
-      setBillingNotice({ type: "error", message: err.message || "Failed to update default card." });
-    }
-  };
-
-  const handleRemoveCard = async (methodId: string, last4: string) => {
-    if (!workspaceId) return;
-    if (!(await confirmAction(`Are you sure you want to remove card ending in •••• ${last4}?`))) return;
-
-    try {
-      await removeCardMutation.mutateAsync({ workspaceId, paymentMethodId: methodId });
-      setBillingNotice({ type: "success", message: `Card ending in •••• ${last4} removed.` });
-      setTimeout(() => setBillingNotice(null), 4000);
-      await refetchPaymentMethods();
-      await refetchBillingSummary();
-    } catch (err: any) {
-      setBillingNotice({ type: "error", message: err.message || "Failed to remove card." });
-    }
-  };
-
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
+    const deepPlan = params.get("plan");
+    const deepInterval = params.get("interval");
+    if (deepPlan && ["hobby", "pro", "max", "team"].includes(deepPlan)) setHighlightPlan(deepPlan);
+    if (deepInterval === "annual" || deepInterval === "monthly") setBillingInterval(deepInterval);
     if (params.get("subscription") === "success") {
       setBillingNotice({ type: "success", message: "Subscription checkout complete. Your plan and included credits update once the payment webhook confirms." });
       void refetchSubscription();
@@ -184,47 +133,20 @@ export default function UsagePage() {
     if (params.get("checkout") === "success") {
       setBillingNotice({
         type: "success",
-        message: "Payment received via Polar. Your compute credits will appear shortly.",
+        message: deepPlan
+          ? `Payment received via Polar for the ${deepPlan} plan (${deepInterval ?? "monthly"}). Your plan and included credits update once the payment webhook confirms.`
+          : "Payment received via Polar. Your compute credits will appear shortly.",
       });
       void refetchBillingSummary();
+      void refetchSubscription();
       const url = new URL(window.location.href);
       url.searchParams.delete("checkout");
       url.searchParams.delete("checkout_id");
+      url.searchParams.delete("plan");
+      url.searchParams.delete("interval");
       window.history.replaceState({}, "", url.pathname + url.search);
     }
   }, [refetchBillingSummary, refetchSubscription]);
-
-  const handlePayInvoice = async (invoiceId: string) => {
-    if (!workspaceId) return;
-    setPayingInvoiceId(invoiceId);
-
-    try {
-      const res = await payInvoiceMutation.mutateAsync({
-        workspaceId,
-        invoiceId,
-      });
-
-      if (res.stripeStatus === "paid") {
-        setBillingNotice({ type: "success", message: `Invoice #${invoiceId.slice(0, 8)} paid.` });
-      } else if (res.hostedInvoiceUrl) {
-        setBillingNotice({ type: "error", message: `Stripe needs more information to pay this invoice (status: ${res.stripeStatus}). Opening the Stripe invoice page.` });
-        window.open(res.hostedInvoiceUrl, "_blank", "noopener,noreferrer");
-      } else {
-        setBillingNotice({ type: "error", message: `Invoice payment status: ${res.stripeStatus}.` });
-      }
-      setTimeout(() => setBillingNotice(null), 6000);
-
-      await refetchInvoices();
-      await refetchBillingSummary();
-    } catch (err: any) {
-      setBillingNotice({
-        type: "error",
-        message: err.message || "Failed to pay invoice. Please try another card.",
-      });
-    } finally {
-      setPayingInvoiceId(null);
-    }
-  };
 
   return (
     <div className="fade-in" style={{ maxWidth: "1000px", margin: "0 auto", paddingBottom: "40px" }}>
@@ -237,7 +159,7 @@ export default function UsagePage() {
         <div>
           <h1 className="page-title">Usage &amp; Billing</h1>
           <p className="page-subtitle">
-            Real-time infrastructure compute telemetry, credit top-up, card payments, and invoices.
+            Real-time infrastructure compute telemetry, Polar plan billing, credit top-up, and invoices.
           </p>
         </div>
 
@@ -263,12 +185,6 @@ export default function UsagePage() {
           </div>
         )}
       </div>
-
-      {stripeConfig?.mode === "test" && stripeReady && (
-        <div style={{ marginBottom: "12px", fontSize: "0.75rem", color: "var(--status-building)" }}>
-          Stripe test mode — use Stripe test cards; no real charges are made.
-        </div>
-      )}
 
       {/* ── Global Billing Notification Banner ── */}
       {billingNotice && (
@@ -307,6 +223,40 @@ export default function UsagePage() {
         </div>
       )}
 
+      {/* ── Past-due banner: services stopped, 10-day grace to recover ── */}
+      {subscription?.status === "past_due" && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: "20px",
+            padding: "14px 18px",
+            borderRadius: "var(--radius-md)",
+            background: "rgba(239, 68, 68, 0.15)",
+            border: "1px solid rgba(239, 68, 68, 0.45)",
+            color: "#f87171",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "12px",
+            fontSize: "0.875rem",
+          }}
+        >
+          <span>
+            Payment failed — your services are stopped and paid limits no longer apply.
+            {subscription.graceEndsAt
+              ? ` Update your payment method in Manage billing by ${new Date(subscription.graceEndsAt).toLocaleDateString()} to restore your ${subscription.retainedPlanKey ?? ""} plan; after that this workspace downgrades to Free.`
+              : " Update your payment method in Manage billing to restore your plan."}
+          </span>
+          {canManageBilling && subscription.portalAvailable && (
+            <button type="button" className="btn btn-primary btn-sm" disabled={portalMutation.isPending}
+              onClick={() => workspaceId && portalMutation.mutate({ workspaceId })}>
+              {portalMutation.isPending ? "Opening…" : "Manage billing"}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* ── Plans & Fair Value Banner ── */}
       <div
         className="card"
@@ -332,7 +282,7 @@ export default function UsagePage() {
             </span>
           </div>
           <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)", margin: 0 }}>
-            Save $1,200+/yr vs Vercel Pro and avoid Railway compute markups. Unlimited team seats included free on Pro ($18/mo).
+            Paid plans include compute credits equal to the price paid. Annual billing is 10x monthly — two months free. Plans, cards and invoices are managed securely via Polar.
           </p>
         </div>
 
@@ -342,7 +292,7 @@ export default function UsagePage() {
       </div>
 
 
-      {/* ── Subscription Plans (Stripe Checkout; Polar packs above for credits) ── */}
+      {/* ── Subscription Plans (Polar checkout; cards live in Polar portal) ── */}
       <div className="card" style={{ marginBottom: "24px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
           <div>
@@ -350,42 +300,98 @@ export default function UsagePage() {
             <p style={{ fontSize: "0.875rem", color: "var(--text-secondary)", marginTop: "4px" }}>
               Current: <strong>{subscription?.plan?.name ?? "Free"}</strong>
               {subscription?.status ? ` (${subscription.status})` : ""}
+              {subscription?.interval ? ` · ${subscription.interval}` : ""}
+              {subscription?.cancelAtPeriodEnd ? " · cancels at period end" : ""}
               {subscription?.currentPeriodEnd ? ` · renews/ends ${new Date(subscription.currentPeriodEnd).toLocaleDateString()}` : ""}
               {" "}· Limits: {subscription?.plan?.maxServices === null ? "unlimited" : subscription?.plan?.maxServices ?? 1} services,{" "}
               {subscription?.plan?.maxMembers === null ? "unlimited" : subscription?.plan?.maxMembers ?? 1} members,{" "}
               custom domains {subscription?.plan?.customDomains ? "included" : "not included"}.
             </p>
+            {subscription?.staffOwnedUnlimited && (
+              <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: "4px" }}>
+                Staff-owned workspace: unlimited services, members and custom domains by default — no plan purchase needed.
+              </p>
+            )}
           </div>
-          {subscription?.hasSubscription && canManageBilling && (
-            <button type="button" className="btn btn-secondary btn-sm" disabled={cancelSubMutation.isPending}
-              onClick={async () => { if (workspaceId && (await confirmAction("Cancel subscription at period end?"))) cancelSubMutation.mutate({ workspaceId }); }}>
-              {cancelSubMutation.isPending ? "Cancelling…" : "Cancel at period end"}
-            </button>
-          )}
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+            <div role="group" aria-label="Billing interval" style={{ display: "flex", border: "1px solid var(--border-subtle)", borderRadius: "999px", overflow: "hidden" }}>
+              {(["monthly", "annual"] as const).map((interval) => (
+                <button key={interval} type="button" aria-pressed={billingInterval === interval}
+                  className="btn btn-sm"
+                  style={{
+                    borderRadius: 0,
+                    background: billingInterval === interval ? "var(--brand-primary)" : "transparent",
+                    color: billingInterval === interval ? "#fff" : "var(--text-secondary)",
+                    fontWeight: 700,
+                  }}
+                  onClick={() => setBillingInterval(interval)}>
+                  {interval === "monthly" ? "Monthly" : "Annual · 2 months free"}
+                </button>
+              ))}
+            </div>
+            {subscription?.portalAvailable && canManageBilling && (
+              <button type="button" className="btn btn-secondary btn-sm" disabled={portalMutation.isPending}
+                onClick={() => workspaceId && portalMutation.mutate({ workspaceId })}>
+                {portalMutation.isPending ? "Opening…" : "Manage billing"}
+              </button>
+            )}
+            {subscription?.hasPolarSubscription && canManageBilling && (
+              subscription.cancelAtPeriodEnd ? (
+                <button type="button" className="btn btn-secondary btn-sm" disabled={resumeSubMutation.isPending}
+                  onClick={() => workspaceId && resumeSubMutation.mutate({ workspaceId })}>
+                  {resumeSubMutation.isPending ? "Resuming…" : "Resume subscription"}
+                </button>
+              ) : (
+                <button type="button" className="btn btn-secondary btn-sm" disabled={cancelSubMutation.isPending}
+                  onClick={async () => { if (workspaceId && (await confirmAction("Cancel subscription at period end? Your plan stays active until then."))) cancelSubMutation.mutate({ workspaceId }); }}>
+                  {cancelSubMutation.isPending ? "Cancelling…" : "Cancel at period end"}
+                </button>
+              )
+            )}
+          </div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "12px" }}>
           {SUBSCRIPTION_PLANS.map((plan) => {
-            const isCurrent = (subscription?.planKey ?? "free") === plan.key;
             const isPaid = ["hobby", "pro", "max", "team"].includes(plan.key);
+            const isCurrent =
+              (subscription?.planKey ?? "free") === plan.key &&
+              (!isPaid || !subscription?.interval || subscription.interval === billingInterval);
+            const isHighlighted = highlightPlan === plan.key && !isCurrent;
+            const product = subscription?.planProducts?.find(
+              (pp) => pp.planKey === plan.key && pp.interval === billingInterval
+            );
+            const available = !isPaid || product?.available === true;
+            const hasLivePolar =
+              subscription?.hasPolarSubscription &&
+              (subscription.status === "active" || subscription.status === "trialing" || subscription.status === "past_due");
+            const priceCents = billingInterval === "annual" ? plan.annualPriceCents : plan.monthlyPriceCents;
+            const creditsCents = billingInterval === "annual" ? plan.annualIncludedCreditsCents : plan.includedCreditsCents;
             return (
-              <div key={plan.key} style={{ padding: "16px", borderRadius: "var(--radius-md)", border: isCurrent ? "1.5px solid var(--brand-primary)" : "1px solid var(--border-subtle)", background: "rgba(15,15,31,0.14)" }}>
+              <div key={plan.key} style={{ padding: "16px", borderRadius: "var(--radius-md)", border: isCurrent || isHighlighted ? "1.5px solid var(--brand-primary)" : "1px solid var(--border-subtle)", background: "rgba(15,15,31,0.14)" }}>
                 <div style={{ fontWeight: 700 }}>{plan.name}{plan.badge ? ` · ${plan.badge}` : ""}</div>
                 <div style={{ fontSize: "1.4rem", fontWeight: 800, margin: "6px 0" }}>
-                  {plan.monthlyPriceCents === null ? "Custom" : plan.monthlyPriceCents === 0 ? "Free" : `$${plan.monthlyPriceCents / 100}/mo`}
+                  {priceCents === null ? "Custom" : priceCents === 0 ? "Free" : `$${priceCents / 100}/${billingInterval === "annual" ? "yr" : "mo"}`}
                 </div>
                 <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", lineHeight: 1.6 }}>
-                  {plan.includedCreditsCents === null ? "Custom credits" : `$${plan.includedCreditsCents / 100} credits/mo`}{plan.annualPriceCents ? ` · $${plan.annualPriceCents / 100}/yr` : ""}<br />
+                  {creditsCents === null ? "Custom credits" : `$${creditsCents / 100} credits/${billingInterval === "annual" ? "yr, granted in full" : "mo"}`}<br />
                   {plan.maxServices === null ? "Unlimited services" : `${plan.maxServices} services`} · {plan.maxMembers === null ? "unlimited members" : `${plan.maxMembers} member${plan.maxMembers > 1 ? "s" : ""}`}<br />
                   Custom domains: {plan.customDomains ? "yes" : "no"} · {plan.supportLevel}
                 </div>
                 {plan.key === "enterprise" ? (
                   <a href="mailto:sales@syncbay.app" className="btn btn-secondary btn-sm" style={{ width: "100%", justifyContent: "center", marginTop: "12px" }}>Contact Sales</a>
+                ) : hasLivePolar && !isCurrent ? (
+                  <button type="button" className="btn btn-secondary btn-sm"
+                    style={{ width: "100%", justifyContent: "center", marginTop: "12px" }}
+                    disabled={!canManageBilling || !workspaceId || portalMutation.isPending || !subscription?.portalAvailable}
+                    onClick={() => workspaceId && portalMutation.mutate({ workspaceId })}>
+                    Change in Manage billing
+                  </button>
                 ) : (
                   <button type="button" className={isCurrent ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"}
                     style={{ width: "100%", justifyContent: "center", marginTop: "12px" }}
-                    disabled={isCurrent || !isPaid || !canManageBilling || !workspaceId || subscribeMutation.isPending || !stripeReady}
-                    onClick={() => workspaceId && subscribeMutation.mutate({ workspaceId, planKey: plan.key as "hobby" | "pro" | "max" | "team" })}>
-                    {isCurrent ? "Current plan" : !stripeReady && isPaid ? "Buy credits via Polar" : subscribeMutation.isPending ? "Redirecting…" : `Upgrade to ${plan.name}`}
+                    disabled={isCurrent || !isPaid || !canManageBilling || !workspaceId || subscribeMutation.isPending || !available || subscription?.staffOwnedUnlimited}
+                    onClick={() => workspaceId && subscribeMutation.mutate({ workspaceId, plan: plan.key as "hobby" | "pro" | "max" | "team", interval: billingInterval })}>
+                    {subscription?.staffOwnedUnlimited && isPaid ? "Staff unlimited" : isCurrent ? "Current plan" : !available ? "Coming soon" : subscribeMutation.isPending ? "Redirecting to Polar…" : `Upgrade to ${plan.name}`}
                   </button>
                 )}
               </div>
@@ -394,7 +400,7 @@ export default function UsagePage() {
         </div>
         {!canManageBilling && <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "10px" }}>Only workspace Owners and Admins can change the subscription.</p>}
         <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "10px" }}>
-          Prepaid credit packs check out securely via Polar. Included credits are granted once per billing period.
+          Plan subscriptions and prepaid credit packs check out securely via Polar. Saved cards live only in the Polar customer portal (Manage billing); Syncbay never stores card details. Included credits are granted once per billing period — annual grants the full year up front.
         </p>
       </div>
 
@@ -501,7 +507,7 @@ export default function UsagePage() {
         )}
       </div>
 
-      {/* ── Section: Prepaid Cloud Credits & Payment Cards on File ── */}
+      {/* ── Section: Prepaid Cloud Credits & Polar Payment Method ── */}
       <div className="grid-2" style={{ gap: "20px", marginBottom: "28px" }}>
         {/* Prepaid Cloud Balance Card */}
         <div className="card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
@@ -581,139 +587,29 @@ export default function UsagePage() {
           </div>
         </div>
 
-        {/* Payment Methods & Cards Card (dormant unless Stripe env configured; Polar is primary) */}
-        {stripeReady && (<div className="card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+        {/* Saved cards live in Polar: portal entry instead of legacy card UI */}
+        <div className="card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
           <div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "12px" }}>
-              <div>
-                <h3 style={{ fontSize: "1.1rem", fontWeight: 700, margin: 0 }}>
-                  Payment Cards on File
-                </h3>
-                <p style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginTop: "2px" }}>
-                  Securely stored for automated settlement and top-ups.
-                </p>
-              </div>
-
-              {canManageBilling && stripeReady && (
-                <button
-                  onClick={() => setShowAddCardModal(true)}
-                  className="btn btn-secondary btn-sm"
-                >
-                  ＋ Add Card
-                </button>
-              )}
-            </div>
-
-            {methodsLoading ? (
-              <div style={{ padding: "24px 0", textAlign: "center" }}>
-                <div className="loading-bar" style={{ width: "120px", margin: "0 auto 8px" }} />
-                <span style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>Loading cards...</span>
-              </div>
-            ) : !paymentMethods || paymentMethods.length === 0 ? (
-              <div style={{ padding: "20px 12px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px dashed var(--border-default)", textAlign: "center" }}>
-                <div style={{ fontSize: "24px", marginBottom: "6px" }}>💳</div>
-                <div style={{ fontWeight: 600, fontSize: "0.875rem", color: "var(--text-primary)" }}>
-                  No Payment Card on File
-                </div>
-                <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginTop: "4px" }}>
-                  Add a Visa, Mastercard, American Express, or Discover card to enable instant top-up.
-                </div>
-                {canManageBilling && stripeReady && (
-                  <button
-                    onClick={() => setShowAddCardModal(true)}
-                    className="btn btn-primary btn-sm"
-                    style={{ marginTop: "12px" }}
-                  >
-                    Add Credit or Debit Card
-                  </button>
-                )}
-              </div>
+            <h3 style={{ fontSize: "1.1rem", fontWeight: 700, margin: 0 }}>Payment Method</h3>
+            <p style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginTop: "6px", lineHeight: 1.6 }}>
+              Saved cards, invoices and plan changes are handled in the Polar customer portal.
+              Syncbay never sees or stores card numbers.
+            </p>
+          </div>
+          <div style={{ marginTop: "20px", paddingTop: "14px", borderTop: "1px solid var(--border-subtle)" }}>
+            {subscription?.portalAvailable ? (
+              <button type="button" className="btn btn-primary btn-sm" style={{ width: "100%", justifyContent: "center" }}
+                disabled={!canManageBilling || !workspaceId || portalMutation.isPending}
+                onClick={() => workspaceId && portalMutation.mutate({ workspaceId })}>
+                {portalMutation.isPending ? "Opening…" : "Manage billing in Polar →"}
+              </button>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                {paymentMethods.map((pm: any) => {
-                  const bMeta = getBrandMetadata(pm.brand);
-                  return (
-                    <div
-                      key={pm.id}
-                      style={{
-                        padding: "10px 14px",
-                        background: "rgba(15,15,31,0.14)",
-                        borderRadius: "var(--radius-md)",
-                        border: pm.isDefault ? "1px solid var(--border-emphasis)" : "1px solid var(--border-subtle)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        flexWrap: "wrap",
-                        gap: "10px",
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                        <span
-                          style={{
-                            padding: "4px 8px",
-                            borderRadius: "6px",
-                            background: bMeta.color,
-                            color: "#fff",
-                            fontSize: "0.75rem",
-                            fontWeight: 700,
-                            letterSpacing: "0.05em",
-                          }}
-                        >
-                          {bMeta.name.toUpperCase()}
-                        </span>
-                        <div>
-                          <div style={{ fontWeight: 600, fontSize: "0.875rem", fontFamily: "monospace" }}>
-                            •••• {pm.last4}
-                          </div>
-                          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                            Exp: {formatExpiry(pm.expMonth, pm.expYear)}
-                            {pm.cardholderName ? ` · ${pm.cardholderName}` : ""}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                        {pm.isDefault ? (
-                          <span className="badge badge-active" style={{ fontSize: "0.65rem" }}>
-                            Default
-                          </span>
-                        ) : canManageBilling ? (
-                          <button
-                            type="button"
-                            onClick={() => handleSetDefaultCard(pm.id)}
-                            disabled={setDefaultMutation.isPending}
-                            className="btn btn-ghost btn-sm"
-                            style={{ fontSize: "0.75rem", padding: "4px 8px" }}
-                          >
-                            Set Default
-                          </button>
-                        ) : null}
-
-                        {canManageBilling && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveCard(pm.id, pm.last4)}
-                            disabled={removeCardMutation.isPending}
-                            className="btn btn-ghost btn-sm"
-                            style={{ color: "var(--status-crashed)", fontSize: "0.75rem", padding: "4px 8px" }}
-                            title="Remove card"
-                          >
-                            ✕
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <p style={{ fontSize: "0.8125rem", color: "var(--text-muted)", margin: 0 }}>
+                No Polar billing account yet — subscribe to a plan or buy a credit pack and Manage billing will appear here.
+              </p>
             )}
           </div>
-
-          <div style={{ marginTop: "16px", fontSize: "0.75rem", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "6px" }}>
-            <span>🔒</span>
-            <span>Cards are entered in secure hosted fields. Syncbay never sees card numbers.</span>
-          </div>
-        </div>)}
+        </div>
       </div>
 
       {/* ── Resource Breakdown Grid ── */}
@@ -1060,14 +956,14 @@ export default function UsagePage() {
                         )}
                       </td>
                       <td style={{ textAlign: "right" }}>
-                        {!isPaid && !isVoid && canManageBilling && inv.kind !== "TOP_UP" && inv.stripeInvoiceId && stripeReady ? (
+                        {!isPaid && !isVoid && canManageBilling && subscription?.portalAvailable ? (
                           <button
                             type="button"
-                            onClick={() => handlePayInvoice(inv.id)}
-                            disabled={payingInvoiceId === inv.id}
+                            onClick={() => workspaceId && portalMutation.mutate({ workspaceId })}
+                            disabled={portalMutation.isPending}
                             className="btn btn-primary btn-sm"
                           >
-                            {payingInvoiceId === inv.id ? "Processing..." : "💳 Pay Now"}
+                            {portalMutation.isPending ? "Opening…" : "Pay in Manage billing"}
                           </button>
                         ) : inv.pdfUrl ? (
                           <a
@@ -1093,64 +989,6 @@ export default function UsagePage() {
           </div>
         )}
       </div>
-
-      {/* ── MODAL: Add Payment Card ── */}
-      {showAddCardModal && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.78)",
-            backdropFilter: "blur(6px)",
-            display: "grid",
-            placeItems: "center",
-            zIndex: 9999,
-            padding: "20px",
-          }}
-          onClick={() => setShowAddCardModal(false)}
-        >
-          <div
-            className="card"
-            style={{ width: "100%", maxWidth: "500px", background: "rgba(15,15,31,0.14)", border: "1px solid var(--border-emphasis)" }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-              <h3 style={{ margin: 0, fontSize: "1.2rem" }}>Add Credit or Debit Card</h3>
-              <button
-                type="button"
-                onClick={() => setShowAddCardModal(false)}
-                className="btn btn-ghost btn-sm"
-              >
-                ✕
-              </button>
-            </div>
-
-            <p style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "16px" }}>
-              Card details are entered into Stripe&apos;s secure fields and sent directly to Stripe. Syncbay only stores
-              the card brand, last four digits and expiry that Stripe returns.
-            </p>
-
-            <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.8125rem", cursor: "pointer", marginBottom: "14px" }}>
-              <input type="checkbox" checked={setAsDefault} onChange={(e) => setSetAsDefault(e.target.checked)} />
-              <span>Set as default payment method for this workspace</span>
-            </label>
-
-            {workspaceId && stripeConfig?.publishableKey ? (
-              <StripeCardSetup
-                workspaceId={workspaceId}
-                publishableKey={stripeConfig.publishableKey}
-                setAsDefault={setAsDefault}
-                onSaved={handleCardSaved}
-                onCancel={() => setShowAddCardModal(false)}
-              />
-            ) : (
-              <div role="alert" style={{ fontSize: "0.875rem", color: "var(--status-crashed)" }}>
-                Card entry is unavailable right now.
-              </div>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* ── MODAL: Top-Up Compute Credits (Polar.sh) ── */}
       <CreditTopUpModal
