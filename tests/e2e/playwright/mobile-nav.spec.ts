@@ -39,3 +39,5 @@ test.describe("Landing nav — desktop", () => {
     await expect(page.getByRole("button", { name: "Toggle navigation menu" })).toBeHidden();
   });
 });
+
+// CI rerun: quality-gates action download timed out (infra).
