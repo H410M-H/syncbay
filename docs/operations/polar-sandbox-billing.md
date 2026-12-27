@@ -1,6 +1,7 @@
 # Polar sandbox billing (credit packs) + subscription limits
 
-Primary prepaid-credit path is Polar; monthly subscriptions use Stripe Checkout.
+Primary prepaid-credit path is Polar; plan subscriptions are Polar too
+(Stripe subscription code is dormant). See `polar-plan-subscriptions.md`.
 No live payment is enabled by code alone — provider credentials must be set
 securely in Vercel (never in chat/git).
 

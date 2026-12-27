@@ -9,7 +9,8 @@ in the **same Polar environment** as the token:
 | POLAR_PRODUCT_ID_CREDITS_25 | $25 | 2,750 |
 | POLAR_PRODUCT_ID_CREDITS_100 | $100 | 12,000 |
 
-Set `POLAR_ENV=production` for live purchases, or `sandbox` for testing; products,
+Set `POLAR_ENV` to exactly `production` for live purchases or `sandbox` for
+testing (anything else fails closed); products,
 access tokens and webhook signing secrets must all belong to that environment.
 Configure the Polar webhook endpoint `https://syncbay.app/api/webhooks/polar`
 for `order.paid`, and enter its signing secret as `POLAR_WEBHOOK_SECRET` in the
@@ -32,3 +33,5 @@ checkout, a completed purchase receives `order.paid`, the workspace receives the
 expected credits, and redelivery of that event does not add credits twice. Test
 cancellation and a declined payment without granting credits. A local typecheck
 or READY build does not verify these payment flows.
+
+Plan subscriptions: see [`polar-plan-subscriptions.md`](./polar-plan-subscriptions.md).
