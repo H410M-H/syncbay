@@ -56,7 +56,8 @@ export async function grantIncludedCredits(
   periodEnd: Date | null
 ): Promise<boolean> {
   const plan = getSubscriptionPlan(planKey);
-  if (!plan.includedCreditsCents || plan.includedCreditsCents <= 0 || !periodEnd) return false;
+  const includedCredits = plan.includedCreditsCents;
+  if (!includedCredits || includedCredits <= 0 || !periodEnd) return false;
   const key = `stripe-subscription:${stripeSubscriptionId}:${periodEnd.toISOString()}`;
   try {
     await db.$transaction(async (tx) => {
@@ -70,15 +71,15 @@ export async function grantIncludedCredits(
           planKey: plan.key,
           billingInterval: "monthly",
           periodEnd,
-          amountCents: plan.monthlyPriceCents ?? plan.includedCreditsCents,
-          creditsAdded: plan.includedCreditsCents,
+          amountCents: plan.monthlyPriceCents ?? includedCredits,
+          creditsAdded: includedCredits,
           status: "COMPLETED",
         },
       });
       await tx.workspace.update({
         where: { id: workspaceId },
         // creditBalanceCents is canonical; creditBalance is a legacy mirror.
-        data: { creditBalanceCents: { increment: plan.includedCreditsCents } },
+        data: { creditBalanceCents: { increment: includedCredits } },
       });
     });
     return true;
