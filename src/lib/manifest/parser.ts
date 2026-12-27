@@ -75,8 +75,62 @@ export const SyncbayManifestSchema = z.object({
 export type SyncbayManifest = z.infer<typeof SyncbayManifestSchema>;
 type ServiceManifest = z.infer<typeof ServiceManifestSchema>;
 
+const TEMPLATE_SERVICE_PROVIDER: Record<string, "POSTGRES" | "REDIS"> = {
+  postgres: "POSTGRES",
+  redis: "REDIS",
+  valkey: "REDIS",
+};
+
 /**
- * Parses and validates a JSON or YAML-like manifest object
+ * The template manifest (`src/lib/templates/manifest.ts`) and this CLI
+ * manifest historically shared the syncbay.json filename with incompatible
+ * shapes. Both parsers now accept either shape and convert: a template
+ * manifest (name/port/healthcheckPath/services[{type,env}]/env[{key}])
+ * becomes a one-service CLI manifest here.
+ */
+function templateManifestToCli(value: Record<string, any>): Record<string, any> | null {
+  const services = Array.isArray(value.services) ? value.services : [];
+  const looksTemplate =
+    value.version === undefined &&
+    value.project === undefined &&
+    (typeof value.port === "number" ||
+      typeof value.healthcheckPath === "string" ||
+      services.some((svc: any) => svc && typeof svc === "object" && "type" in svc) ||
+      (Array.isArray(value.env) && value.env.some((e: any) => e && typeof e === "object" && "key" in e)));
+  if (!looksTemplate) return null;
+
+  const rawName = String(value.slug || value.name || "app").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "app";
+  const env: Record<string, string> = {};
+  if (Array.isArray(value.env)) {
+    for (const entry of value.env) {
+      if (entry && typeof entry.key === "string" && typeof entry.default === "string") env[entry.key] = entry.default;
+    }
+  }
+  const databases = services
+    .filter((svc: any) => svc && TEMPLATE_SERVICE_PROVIDER[String(svc.type)])
+    .map((svc: any, i: number) => ({
+      name: `${String(svc.type)}${i ? `-${i + 1}` : ""}`,
+      provider: TEMPLATE_SERVICE_PROVIDER[String(svc.type)],
+    }));
+  return {
+    version: "1",
+    project: rawName.slice(0, 64),
+    services: [
+      {
+        name: rawName.slice(0, 64),
+        run: { port: typeof value.port === "number" ? value.port : 3000 },
+        env,
+        healthcheck: { path: typeof value.healthcheckPath === "string" ? value.healthcheckPath : "/health" },
+      },
+    ],
+    databases,
+    storage: [],
+  };
+}
+
+/**
+ * Parses and validates a JSON or YAML-like manifest object.
+ * Accepts both the CLI manifest shape and the template manifest shape.
  */
 export function parseManifest(rawJson: string | object): SyncbayManifest {
   let parsed: any;
@@ -88,6 +142,10 @@ export function parseManifest(rawJson: string | object): SyncbayManifest {
     }
   } else {
     parsed = rawJson;
+  }
+
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    parsed = templateManifestToCli(parsed) ?? parsed;
   }
 
   const result = SyncbayManifestSchema.safeParse(parsed);
