@@ -38,6 +38,7 @@ import { PortManager, defaultPortManager } from "./port-manager.ts";
 import { NativeDatabaseManager } from "./native-db.ts";
 import { parsePortRange, rewriteDatabaseUrls, type DatabaseTarget } from "./db-network.ts";
 import { VolumeAccessError, VolumeBrowser } from "./volume-files.ts";
+import { databaseContainerCapArgs } from "./container-hardening.ts";
 
 export type SignatureVerifier = (
   payload: string,
@@ -436,17 +437,17 @@ export class RunnerServices {
 
     if (backend === "docker") {
       const env = { ...process.env, SB_DB_PASSWORD: password, POSTGRES_PASSWORD: password, REDIS_PASSWORD: password, MYSQL_ROOT_PASSWORD: password };
-      const common = ["run", "-d", "--name", containerName, "--label", `syncbay.managed-db=${id}`, "--restart", "unless-stopped"];
+      const common = ["run", "-d", "--name", containerName, "--label", `syncbay.managed-db=${id}`, "--restart", "unless-stopped", ...databaseContainerCapArgs()];
       const image = databaseImageFor({ provider, extensions, engine });
       const serverBinary = engine === "valkey" ? "valkey-server" : "redis-server";
       const args =
         provider === "POSTGRES"
           ? [...common, "-e", "POSTGRES_PASSWORD", "-e", "POSTGRES_USER=postgres", "-e", "POSTGRES_DB=main",
-             "-p", `${port}:5432`, "-v", `${containerName}-data:/var/lib/postgresql/data`, image]
+             "-p", `127.0.0.1:${port}:5432`, "-v", `${containerName}-data:/var/lib/postgresql/data`, image]
           : provider === "MYSQL"
           ? [...common, "-e", "MYSQL_ROOT_PASSWORD", "-e", "MYSQL_DATABASE=main",
-             "-p", `${port}:3306`, "-v", `${containerName}-data:/var/lib/mysql`, image]
-          : [...common, "-e", "REDIS_PASSWORD", "-p", `${port}:6379`, "-v", `${containerName}-data:/data`, image,
+             "-p", `127.0.0.1:${port}:3306`, "-v", `${containerName}-data:/var/lib/mysql`, image]
+          : [...common, "-e", "REDIS_PASSWORD", "-p", `127.0.0.1:${port}:6379`, "-v", `${containerName}-data:/data`, image,
              "sh", "-c", `exec ${serverBinary} --appendonly yes --requirepass "$REDIS_PASSWORD"`];
       // Passwords travel via the docker client's environment (`-e NAME` without value), never argv.
       const result = await run("docker", args, env, 300000);
