@@ -83,7 +83,7 @@ card details for Polar subscriptions.
 ## Checklist before enabling
 
 - [ ] Sandbox: run setup script, set all 8 plan IDs + 3 pack IDs in Preview.
-- [ ] Sandbox checkout for one monthly and one annual plan; credits granted
+- [ ] Sandbox checkout for one monthly and one annual plan (via createPlanCheckout); credits granted
       once; redelivery does not double-grant; cancel-at-period-end keeps
       access until revoked; failed payment -> past_due state.
 - [ ] Production: explicit founder approval, production org/products/
