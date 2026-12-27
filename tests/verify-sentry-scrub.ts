@@ -11,4 +11,6 @@ assert(!text.includes("user@example.com") && !text.includes("secret123") && !tex
 assert.equal((event as never as {user?: unknown}).user, undefined);
 assert.equal(sentryOptions(undefined).enabled, false);
 assert.equal(sentryOptions("https://example.invalid/1").sendDefaultPii, false);
+assert.equal(sentryOptions("https://example.invalid/1").tracesSampleRate, 0);
+assert.equal(typeof sentryOptions("https://example.invalid/1").beforeSend, "function");
 console.log("sentry scrub ok");

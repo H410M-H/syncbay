@@ -109,7 +109,16 @@ export function StatusPageClient() {
               style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.45)", color: "#fca5a5" }}
             >
               Couldn&apos;t load status. This can happen if the control plane itself is
-              unreachable — try again in a minute, or email{" "}
+              unreachable — try again in a minute, check our external status page at{" "}
+              <a
+                href="https://syncbay.instatus.com"
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                syncbay.instatus.com
+              </a>
+              , or email{" "}
               <a href="mailto:support@syncbay.app" className="underline">support@syncbay.app</a>.
             </div>
           )}
@@ -195,6 +204,20 @@ export function StatusPageClient() {
               would make those numbers honest, and we&apos;d rather show less than invent
               precision. Rows marked &ldquo;Not independently monitored&rdquo; are exactly
               that — no continuous check runs for them, so they never show green.
+            </p>
+            <p className="text-sm text-slate-400 leading-relaxed mt-3">
+              Because this page runs on the control plane it describes, we also keep an
+              external status page, hosted separately, at{" "}
+              <a
+                href={data?.externalStatusUrl ?? "https://syncbay.instatus.com"}
+                target="_blank"
+                rel="noreferrer"
+                className="underline hover:text-white"
+              >
+                syncbay.instatus.com
+              </a>
+              . It is our interim external page while native status is built; incident
+              updates, if any, are posted there by hand.
             </p>
             <p className="text-sm text-slate-400 leading-relaxed mt-3">
               Something wrong that isn&apos;t shown here? Email{" "}
