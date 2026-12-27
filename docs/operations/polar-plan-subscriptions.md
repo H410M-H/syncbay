@@ -3,7 +3,10 @@
 Polar is the only payment rail. Stripe code (card UI, payment engine,
 webhooks, subscription engine) has been removed; legacy Stripe id
 columns remain in the schema, dormant and unread except by the legacy
-usage-billing adjustment flag, so no migration was needed.
+usage-billing adjustment flag, so no migration was needed. The Stripe
+npm packages remain in package.json/package-lock (knip-ignored, imported
+nowhere) until a lockfile regeneration removes them — deleting them from
+package.json alone breaks `npm ci`.
 Plans: Free $0 · Hobby $5/mo · Pro $15/mo · Max $50/mo · Team $100/mo ·
 Enterprise custom (manual, never Polar checkout). Annual = 10x monthly
 (two months free). Included credits equal the price paid (1 credit = 1 cent),

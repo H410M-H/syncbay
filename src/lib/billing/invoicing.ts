@@ -25,7 +25,7 @@
  */
 
 import type { Invoice, PrismaClient } from "@prisma/client";
-import { priceUsage, type PricedLine } from "./pricing";
+import { priceUsage } from "./pricing";
 
 export interface MonthlyInvoiceOutcome {
   workspaceId: string;
