@@ -90,6 +90,11 @@ export default function AdminOverviewPage() {
                     </div>
                   </div>
                   <div>
+                    <div className="stat-label">Polar (plan + top-ups − refunds)</div>
+                    <div className="stat-value">{dollars(o.revenue.polarCents)}</div>
+                    <div className="stat-change">Across the billed months shown</div>
+                  </div>
+                  <div>
                     <div className="stat-label">Month to date</div>
                     <div className="stat-value">{dollars(o.revenue.monthToDateCents)}</div>
                     <div className="stat-change">Estimate from metered usage</div>
@@ -100,7 +105,7 @@ export default function AdminOverviewPage() {
                     {o.revenue.months.map((m) => (
                       <li key={m.month} className={styles.listItem}>
                         <span className={styles.secondary}>{m.month}</span>
-                        <span>{dollars(m.cents)}</span>
+                        <span>{dollars(m.cents)} <span className={styles.muted}>(Polar {dollars(m.polarCents)} · invoices {dollars(m.invoiceCents)})</span></span>
                       </li>
                     ))}
                   </ul>

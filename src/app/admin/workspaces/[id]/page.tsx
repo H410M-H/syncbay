@@ -211,7 +211,19 @@ export default function AdminWorkspacePage({ params }: { params: Promise<{ id: s
 
           <DatabasesSection workspace={w} />
 
-          {w.billing && <BillingSection billing={w.billing} />}
+          {w.billing && (
+            <BillingSection
+              billing={w.billing}
+              workspaceId={w.id}
+              slug={w.slug}
+              canAdjust={staff.can("billing.credit.adjust")}
+              canAssign={staff.can("billing.plan.assign")}
+              canRefund={staff.can("billing.refund")}
+              canSpendCap={staff.can("workspace.spend_cap.set")}
+              onChanged={refresh}
+              push={push}
+            />
+          )}
           {w.usage && <UsageSection usage={w.usage} />}
 
           <section className={`card ${styles.section}`} aria-labelledby="reports-title">
@@ -518,13 +530,83 @@ function DatabasesSection({ workspace }: { workspace: Workspace }) {
   );
 }
 
-function BillingSection({ billing }: { billing: NonNullable<Workspace["billing"]> }) {
+function BillingSection({
+  billing,
+  workspaceId,
+  slug,
+  canAdjust,
+  canAssign,
+  canRefund,
+  canSpendCap,
+  onChanged,
+  push,
+}: {
+  billing: NonNullable<Workspace["billing"]>;
+  workspaceId: string;
+  slug: string;
+  canAdjust: boolean;
+  canAssign: boolean;
+  canRefund: boolean;
+  canSpendCap: boolean;
+  onChanged: () => Promise<void>;
+  push: (tone: "success" | "error" | "info", message: string) => void;
+}) {
+  const adjustCredits = trpc.admin.adjustCredits.useMutation();
+  const assignPlan = trpc.admin.assignPlan.useMutation();
+  const revokePlan = trpc.admin.revokePlan.useMutation();
+  const setSpendCap = trpc.admin.setSpendCap.useMutation();
+  const refundOrder = trpc.admin.refundPolarOrder.useMutation();
+  const [adjustDollars, setAdjustDollars] = useState("");
+  const [adjustReason, setAdjustReason] = useState("");
+  const [planKey, setPlanKey] = useState<"hobby" | "pro" | "max" | "team" | "enterprise">("enterprise");
+  const [planExpiry, setPlanExpiry] = useState("");
+  const [planReason, setPlanReason] = useState("");
+  const [capDollars, setCapDollars] = useState("");
+  const [capReason, setCapReason] = useState("");
+  const [refundReason, setRefundReason] = useState("");
+  const [refundConfirm, setRefundConfirm] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const run = async (key: string, fn: () => Promise<string>) => {
+    setBusy(key);
+    try {
+      push("success", await fn());
+      await onChanged();
+    } catch (err) {
+      push("error", (err as Error)?.message || "Billing action failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const reasonOk = (r: string) => r.trim().length >= 8;
+  const field = { display: "flex", gap: "8px", flexWrap: "wrap" as const, alignItems: "center", marginBottom: "12px" };
+
   return (
     <section className={`card ${styles.section}`} aria-labelledby="billing-title">
       <h2 id="billing-title" className={styles.sectionTitle}>
-        Billing
+        Billing (Polar)
       </h2>
       <div className={styles.statGrid}>
+        <div>
+          <div className="stat-label">Effective plan</div>
+          <div style={{ fontSize: "1.25rem", fontWeight: 700 }}>
+            {billing.effectivePlanKey}
+            {billing.manualPlanKey ? ` (staff-assigned ${billing.manualPlanKey}${billing.manualPlanExpiresAt ? ` until ${formatDate(billing.manualPlanExpiresAt)}` : ""})` : ""}
+          </div>
+          <div className={styles.muted}>
+            Subscription: {billing.subscriptionPlanKey ?? "—"} · {billing.subscriptionStatus ?? "none"}
+            {billing.subscriptionInterval ? ` · ${billing.subscriptionInterval}` : ""}
+            {billing.subscriptionCancelAtPeriodEnd ? " · cancels at period end" : ""}
+            {billing.subscriptionCurrentPeriodEnd ? ` · period ends ${formatDate(billing.subscriptionCurrentPeriodEnd)}` : ""}
+          </div>
+          {billing.servicesStopped && (
+            <div style={{ color: "#f87171" }}>
+              Past due — services stopped; retained plan {billing.retainedPlanKey ?? "—"}
+              {billing.graceEndsAt ? `, grace ends ${formatDate(billing.graceEndsAt)}` : ""}
+              {billing.downgradeDue ? " (downgrade to Free due)" : ""}
+            </div>
+          )}
+        </div>
         <div>
           <div className="stat-label">Credit balance</div>
           <div style={{ fontSize: "1.25rem", fontWeight: 700 }}>{dollars(billing.creditBalanceCents)}</div>
@@ -535,45 +617,131 @@ function BillingSection({ billing }: { billing: NonNullable<Workspace["billing"]
           {billing.spendCapReachedAt && <div className="stat-change" style={{ color: "#f87171" }}>Reached {formatDate(billing.spendCapReachedAt)}</div>}
         </div>
         <div>
-          <div className="stat-label">Stripe customer</div>
-          <div className={styles.mono}>{billing.stripeCustomerId ?? "—"}</div>
+          <div className="stat-label">Polar customer / subscription</div>
+          <div className={styles.mono}>{billing.polarCustomerId ?? "—"}</div>
+          <div className={styles.mono}>{billing.polarSubscriptionId ?? "—"}</div>
+          {billing.stripeCustomerId && <div className={styles.muted}>Legacy Stripe customer: {billing.stripeCustomerId}</div>}
         </div>
       </div>
 
-      <h3 style={{ fontSize: "0.875rem", margin: "0 0 8px" }}>Payment methods</h3>
-      {billing.paymentMethods.length === 0 ? (
-        <p className={styles.muted} style={{ marginBottom: "12px" }}>
-          No saved cards.
-        </p>
-      ) : (
-        <ul className={styles.list} style={{ marginBottom: "12px" }}>
-          {billing.paymentMethods.map((pm, i) => (
-            <li key={`${pm.last4}-${i}`} className={styles.listItem}>
-              <span>
-                {pm.brand} •••• {pm.last4}
-                {pm.isDefault ? " · default" : ""}
-              </span>
-              <span className={styles.muted}>
-                expires {String(pm.expMonth).padStart(2, "0")}/{pm.expYear}
-              </span>
-            </li>
-          ))}
-        </ul>
+      {canAdjust && (
+        <form style={field} onSubmit={(e) => { e.preventDefault(); void run("adjust", async () => {
+          const res = await adjustCredits.mutateAsync({ workspaceId, amountCents: Math.round(Number(adjustDollars) * 100), reason: adjustReason });
+          return `Credits adjusted; new balance ${dollars(res.creditBalanceCents)}`;
+        }); }}>
+          <strong style={{ fontSize: "0.875rem" }}>Adjust credits ($, signed)</strong>
+          <input className="input" style={{ width: "110px" }} inputMode="decimal" placeholder="25 or -10" value={adjustDollars} onChange={(e) => setAdjustDollars(e.target.value)} required />
+          <input className="input" style={{ flex: "1 1 220px" }} placeholder="Reason (min 8 chars, audited)" value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} required />
+          <button type="submit" className="btn btn-secondary btn-sm" disabled={busy !== null || !reasonOk(adjustReason) || !Number(adjustDollars)}>
+            {busy === "adjust" ? "Adjusting…" : "Adjust"}
+          </button>
+        </form>
       )}
 
-      <h3 style={{ fontSize: "0.875rem", margin: "0 0 8px" }}>Invoices</h3>
+      {canAssign && (
+        <form style={field} onSubmit={(e) => { e.preventDefault(); void run("assign", async () => {
+          await assignPlan.mutateAsync({ workspaceId, planKey, expiresAt: planExpiry ? new Date(planExpiry) : null, reason: planReason });
+          return `Manual plan assigned: ${planKey} (no credits granted, Polar subscription unchanged)`;
+        }); }}>
+          <strong style={{ fontSize: "0.875rem" }}>Assign plan (Enterprise/comp)</strong>
+          <select className="input" style={{ width: "140px" }} value={planKey} onChange={(e) => setPlanKey(e.target.value as typeof planKey)}>
+            {["hobby", "pro", "max", "team", "enterprise"].map((k) => <option key={k} value={k}>{k}</option>)}
+          </select>
+          <input className="input" style={{ width: "170px" }} type="date" aria-label="Expiry (optional)" value={planExpiry} onChange={(e) => setPlanExpiry(e.target.value)} />
+          <input className="input" style={{ flex: "1 1 220px" }} placeholder="Reason (min 8 chars, audited)" value={planReason} onChange={(e) => setPlanReason(e.target.value)} required />
+          <button type="submit" className="btn btn-secondary btn-sm" disabled={busy !== null || !reasonOk(planReason)}>
+            {busy === "assign" ? "Assigning…" : "Assign"}
+          </button>
+          {billing.manualPlanKey && (
+            <button type="button" className="btn btn-ghost btn-sm" disabled={busy !== null || !reasonOk(planReason)}
+              onClick={() => void run("revoke", async () => {
+                await revokePlan.mutateAsync({ workspaceId, reason: planReason });
+                return "Manual plan revoked";
+              })}>
+              {busy === "revoke" ? "Revoking…" : "Revoke manual plan"}
+            </button>
+          )}
+        </form>
+      )}
+
+      {canSpendCap && (
+        <form style={field} onSubmit={(e) => { e.preventDefault(); void run("cap", async () => {
+          const res = await setSpendCap.mutateAsync({
+            workspaceId,
+            spendingCapCents: capDollars.trim() === "" ? null : Math.round(Number(capDollars) * 100),
+            reason: capReason,
+          });
+          return res.spendingCapCents === null ? "Spending cap cleared" : `Spending cap set to ${dollars(res.spendingCapCents)}`;
+        }); }}>
+          <strong style={{ fontSize: "0.875rem" }}>Spending cap ($/mo, blank = none)</strong>
+          <input className="input" style={{ width: "110px" }} inputMode="decimal" placeholder="None" value={capDollars} onChange={(e) => setCapDollars(e.target.value)} />
+          <input className="input" style={{ flex: "1 1 220px" }} placeholder="Reason (min 8 chars, audited)" value={capReason} onChange={(e) => setCapReason(e.target.value)} required />
+          <button type="submit" className="btn btn-secondary btn-sm" disabled={busy !== null || !reasonOk(capReason)}>
+            {busy === "cap" ? "Saving…" : "Set cap"}
+          </button>
+        </form>
+      )}
+
+      <h3 style={{ fontSize: "0.875rem", margin: "0 0 8px" }}>Credit transactions</h3>
+      {billing.creditTransactions.length === 0 ? (
+        <p className={styles.muted} style={{ marginBottom: "12px" }}>No credit transactions.</p>
+      ) : (
+        <div className="table-wrapper" style={{ marginBottom: "12px" }}>
+          <table>
+            <thead>
+              <tr><th scope="col">When</th><th scope="col">Kind</th><th scope="col">Plan/pack</th><th scope="col">Amount</th><th scope="col">Credits</th><th scope="col">Status</th><th scope="col">Polar order</th>{canRefund && <th scope="col">Refund</th>}</tr>
+            </thead>
+            <tbody>
+              {billing.creditTransactions.map((tx) => (
+                <tr key={tx.id}>
+                  <td>{formatDateTime(tx.createdAt)}</td>
+                  <td>{tx.kind}</td>
+                  <td>{tx.planKey ? `${tx.planKey}${tx.billingInterval ? `/${tx.billingInterval}` : ""}` : tx.packKey ?? "—"}</td>
+                  <td>{dollars(tx.amountCents)}</td>
+                  <td>{dollars(tx.creditsAdded)}{tx.refundedCredits ? ` (−${dollars(tx.refundedCredits)} refunded)` : ""}</td>
+                  <td>{tx.status}</td>
+                  <td className={styles.mono}>{tx.polarOrderId ?? "—"}</td>
+                  {canRefund && (
+                    <td>
+                      {tx.polarOrderId && tx.status !== "REFUNDED" && tx.amountCents > 0 ? (
+                        <button type="button" className="btn btn-ghost btn-sm"
+                          disabled={busy !== null || !reasonOk(refundReason) || refundConfirm !== slug}
+                          title="Fill the refund reason and type the workspace slug below first"
+                          onClick={() => void run(`refund-${tx.id}`, async () => {
+                            const res = await refundOrder.mutateAsync({
+                              workspaceId, creditTransactionId: tx.id,
+                              amountCents: tx.amountCents, reason: refundReason, confirm: refundConfirm,
+                            });
+                            return res.message;
+                          })}>
+                          {busy === `refund-${tx.id}` ? "Refunding…" : `Refund ${dollars(tx.amountCents)}`}
+                        </button>
+                      ) : "—"}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {canRefund && (
+        <div style={field}>
+          <strong style={{ fontSize: "0.875rem" }}>Refund via Polar</strong>
+          <input className="input" style={{ flex: "1 1 220px" }} placeholder="Refund reason (min 8 chars, audited)" value={refundReason} onChange={(e) => setRefundReason(e.target.value)} />
+          <input className="input" style={{ width: "200px" }} placeholder={`Type ${slug} to confirm`} value={refundConfirm} onChange={(e) => setRefundConfirm(e.target.value)} />
+          <span className={styles.muted}>Full-order refund; credits reverse on the Polar webhook.</span>
+        </div>
+      )}
+
+      <h3 style={{ fontSize: "0.875rem", margin: "0 0 8px" }}>Usage invoices</h3>
       {billing.invoices.length === 0 ? (
         <p className={styles.muted}>No invoices.</p>
       ) : (
         <div className="table-wrapper">
           <table>
             <thead>
-              <tr>
-                <th scope="col">Period</th>
-                <th scope="col">Amount</th>
-                <th scope="col">Status</th>
-                <th scope="col">Document</th>
-              </tr>
+              <tr><th scope="col">Period</th><th scope="col">Amount</th><th scope="col">Status</th><th scope="col">Document</th></tr>
             </thead>
             <tbody>
               {billing.invoices.map((inv) => (
@@ -583,15 +751,7 @@ function BillingSection({ billing }: { billing: NonNullable<Workspace["billing"]
                   <td>
                     <span className={inv.status === "PAID" ? "badge badge-active" : inv.status === "PAST_DUE" ? "badge badge-failed" : "badge badge-queued"}>{humanize(inv.status)}</span>
                   </td>
-                  <td>
-                    {inv.pdfUrl ? (
-                      <a href={inv.pdfUrl} target="_blank" rel="noopener noreferrer">
-                        View
-                      </a>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
+                  <td>{inv.pdfUrl ? <a href={inv.pdfUrl} target="_blank" rel="noopener noreferrer">View</a> : "—"}</td>
                 </tr>
               ))}
             </tbody>
