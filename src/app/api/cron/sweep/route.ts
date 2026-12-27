@@ -7,8 +7,6 @@ import { purgeOldSamples } from "@/lib/telemetry/metrics-sampler";
 import { purgeOldTraffic } from "@/lib/telemetry/traffic-sampler";
 import { runMonthlyInvoicingIfDue } from "@/lib/billing/invoicing";
 import { runPastDueDunning } from "@/lib/billing/dunning";
-import { runPastDueDunning } from "@/lib/billing/dunning";
-import { runPastDueDunning } from "@/lib/billing/dunning";
 import { runDatabaseBackups } from "@/lib/database/backup";
 
 export const dynamic = "force-dynamic";
@@ -41,14 +39,6 @@ export async function GET(req: NextRequest) {
   const usage = await step(() => writeUsageRecords());
   const spendingCaps = await step(() => enforceSpendingCaps());
   const invoicing = await step(() => runMonthlyInvoicingIfDue(now));
-  // Past-due dunning (daily notify in 10-day grace, downgrade after grace).
-  // Also exposed as /api/cron/dunning for a daily EventBridge schedule;
-  // the once-per-day marker makes this 15-minute invocation idempotent.
-  const dunning = await step(() => runPastDueDunning({ now }));
-  // Past-due dunning (daily notify in 10-day grace, downgrade after grace).
-  // Also exposed as /api/cron/dunning for a daily EventBridge schedule;
-  // the once-per-day marker makes this 15-minute invocation idempotent.
-  const dunning = await step(() => runPastDueDunning({ now }));
   // Past-due dunning (daily notify in 10-day grace, downgrade after grace).
   // Also exposed as /api/cron/dunning for a daily EventBridge schedule;
   // the once-per-day marker makes this 15-minute invocation idempotent.
