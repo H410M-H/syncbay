@@ -46,7 +46,7 @@ export function LegalDocument({
         </nav>
       </div>
 
-      <main className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
+      <main id="main-content" className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
         {/* Mobile legal tabs */}
         <div className="flex md:hidden flex-wrap gap-2 mb-8">
           {LEGAL_NAV.map((item) => {

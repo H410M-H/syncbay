@@ -1,4 +1,5 @@
 import { MetadataRoute } from "next";
+import { competitors } from "@/components/marketing/compare-data";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl =
@@ -56,6 +57,24 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "weekly",
       priority: 0.8,
     },
+    {
+      url: `${baseUrl}/changelog`,
+      lastModified,
+      changeFrequency: "weekly",
+      priority: 0.8,
+    },
+    {
+      url: `${baseUrl}/trust`,
+      lastModified,
+      changeFrequency: "monthly",
+      priority: 0.7,
+    },
+    ...competitors.map((competitor) => ({
+      url: `${baseUrl}/compare/${competitor.slug}`,
+      lastModified,
+      changeFrequency: "weekly" as const,
+      priority: 0.75,
+    })),
     {
       url: `${baseUrl}/report-abuse`,
       lastModified,

@@ -22,21 +22,11 @@ export const metadata: Metadata = {
     description:
       "One rate card for compute, memory and egress, invoiced monthly. Set a spending cap: email at 80%, services pause at 100%.",
     url: "https://www.syncbay.app/pricing",
-    images: [
-      {
-        url: "https://www.syncbay.app/og-image.png",
-        width: 1200,
-        height: 630,
-        alt: "Syncbay Usage Pricing",
-        type: "image/png",
-      },
-    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "Syncbay Pricing — Usage-Based, No Per-Seat Fees",
     description: "Compute, memory and egress from one rate card, with a spending cap you set.",
-    images: ["https://www.syncbay.app/og-image.png"],
   },
 };
 

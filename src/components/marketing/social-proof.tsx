@@ -53,6 +53,47 @@ const FACTS: Fact[] = [
   },
 ];
 
+/**
+ * Customer testimonials, with permission. Empty until a real customer
+ * agrees to be quoted — the section below renders an honest empty state
+ * rather than invented quotes, names or logos.
+ */
+interface Testimonial {
+  quote: string;
+  name: string;
+  role: string;
+  href?: string;
+}
+const TESTIMONIALS: Testimonial[] = [];
+
+/** Verifiable, checkable proof — each item links to the thing itself. */
+const PROOF_LINKS = [
+  {
+    title: "Our own portfolio runs on Syncbay",
+    detail: "The builder's portfolio site, deployed as a Syncbay service.",
+    href: "https://web-production.syncbay.app",
+    label: "web-production.syncbay.app ↗",
+  },
+  {
+    title: "Built in public",
+    detail: "The roadmap and changelog list what shipped and what is planned, transcribed from the repository.",
+    href: "/changelog",
+    label: "Read the changelog →",
+  },
+  {
+    title: "Live platform status",
+    detail: "Measured checks only; unmonitored systems are labelled as such instead of given invented uptime numbers.",
+    href: "/status",
+    label: "Check status →",
+  },
+  {
+    title: "Open-source templates",
+    detail: "Nine starter apps on GitHub, each declaring its databases in syncbay.json. Read the code before you deploy.",
+    href: "https://github.com/MSNS-DEV",
+    label: "github.com/MSNS-DEV ↗",
+  },
+];
+
 // Product constants (see CLAUDE.md), not measurements.
 const METRICS = [
   { value: "120 s", label: "Start-up Window", desc: "Time a new instance has to become healthy" },
@@ -161,6 +202,77 @@ export function SocialProof() {
             </div>
           </TiltCard>
         ))}
+      </div>
+
+      {/* Verifiable proof, linked to the thing itself */}
+      <div className="mt-16">
+        <h3 className="text-center text-2xl font-black text-white tracking-tight mb-8">
+          Don&apos;t take our word for it — check
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {PROOF_LINKS.map((item) => (
+            <div
+              key={item.title}
+              className="p-6 rounded-3xl"
+              style={{
+                background: "rgba(15, 15, 30, 0.14)",
+                border: "1px solid rgba(6, 182, 212, 0.25)",
+              }}
+            >
+              <h4 className="text-sm font-black text-white mb-2">{item.title}</h4>
+              <p className="text-xs font-medium leading-relaxed text-slate-400 mb-4">{item.detail}</p>
+              <a href={item.href} className="text-xs font-bold text-cyan-400 hover:text-white transition-colors">
+                {item.label}
+              </a>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Testimonials: real quotes only, with permission */}
+      <div className="mt-16">
+        {TESTIMONIALS.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+            {TESTIMONIALS.map((t) => (
+              <figure
+                key={t.name}
+                className="p-8 rounded-3xl"
+                style={{
+                  background: "rgba(15, 15, 30, 0.14)",
+                  border: "1px solid rgba(255, 255, 255, 0.08)",
+                }}
+              >
+                <blockquote className="text-sm sm:text-base font-medium leading-relaxed text-slate-200 mb-6">
+                  “{t.quote}”
+                </blockquote>
+                <figcaption className="text-sm font-black text-white">
+                  {t.name} <span className="font-medium text-slate-400">· {t.role}</span>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        ) : (
+          <div
+            className="p-8 rounded-3xl text-center max-w-3xl mx-auto"
+            style={{
+              background: "rgba(15, 15, 30, 0.14)",
+              border: "1px dashed rgba(6, 182, 212, 0.4)",
+            }}
+          >
+            <h3 className="text-lg font-black text-white mb-2">No customer testimonials yet</h3>
+            <p className="text-sm font-medium leading-relaxed text-slate-400">
+              Syncbay is new, and we would rather leave this space empty than fill it with invented
+              quotes or logos. Running something on Syncbay?{" "}
+              <a
+                href="mailto:support@syncbay.app?subject=Testimonial"
+                className="font-bold text-cyan-400 hover:text-white"
+              >
+                Tell us about it
+              </a>{" "}
+              — with your permission, your words will go here, attributed to you.
+            </p>
+          </div>
+        )}
       </div>
     </section>
   );

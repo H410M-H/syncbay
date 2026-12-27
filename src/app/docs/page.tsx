@@ -430,7 +430,7 @@ export default function DocsPage() {
           {query ? <div className="docs-results">{results.map((topic) => <button key={topic.id} type="button" onClick={() => navigate(topic.id)}><strong>{topic.title}</strong><span>{topic.group}</span></button>)}{results.length === 0 && <p>No matching guides.</p>}</div> : sections.map((section) => <div className="docs-nav-group" key={section.group}><p>{section.group}</p>{section.items.map(([id, title]) => <button key={id} type="button" className={id === activeId ? "is-active" : ""} onClick={() => navigate(id)}>{title}</button>)}</div>)}
           <div className="docs-sidebar-footer"><span>API</span><a href="/api/v1/openapi.json" target="_blank" rel="noreferrer">OpenAPI spec ↗</a><span>Questions</span><a href="mailto:support@syncbay.app">support@syncbay.app ↗</a></div>
         </aside>
-        <main className="docs-main">
+        <main id="main-content" className="docs-main">
           <button type="button" onClick={() => setMobileOpen(!mobileOpen)} className="docs-mobile-button" style={{marginBottom:"16px"}}>☰ Docs menu</button><div className="docs-breadcrumb">Docs <span>/</span> {page.eyebrow.split(" / ")[0]} <span>/</span> {page.title}</div>
           <article className="docs-article">
             <div className="docs-article-heading"><div><p className="docs-eyebrow">{page.eyebrow}</p><h1>{page.title}</h1><p className="docs-intro">{page.intro}</p></div><button type="button" className="docs-copy-link" onClick={() => navigator.clipboard?.writeText(window.location.href)}>Copy link</button></div>

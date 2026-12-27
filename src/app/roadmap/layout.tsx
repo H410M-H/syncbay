@@ -21,21 +21,11 @@ export const metadata: Metadata = {
     description:
       "What shipped in each release and what is planned next: backups, tenant isolation, more runners.",
     url: "https://www.syncbay.app/roadmap",
-    images: [
-      {
-        url: "https://www.syncbay.app/og-image.png",
-        width: 1200,
-        height: 630,
-        alt: "Syncbay Roadmap",
-        type: "image/png",
-      },
-    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "Syncbay Roadmap",
     description: "Release history, planned work and feature voting.",
-    images: ["https://www.syncbay.app/og-image.png"],
   },
 };
 
