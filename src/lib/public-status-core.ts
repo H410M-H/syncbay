@@ -32,9 +32,20 @@ export interface PublicStatusComponent {
   detail: string;
 }
 
+/**
+ * Interim external status page (Instatus), hosted off the control plane so it
+ * can stay reachable during a control-plane outage. Monitor configuration on
+ * that page is operator-verified separately; see
+ * docs/operations/status-and-sentry-phase-a.md. This URL is not a claim that
+ * any external monitor is currently polling us.
+ */
+export const EXTERNAL_STATUS_URL = "https://syncbay.instatus.com";
+
 export interface PublicStatus {
   checkedAt: string;
   overall: "operational" | "degraded" | "outage" | "partial";
+  /** Interim external status page (Instatus); see EXTERNAL_STATUS_URL. */
+  externalStatusUrl: string;
   components: PublicStatusComponent[];
 }
 
@@ -140,6 +151,6 @@ export function buildPublicStatus(signals: StatusSignals, checkedAt: Date): Publ
         ? "partial"
         : "operational";
 
-  return { checkedAt: checkedAt.toISOString(), overall, components };
+  return { checkedAt: checkedAt.toISOString(), overall, externalStatusUrl: EXTERNAL_STATUS_URL, components };
 }
 

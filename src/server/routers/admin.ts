@@ -16,6 +16,7 @@ import { restoreService, setUserSuspended, suspendWorkspace, takedownService, un
 import { billingPeriodStart, workspaceUsageTotals } from "@/lib/usage/metering";
 import { priceUsage } from "@/lib/billing/pricing";
 import { checkRunnerHealth, getRunnerConfigStatus } from "@/lib/orchestrator/runner-config";
+import * as Sentry from "@sentry/nextjs";
 
 const reasonField = z.string().max(1000).optional();
 const confirmField = z.string().max(200).optional();
@@ -130,6 +131,37 @@ export const adminRouter = createTRPCRouter({
       })),
     };
   }),
+
+
+  /**
+   * Sentry ingestion proof: capture one clearly tagged test exception, only
+   * when a SUPER_ADMIN/ADMIN explicitly invokes this with a reason (audited).
+   * There is deliberately no public error-trigger endpoint. Returns the
+   * Sentry event id (never the DSN) so the operator can find the event in
+   * Sentry and confirm ingestion; a null eventId means Sentry is disabled
+   * (no DSN in this environment) or the event was dropped before send.
+   * Runbook: docs/operations/status-and-sentry-phase-a.md.
+   */
+  sentryTestEvent: staffProcedure("ops.sentry_test")
+    .input(z.object({ reason: reasonField }))
+    .mutation(async ({ ctx }) => {
+      const dsnConfigured = Boolean(process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN);
+      const triggeredAt = new Date().toISOString();
+      const eventId =
+        Sentry.captureException(new Error("Syncbay Sentry ingestion test (staff-triggered)"), {
+          tags: { syncbay_test: "sentry-ingestion", source: "admin.sentryTestEvent" },
+          extra: { triggeredAt },
+        }) || null;
+      // Flush before responding so a serverless freeze cannot lose the event.
+      const flushed = await Sentry.flush(2000).catch(() => false);
+      await ctx.staff.audit({
+        action: "ops.sentry_test",
+        outcome: eventId ? "ALLOWED" : "FAILED",
+        targetType: "sentry",
+        metadata: { eventId, dsnConfigured, flushed },
+      });
+      return { eventId, dsnConfigured, flushed, triggeredAt };
+    }),
 
   /** Recent activity across the platform: customer audit events, deployments, sign-ups and staff actions. */
   activity: staffProcedure("ops.read")

@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { buildPublicStatus, type StatusSignals } from "../src/lib/public-status-core";
+import { buildPublicStatus, EXTERNAL_STATUS_URL, type StatusSignals } from "../src/lib/public-status-core";
 
 const base: StatusSignals = {
   dbOk: true,
@@ -19,6 +19,9 @@ assert.equal(status.overall, "operational");
 assert.equal(byId(status, "managed-databases").state, "not_monitored");
 assert.equal(byId(status, "scheduled-jobs").state, "not_monitored");
 assert.equal(byId(status, "cloudflare-edge").state, "not_monitored");
+// Interim external status page is exposed honestly, as a link only.
+assert.equal(EXTERNAL_STATUS_URL, "https://syncbay.instatus.com");
+assert.equal(status.externalStatusUrl, EXTERNAL_STATUS_URL);
 
 // No probe data is unknown, never a fabricated perfect score.
 status = buildPublicStatus({ ...base, appProbeAgeMinutes: null, failingApps: null }, now);

@@ -69,8 +69,8 @@ restarted); never change the 3D background (`GlobalSpaceBackground`); no
 ### Phase A — Trust and activation (now)
 - [ ] Live Polar production checkout + refund proof (explicit approval first)
 - [x] Sentry SDK merged as interim error tracking (PR #69; DSN wired in Vercel, redeployed)
-- [ ] Confirm Sentry test-error ingestion (add a guarded test trigger or wait for first real error)
-- [ ] Verify Instatus health monitor path; decide `status.syncbay.app` custom domain
+- [ ] Confirm Sentry test-error ingestion (guarded staff trigger `admin.sentryTestEvent` added; operator must invoke it and find the event in Sentry — see docs/operations/status-and-sentry-phase-a.md)
+- [ ] Verify Instatus health monitor path; decide `status.syncbay.app` custom domain (options + exact monitor target in docs/operations/status-and-sentry-phase-a.md; /status and /api/status now link `syncbay.instatus.com`)
 - [ ] Re-check Vercel Function Storage after retention cleanup; escalate if still ~7.4 GB
 - [ ] Tighten RDS security group (remove broad 5432 ingress where possible)
 - [ ] Security cleanup: rotate exposed credentials, GitHub Actions → OIDC, remove legacy secrets after test
