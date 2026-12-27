@@ -40,7 +40,7 @@ flowchart LR
 | Auth | NextAuth v4: Google, GitHub (repo scope), email/password |
 | Data | Prisma 5, AWS RDS PostgreSQL (free-tier db.t4g.micro, us-east-1) |
 | Cron | `/api/cron/tick` + `/api/cron/sweep` (external scheduler; EventBridge in free-tier CDK plan) |
-| Observability / native services | Pulse/Errors/Logs/Cache/Workflows/Status being built native (Phases B–G); interim Instatus live + Sentry SDK merged (PR #69, DSN via env) |
+| Observability / native services | Pulse/Errors/Logs/Cache/Workflows/Status being built native (Phases B–G); interim Instatus live + Sentry SDK merged (PR #69, DSN wired in Vercel); AWS guardrails deployed (PRs #76/#78) |
 | Runner | Node 20 daemon (`runner/`): Docker, Nixpacks or native processes |
 | Ingress | Next.js proxy, edge service registry, runner HTTPS/Caddy (tunnel connector planned) |
 | Email | Resend + React Email |
@@ -137,7 +137,7 @@ Production deploys migrate automatically. The Vercel build command (`npm run ver
 | `RUNNER_DRIVER` | optional | `webhook`, `ssh`, `queue`, `local` or `mock` |
 | `RUNNER_URL` / `RUNNER_SECRET` | for remote compute | Runner daemon endpoint and HMAC secret |
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | interim/optional | Free Upstash account exists as backup; native Cache (Redis REST) is Phase E — see native-services plan |
-| `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN` | interim/optional | Sentry SDK merged (PR #69), PII-scrubbed, empty disables; native Errors is Phase C |
+| `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN` | interim/optional | Sentry SDK merged (PR #69), DSN wired in Vercel Production+Preview, PII-scrubbed, empty disables; native Errors is Phase C |
 | `NEXT_PUBLIC_POSTHOG_KEY` / `AXIOM_TOKEN` / `INNGEST_EVENT_KEY` / `INNGEST_SIGNING_KEY` | interim/optional | Free backup accounts only; native Pulse/Logs/Workflows are Phases D–F. Values only via Vercel env, never in code/chat |
 | `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ZONE_ID` / `CLOUDFLARE_TUNNEL_ID` | for custom domains and tunnels | Cloudflare API |
 | `NEXT_PUBLIC_APP_URL` | optional | Public base URL used in links and emails |
@@ -150,12 +150,13 @@ See [`ROADMAP.md`](./ROADMAP.md) (current state, phases, modules) and
 - [x] Core PaaS: deploy loop, hybrid runners, PR previews, managed DBs, staff console, health monitor, templates
 - [x] Vercel control plane + RDS + EC2 runner live; GitHub/Google sign-in; wildcard domains
 - [x] Polar credit billing proven in sandbox (live production pending explicit approval; Stripe dormant)
-- [x] Interim Sentry SDK merged (PR #69); native-services plan + reconstructed roadmap merged (PR #70)
-- [ ] Phase A: live Polar (approval), Sentry DSN live, security/OIDC cleanup, migration importers
+- [x] Interim Sentry SDK merged (PR #69, DSN wired); native-services plan + reconstructed roadmap merged (PR #70); PRD v1.6 (#71)
+- [x] AWS free-tier guardrails deployed (PRs #76/#78: budgets, anomaly, CloudTrail, Access Analyzer, DynamoDB cache, alarms, SNS confirmed); root MFA authenticator registered
+- [ ] Phase A: live Polar (approval), Sentry test-error confirmation, security/OIDC cleanup, migration importers
 - [ ] Phases B–G: Syncbay-native Status, Errors, Pulse Analytics, Logs, Cache, Workflows (N0–N6)
 - [ ] Phase H: multi-runner HA, sandbox builds, PKR/local payments, agency mode
 - [ ] Phase I: ClickHouse/multi-region/replay only when volume proves it
 
 Product requirements: PRD v1.6 [`docs/prd/Syncbay_PRD_v1_5.md`](./docs/prd/Syncbay_PRD_v1_5.md) (file name kept for link stability; Appendix E = native services).
-AWS free-tier plan: [`docs/operations/aws-implementation.md`](./docs/operations/aws-implementation.md)
+AWS free-tier audit + deployed guardrails: [`docs/operations/aws-free-tier-audit.md`](./docs/operations/aws-free-tier-audit.md); CDK plan: [`docs/operations/aws-implementation.md`](./docs/operations/aws-implementation.md)
 (merged, not deployed). Dec 14–18 Amplify/Aurora docs are migration history.

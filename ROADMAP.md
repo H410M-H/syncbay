@@ -15,9 +15,9 @@ restarted); never change the 3D background (`GlobalSpaceBackground`); no
 
 - **Control plane:** Next.js on Vercel (Hobby, project `syncbay`), `www.syncbay.app`
   primary, apex redirects to www, wildcard `*.syncbay.app` attached to the same
-  project. GitHub + Google sign-in live. Latest verified production build:
-  PR #68 (`ecec072`, Tailwind utilities installed, transparent-surface revert,
-  3D background untouched).
+  project. GitHub + Google sign-in live. Latest verified production build: `0da06fd` (PR #77 runner hardening;
+  PR #78 `d2087a7` is infra/docs-only, so production correctly stays on the
+  previous runtime build). PR #68 fixed the Tailwind/UI audit, 3D background untouched.
 - **Database:** AWS RDS PostgreSQL (free-tier `db.t4g.micro`, us-east-1),
   migrations run in the Vercel production build. The former Aurora cluster was
   lost with the closed SyncbayInc account and is **not** recreated.
@@ -32,10 +32,21 @@ restarted); never change the 3D background (`GlobalSpaceBackground`); no
   production is unproven** and needs explicit approval (production
   org/products/webhook/`POLAR_ENV=production`, real purchase + refund test).
 - **Interim external services (free, no card; backup until native modules land):**
-  Instatus status page live (`syncbay.instatus.com`), Sentry project `syncbay`
-  (SDK PR in flight), PostHog/Upstash/Axiom/Inngest accounts created; Umami is
+  Instatus status page live (`syncbay.instatus.com`), Sentry SDK merged
+  (PR #69) with DSN wired into Vercel Production+Preview and redeployed
+  (test-error ingestion still to confirm — no example route deployed),
+  PostHog/Upstash/Axiom/Inngest accounts created; Umami is
   assigned to **AegisPay**, not Syncbay. Better Stack signup was blocked
   ("temporarily unavailable"); Oracle Cloud is skipped (requires a card).
+- **AWS free-tier guardrails deployed (2026-12-27, PRs #76/#78):**
+  `SyncbayFreeGuardrails` stack CREATE_COMPLETE in account …6948 (us-east-1):
+  Budgets $1/$5/$20, anomaly subscription reusing the existing
+  `Default-Services-Monitor` (PR #78), CloudTrail + private audit S3,
+  Access Analyzer, DynamoDB `syncbay-cache` (5/5, TTL), 3 CloudWatch alarms
+  + dashboard, SNS topic with admin@syncbay.app confirmed. Root MFA is now
+  an authenticator app registered 2026-12-27. Detail:
+  [`docs/operations/aws-free-tier-audit.md`](./docs/operations/aws-free-tier-audit.md).
+  `SyncbayFreeTier` remains undeployed — reconcile/import first, never `cdk deploy --all`.
 - **Superseded:** AWS Amplify control plane, Aurora, ElastiCache, ECS/NLB/Global
   Accelerator runner fleet and Cloudflare DNS (Dec 14–18 era) are history, not
   current architecture. Their docs are kept as migration history and marked so.
@@ -57,7 +68,8 @@ restarted); never change the 3D background (`GlobalSpaceBackground`); no
 
 ### Phase A — Trust and activation (now)
 - [ ] Live Polar production checkout + refund proof (explicit approval first)
-- [ ] Sentry SDK merged as interim error tracking (DSN via Vercel env, never in code/chat)
+- [x] Sentry SDK merged as interim error tracking (PR #69; DSN wired in Vercel, redeployed)
+- [ ] Confirm Sentry test-error ingestion (add a guarded test trigger or wait for first real error)
 - [ ] Verify Instatus health monitor path; decide `status.syncbay.app` custom domain
 - [ ] Re-check Vercel Function Storage after retention cleanup; escalate if still ~7.4 GB
 - [ ] Tighten RDS security group (remove broad 5432 ingress where possible)
@@ -120,7 +132,11 @@ Detail: [`docs/strategy/native-services.md`](./docs/strategy/native-services.md)
   (PRs #58–#60), competitor/compare pages (#41/#49/#67), dashboard UX (#56),
   build-speed work (#45/#48), customer proxy/CSP fixes (#51–#55), UI audit +
   Tailwind fix (#68), free-tool setup (Instatus live, Sentry/PostHog/Upstash/
-  Axiom/Inngest accounts, Umami→AegisPay), native-services plan adopted.
+  Axiom/Inngest accounts, Umami→AegisPay), native-services plan adopted
+  (#70), PRD v1.6 + README (#71), Dependabot glob fix (#73), AWS free-tier
+  audit + guardrails deployed (#76, anomaly-monitor reuse #78), runner
+  container hardening (#77), Sentry DSN wired + redeployed, root MFA
+  authenticator registered.
 
 ## Tech debt
 - [ ] React Compiler advisories (`react-hooks/set-state-in-effect`, `preserve-manual-memoization`) downgraded to warnings in `eslint.config.mjs`

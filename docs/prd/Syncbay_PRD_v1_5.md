@@ -3,7 +3,7 @@
 **Version 1.6 · 27 December 2026 · MSNS-DEV** (file name kept as `Syncbay_PRD_v1_5.md` for link stability)
 Supersedes *Portway PRD v0.1* (2 September 2026). The product was renamed **Syncbay** (`syncbay.app`).
 
-> **Current deployment note (2026-12-27, v1.6):** the control plane runs on **Vercel** (Hobby, `www.syncbay.app`, wildcard `*.syncbay.app` attached); the database is **AWS RDS PostgreSQL** (free-tier `db.t4g.micro`, us-east-1); builds/runtimes run on one **EC2 `t3.micro` runner** + Caddy (`runner.syncbay.app`). DNS nameservers are Vercel's. Billing is **Polar credits** (sandbox proven end to end; live production pending explicit approval; Stripe code dormant, unconfigured, card UI hidden). Analytics, errors, logs, cache, workflows and status are being built as **Syncbay-native services** (Appendix E, [`docs/strategy/native-services.md`](../strategy/native-services.md), ROADMAP Phases B–G/I); free external accounts (Instatus live, Sentry SDK merged in PR #69 as interim, PostHog/Upstash/Axiom/Inngest) are backup only until each native module passes acceptance, and **Umami belongs to AegisPay**, not Syncbay. The Dec 14–18 Amplify/Aurora/ElastiCache/ECS/NLB era is superseded history ([`docs/operations/aws-migration.md`](../operations/aws-migration.md)). Current state, phases and modules: [`ROADMAP.md`](../../ROADMAP.md). Guardrails: free Vercel/AWS only (no paid resource without explicit approval), merging/production/AWS changes need explicit approval, never change the 3D background, no cheapest claim without evidence.
+> **Current deployment note (2026-12-27, v1.6):** the control plane runs on **Vercel** (Hobby, `www.syncbay.app`, wildcard `*.syncbay.app` attached); the database is **AWS RDS PostgreSQL** (free-tier `db.t4g.micro`, us-east-1); builds/runtimes run on one **EC2 `t3.micro` runner** + Caddy (`runner.syncbay.app`). DNS nameservers are Vercel's. Billing is **Polar credits** (sandbox proven end to end; live production pending explicit approval; Stripe code dormant, unconfigured, card UI hidden). Analytics, errors, logs, cache, workflows and status are being built as **Syncbay-native services** (Appendix E, [`docs/strategy/native-services.md`](../strategy/native-services.md), ROADMAP Phases B–G/I); free external accounts (Instatus live, Sentry SDK merged in PR #69 with DSN wired in Vercel as interim, PostHog/Upstash/Axiom/Inngest) are backup only until each native module passes acceptance, and **Umami belongs to AegisPay**, not Syncbay. The Dec 14–18 Amplify/Aurora/ElastiCache/ECS/NLB era is superseded history ([`docs/operations/aws-migration.md`](../operations/aws-migration.md)). AWS free-tier guardrails (`SyncbayFreeGuardrails`: budgets, anomaly detection reusing the existing monitor, CloudTrail, Access Analyzer, DynamoDB cache, alarms, SNS confirmed) are deployed (PRs #76/#78); root MFA is an authenticator app. Current state, phases and modules: [`ROADMAP.md`](../../ROADMAP.md). Guardrails: free Vercel/AWS only (no paid resource without explicit approval), merging/production/AWS changes need explicit approval, never change the 3D background, no cheapest claim without evidence.
 
 | Version | Date | Change |
 | --- | --- | --- |
@@ -380,7 +380,7 @@ quadrantChart
 | Accessibility | WCAG 2.2 AA on the dashboard | Not audited |
 | Native ingest (v1.6) | Quota + hard cap default ON, 50/80/100% warnings, **never silent-drop** (paused state visible + emailed) | Required from N0; interim vendors may drop at cap — native must not |
 | Native privacy (v1.6) | PII/secret scrub at ingest, cookieless analytics default, export + delete per tenant | Sentry interim SDK already scrubs (PR #69); no payment data in analytics/logs ever |
-| Cost guardrail (v1.6) | Free Vercel/AWS tiers only; no paid resource without explicit approval | Standing rule; RDS storage is first cost driver — tight retention defaults |
+| Cost guardrail (v1.6) | Free Vercel/AWS tiers only; no paid resource without explicit approval | Standing rule; `SyncbayFreeGuardrails` deployed 2026-12-27 (budgets $1/$5/$20, anomaly, CloudTrail, Access Analyzer, DynamoDB cache, alarms); RDS storage is first cost driver — tight retention defaults |
 
 ## 12. Roadmap
 
@@ -389,7 +389,7 @@ Authoritative roadmap: [`ROADMAP.md`](../../ROADMAP.md) (reconstructed
 
 | Phase | Theme | Exit criteria |
 |---|---|---|
-| A — Trust and activation (now) | Live Polar (approval), interim Sentry DSN live, Instatus verified, storage/security cleanup, migration importers, template gallery | First real credit purchase + refund proven; no exposed-credential debt |
+| A — Trust and activation (now) | Live Polar (approval), Sentry test-error ingestion confirmed, Instatus verified, AWS guardrails deployed (#76/#78), storage/security cleanup, migration importers, template gallery | First real credit purchase + refund proven; no exposed-credential debt |
 | B — Native foundation (N0) | Tenant keys, ingest gateway, quota/hard cap, event store + rollups | Ingest abuse-safe; paused-at-cap visible, never silent-drop |
 | C — Native Status + Errors (N1) | Monitors/incidents/static status; error SDK, grouping, source-map debug-ID, rollback from issue | Instatus/Sentry dependence replaceable |
 | D — Native Pulse Analytics (N2) | Cookieless tracker, events/goals/funnels, deployment markers | Activation funnel measured first-party |
