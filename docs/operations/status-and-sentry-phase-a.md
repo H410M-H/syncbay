@@ -5,7 +5,8 @@ merged (PR #69), the DSN is wired in Vercel Production + Preview (PR #80), and a
 guarded test trigger landed in PR #83,
 but no test event has been confirmed in Sentry. The Instatus page is live at
 `syncbay.instatus.com`, but its health monitor target has not been verified,
-and `status.syncbay.app` is undecided. This runbook is the exact operator
+and `status.syncbay.app` was approved on 2026-12-27 (option A below)
+pending an Instatus plan check — it is not live yet. This runbook is the exact operator
 procedure to close both. Tick the ROADMAP boxes only with the evidence named
 in "Completion criteria" — not on the basis of this document.
 
@@ -118,8 +119,13 @@ then flood the Sentry quota and fabricate error signal.
 
 ## 3. `status.syncbay.app` — decision options
 
-Undecided; owner decision. `/status` and `/api/status` already link the
-Instatus page, so none of these blocks Phase A.
+**Decision recorded 2026-12-27: option A approved** (CNAME to
+Instatus), pending confirmation that the current Instatus plan
+supports a custom domain. Until that plan check, the DNS record, and
+TLS are all verified, the live state remains option C
+(`syncbay.instatus.com` only) and `/status` code/links are unchanged.
+`/status` and `/api/status` already link the Instatus page, so none of
+these blocks Phase A.
 
 - **A. CNAME to Instatus (recommended if free on the current plan).**
   First confirm in the Instatus dashboard that the current plan supports a
