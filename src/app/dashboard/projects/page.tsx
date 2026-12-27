@@ -246,7 +246,7 @@ export default function ProjectsPage() {
                         width: "40px",
                         height: "40px",
                         flexShrink: 0,
-                        background: "var(--bg-overlay)",
+                        background: "rgba(15,15,31,0.14)",
                         borderRadius: "var(--radius-sm)",
                         border: "1px solid var(--border-subtle)",
                         display: "grid",

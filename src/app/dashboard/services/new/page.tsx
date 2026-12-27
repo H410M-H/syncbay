@@ -446,7 +446,7 @@ function NewServiceWizardContent() {
               alignItems: "flex-start",
               gap: "10px",
               padding: "12px",
-              background: "var(--bg-overlay)",
+              background: "rgba(15,15,31,0.14)",
               borderRadius: "var(--radius-md)",
               cursor: "pointer",
             }}

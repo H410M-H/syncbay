@@ -105,7 +105,7 @@ export function LandingFooter() {
       className="relative z-10 border-t pt-20 pb-12 px-4 sm:px-6 lg:px-8 text-xs"
       style={{
         borderTop: "1px solid rgba(6, 182, 212, 0.25)",
-        background: "linear-gradient(180deg, rgba(8, 8, 18, 0.95) 0%, rgba(4, 4, 10, 0.99) 100%)",
+        background: "transparent",
         color: "#94a3b8",
       }}
     >
@@ -170,7 +170,7 @@ export function LandingFooter() {
             <div
               className="p-6 sm:p-8 rounded-3xl"
               style={{
-                background: "rgba(18, 18, 36, 0.7)",
+                background: "rgba(18, 18, 36, 0.14)", WebkitBackdropFilter: "blur(16px)",
                 border: "1px solid rgba(6, 182, 212, 0.25)",
                 backdropFilter: "blur(16px)",
               }}
@@ -202,7 +202,7 @@ export function LandingFooter() {
                   rel="noreferrer"
                   className="flex-1 px-6 py-3 rounded-xl text-xs font-bold font-mono text-center text-white transition-all whitespace-nowrap"
                   style={{
-                    background: "rgba(8, 8, 18, 0.9)",
+                    background: "rgba(8, 8, 18, 0.14)",
                     border: "1px solid rgba(255, 255, 255, 0.15)",
                   }}
                 >
@@ -289,7 +289,7 @@ export function LandingFooter() {
         <div
           className="p-6 rounded-2xl"
           style={{
-            background: "rgba(12, 12, 26, 0.6)",
+            background: "rgba(12, 12, 26, 0.14)", backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)",
             border: "1px solid rgba(255, 255, 255, 0.06)",
           }}
         >

@@ -350,7 +350,7 @@ export default function BucketsPage() {
                 {/* S3 Credentials Box */}
                 <div
                   style={{
-                    background: "var(--bg-overlay)",
+                    background: "rgba(15,15,31,0.14)",
                     border: "1px solid var(--border-subtle)",
                     borderRadius: "var(--radius-sm)",
                     padding: "10px 14px",
@@ -495,7 +495,7 @@ export default function BucketsPage() {
                 style={{
                   marginTop: "16px",
                   padding: "12px",
-                  background: "var(--bg-overlay)",
+                  background: "rgba(15,15,31,0.14)",
                   borderRadius: "var(--radius-sm)",
                   border: "1px solid var(--border-subtle)",
                 }}

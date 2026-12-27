@@ -1139,7 +1139,7 @@ function ProjectConsoleContent() {
                       <div
                         style={{
                           padding: "10px 14px",
-                          background: "var(--bg-overlay)",
+                          background: "rgba(15,15,31,0.14)",
                           borderRadius: "var(--radius-sm)",
                           border: "1px solid var(--border-subtle)",
                           fontSize: "0.8125rem",
@@ -1295,7 +1295,7 @@ function ProjectConsoleContent() {
         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
           {/* Deployment Summary Header Card */}
           {activeDeployment && (
-            <div className="card" style={{ padding: "16px 20px", background: "var(--bg-elevated)", border: "1px solid var(--border-subtle)" }}>
+            <div className="card" style={{ padding: "16px 20px", background: "rgba(15,15,31,0.14)", border: "1px solid var(--border-subtle)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" }}>
@@ -1385,7 +1385,7 @@ function ProjectConsoleContent() {
               </p>
               <pre
                 style={{
-                  background: "#08080c",
+                  background: "rgba(15,15,31,0.16)",
                   color: "#f87171",
                   padding: "12px 14px",
                   borderRadius: "6px",
@@ -1410,7 +1410,7 @@ function ProjectConsoleContent() {
             <div
               style={{
                 padding: "12px 16px",
-                background: "var(--bg-elevated)",
+                background: "rgba(15,15,31,0.14)",
                 borderBottom: "1px solid var(--border-subtle)",
                 display: "flex",
                 justifyContent: "space-between",
@@ -1532,7 +1532,7 @@ function ProjectConsoleContent() {
             {/* Terminal Output Area */}
             <div
               style={{
-                background: "#08080c",
+                background: "rgba(15,15,31,0.16)",
                 padding: "16px",
                 height: "460px",
                 overflowY: "auto",
@@ -1685,7 +1685,7 @@ function ProjectConsoleContent() {
                 {liveMetric ? `${liveMetric.cpuPercent}%` : "—"}
               </div>
               <div className="stat-change">percent of one core</div>
-              <div style={{ width: "100%", height: "6px", background: "var(--bg-overlay)", borderRadius: "99px", marginTop: "8px", overflow: "hidden" }}>
+              <div style={{ width: "100%", height: "6px", background: "rgba(15,15,31,0.14)", borderRadius: "99px", marginTop: "8px", overflow: "hidden" }}>
                 <div style={{ width: `${liveMetric?.cpuPercent || 0}%`, height: "100%", background: "var(--brand-accent)" }} />
               </div>
             </div>
@@ -1700,7 +1700,7 @@ function ProjectConsoleContent() {
                   ? `of ${Math.round(liveMetric.memoryLimitMiB)} MB limit (${Math.round((liveMetric.memoryMiB / liveMetric.memoryLimitMiB) * 100)}%)`
                   : "No limit reported"}
               </div>
-              <div style={{ width: "100%", height: "6px", background: "var(--bg-overlay)", borderRadius: "99px", marginTop: "8px", overflow: "hidden" }}>
+              <div style={{ width: "100%", height: "6px", background: "rgba(15,15,31,0.14)", borderRadius: "99px", marginTop: "8px", overflow: "hidden" }}>
                 <div style={{ width: `${liveMetric?.memoryLimitMiB ? Math.min(100, (liveMetric.memoryMiB / liveMetric.memoryLimitMiB) * 100) : 0}%`, height: "100%", background: "var(--brand-primary)" }} />
               </div>
             </div>
@@ -1730,7 +1730,7 @@ function ProjectConsoleContent() {
                 style={{
                   width: "100%",
                   minHeight: "180px",
-                  background: "var(--bg-overlay)",
+                  background: "rgba(15,15,31,0.14)",
                   borderRadius: "var(--radius-md)",
                   display: "flex",
                   flexDirection: "column",
@@ -1765,7 +1765,7 @@ function ProjectConsoleContent() {
               style={{
                 width: "100%",
                 height: "220px",
-                background: "var(--bg-overlay)",
+                background: "rgba(15,15,31,0.14)",
                 borderRadius: "var(--radius-md)",
                 padding: "16px",
                 display: "flex",
@@ -1874,7 +1874,7 @@ function ProjectConsoleContent() {
                     key={db.id}
                     style={{
                       padding: "16px",
-                      background: "var(--bg-overlay)",
+                      background: "rgba(15,15,31,0.14)",
                       borderRadius: "var(--radius-md)",
                       border: "1px solid var(--border-subtle)",
                       display: "flex",
@@ -1950,7 +1950,7 @@ function ProjectConsoleContent() {
                     key={bucket.id}
                     style={{
                       padding: "16px",
-                      background: "var(--bg-overlay)",
+                      background: "rgba(15,15,31,0.14)",
                       borderRadius: "var(--radius-md)",
                       border: "1px solid var(--border-subtle)",
                       display: "flex",
@@ -2020,7 +2020,7 @@ function ProjectConsoleContent() {
                       key={vol.id}
                       style={{
                         padding: "16px",
-                        background: "var(--bg-overlay)",
+                        background: "rgba(15,15,31,0.14)",
                         borderRadius: "var(--radius-md)",
                         border: "1px solid var(--border-subtle)",
                         display: "flex",

@@ -262,7 +262,7 @@ export default async function ServicePreviewPage({
           <span
             style={{
               fontSize: "11px",
-              background: "#18181b",
+              background: "rgba(15,15,31,0.16)",
               border: "1px solid #27272a",
               padding: "2px 8px",
               borderRadius: "12px",
@@ -300,7 +300,7 @@ export default async function ServicePreviewPage({
         {/* Status Hero Card */}
         <div
           style={{
-            background: "#18181b",
+            background: "rgba(15,15,31,0.16)",
             border: "1px solid #27272a",
             borderRadius: "16px",
             padding: "32px",
@@ -379,7 +379,7 @@ export default async function ServicePreviewPage({
                 fontSize: "11px",
                 fontFamily: "monospace",
                 color: "#a1a1aa",
-                background: "#09090b",
+                background: "rgba(15,15,31,0.16)",
                 border: "1px solid #27272a",
                 padding: "3px 10px",
                 borderRadius: "6px",
@@ -416,7 +416,7 @@ export default async function ServicePreviewPage({
               display: "grid",
               gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
               gap: "14px",
-              background: "#09090b",
+              background: "rgba(15,15,31,0.16)",
               padding: "18px",
               borderRadius: "12px",
               border: "1px solid #27272a",
@@ -563,7 +563,7 @@ export default async function ServicePreviewPage({
         <div
           style={{
             marginTop: "24px",
-            background: "#09090b",
+            background: "rgba(15,15,31,0.16)",
             border: "1px solid #27272a",
             borderRadius: "14px",
             overflow: "hidden",
@@ -573,7 +573,7 @@ export default async function ServicePreviewPage({
           {/* Terminal Window Header */}
           <div
             style={{
-              background: "#18181b",
+              background: "rgba(15,15,31,0.16)",
               borderBottom: "1px solid #27272a",
               padding: "10px 16px",
               display: "flex",

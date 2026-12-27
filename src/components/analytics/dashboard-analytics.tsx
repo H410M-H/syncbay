@@ -245,7 +245,7 @@ export function DashboardAnalytics({ workspaces }: { workspaces: Array<{ id: str
           footer={
             cap ? (
               <div>
-                <div style={{ height: 6, background: "var(--bg-overlay)", borderRadius: 99, overflow: "hidden" }} aria-hidden="true">
+                <div style={{ height: 6, background: "rgba(15,15,31,0.14)", borderRadius: 99, overflow: "hidden" }} aria-hidden="true">
                   <div
                     style={{
                       width: `${Math.min(100, cap.capPercent ?? 0)}%`,

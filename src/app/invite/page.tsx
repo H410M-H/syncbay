@@ -136,7 +136,7 @@ function InviteContent() {
         <div
           style={{
             padding: "16px",
-            background: "var(--bg-overlay)",
+            background: "rgba(15,15,31,0.14)",
             borderRadius: "var(--radius-md)",
             border: "1px solid var(--border-subtle)",
             marginBottom: "24px",

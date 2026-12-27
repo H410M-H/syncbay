@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { BrandLogo } from "@/components/ui/brand-logo";
 
@@ -41,12 +42,21 @@ export function LandingNav() {
       .catch(() => null);
   }, []);
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMobileMenuOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
+  }, [mobileMenuOpen]);
+
   return (
     <header
       className="sticky top-0 z-50"
       style={{
         borderBottom: "1px solid rgba(6,182,212,0.25)",
-        background: "rgba(8,8,18,0.85)",
+        background: "rgba(8,8,18,0.18)",
         backdropFilter: "blur(20px) saturate(1.5)",
         WebkitBackdropFilter: "blur(20px) saturate(1.5)",
         boxShadow: "0 4px 30px rgba(0,0,0,0.5)",
@@ -106,7 +116,7 @@ export function LandingNav() {
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="flex items-center justify-center p-2 rounded-lg text-slate-300 hover:text-white"
-            style={{ minWidth: "44px", minHeight: "44px" }}
+            style={{ minWidth: "44px", minHeight: "44px", background: "transparent", border: "none", cursor: "pointer", color: "#e2e8f0" }}
             aria-label="Toggle navigation menu"
             aria-expanded={mobileMenuOpen}
           >
@@ -115,17 +125,20 @@ export function LandingNav() {
         </div>
       </div>
 
-      {mobileMenuOpen && (
+      {mobileMenuOpen && typeof document !== "undefined" && createPortal(
         <div
-          className="fixed inset-0 z-50 lg:hidden"
-          style={{ background: "rgba(0,0,0,0.8)", backdropFilter: "blur(8px)" }}
+          className="fixed inset-0 lg:hidden"
+          style={{ zIndex: 1000, background: "rgba(0,0,0,0.55)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}
           onClick={() => setMobileMenuOpen(false)}
         >
           <div
             className="fixed inset-y-0 right-0 w-full max-w-xs flex flex-col p-6 shadow-2xl"
             style={{
-              background: "rgba(10, 10, 26, 0.98)",
+              background: "rgba(10, 10, 26, 0.78)",
+              backdropFilter: "blur(24px) saturate(1.4)",
+              WebkitBackdropFilter: "blur(24px) saturate(1.4)",
               borderLeft: "1px solid rgba(6, 182, 212, 0.3)",
+              height: "100dvh",
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -134,7 +147,7 @@ export function LandingNav() {
               <button
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex items-center justify-center text-slate-400 hover:text-white text-xl"
-                style={{ minWidth: "44px", minHeight: "44px" }}
+                style={{ minWidth: "44px", minHeight: "44px", background: "transparent", border: "none", cursor: "pointer", color: "#e2e8f0" }}
                 aria-label="Close menu"
               >
                 ✕
@@ -147,8 +160,8 @@ export function LandingNav() {
                   key={item.href}
                   href={item.href}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center px-4 rounded-lg text-sm font-semibold text-slate-300 hover:text-cyan-400 hover:bg-white/5 transition-colors"
-                  style={{ minHeight: "44px" }}
+                  className="flex items-center px-4 rounded-lg font-semibold hover:bg-white/5 transition-colors"
+                  style={{ minHeight: "48px", color: "accent" in item && item.accent ? "#38bdf8" : "#e2e8f0", fontSize: "15px" }}
                 >
                   {item.label}
                 </Link>
@@ -161,7 +174,7 @@ export function LandingNav() {
                   href="/dashboard"
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center justify-center rounded-xl font-bold text-sm shadow-lg"
-                  style={{ minHeight: "44px", ...ctaStyle }}
+                  style={{ height: "48px", width: "100%", fontSize: "14px", ...ctaStyle }}
                 >
                   Console Dashboard →
                 </Link>
@@ -171,7 +184,7 @@ export function LandingNav() {
                     href="/auth/signin"
                     onClick={() => setMobileMenuOpen(false)}
                     className="flex items-center justify-center rounded-xl font-semibold text-sm border border-white/20 text-slate-200 hover:border-cyan-400"
-                    style={{ minHeight: "44px" }}
+                    style={{ height: "48px", width: "100%", fontSize: "14px" }}
                   >
                     Sign In
                   </Link>
@@ -179,7 +192,7 @@ export function LandingNav() {
                     href="/auth/signin"
                     onClick={() => setMobileMenuOpen(false)}
                     className="flex items-center justify-center rounded-xl font-bold text-sm shadow-lg"
-                    style={{ minHeight: "44px", ...ctaStyle }}
+                    style={{ height: "48px", width: "100%", fontSize: "14px", ...ctaStyle }}
                   >
                     Start Deploying
                   </Link>
@@ -187,7 +200,8 @@ export function LandingNav() {
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </header>
   );

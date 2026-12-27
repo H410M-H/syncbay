@@ -79,7 +79,7 @@ export function ToastStack({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: 
             padding: "12px 14px",
             borderRadius: "var(--radius-md)",
             border: `1px solid ${TONES[t.tone].border}`,
-            background: "var(--bg-elevated)",
+            background: "rgba(10,10,26,0.85)",
             boxShadow: "var(--shadow-lg)",
             color: TONES[t.tone].color,
             fontSize: "0.875rem",

@@ -244,7 +244,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
           ) : liveMetrics.point ? (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "16px" }}>
               {/* CPU */}
-              <div style={{ background: "var(--bg-overlay)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
+              <div style={{ background: "rgba(15,15,31,0.14)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
                 <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginBottom: "6px", textTransform: "uppercase" }}>CPU</div>
                 <div style={{ fontSize: "1.25rem", fontWeight: 700, color: "#22c55e" }}>
                   {liveMetrics.point.cpuPercent != null ? liveMetrics.point.cpuPercent.toFixed(1) + "%" : "—"}
@@ -254,7 +254,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
                 </div>
               </div>
               {/* Memory */}
-              <div style={{ background: "var(--bg-overlay)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
+              <div style={{ background: "rgba(15,15,31,0.14)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
                 <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginBottom: "6px", textTransform: "uppercase" }}>Memory</div>
                 <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "#38bdf8" }}>
                   {liveMetrics.point.memoryUsedMb != null ? liveMetrics.point.memoryUsedMb.toFixed(0) : "—"} / {liveMetrics.point.memoryLimitMb != null ? liveMetrics.point.memoryLimitMb.toFixed(0) : "—"} MB
@@ -264,14 +264,14 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
                 </div>
               </div>
               {/* Net In */}
-              <div style={{ background: "var(--bg-overlay)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
+              <div style={{ background: "rgba(15,15,31,0.14)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
                 <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginBottom: "6px", textTransform: "uppercase" }}>Net In</div>
                 <div style={{ fontSize: "1.25rem", fontWeight: 700, color: "#a78bfa" }}>
                   {liveMetrics.point.networkIngressKb != null ? liveMetrics.point.networkIngressKb.toFixed(1) + " kbps" : "—"}
                 </div>
               </div>
               {/* Net Out */}
-              <div style={{ background: "var(--bg-overlay)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
+              <div style={{ background: "rgba(15,15,31,0.14)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
                 <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginBottom: "6px", textTransform: "uppercase" }}>Net Out</div>
                 <div style={{ fontSize: "1.25rem", fontWeight: 700, color: "#fb923c" }}>
                   {liveMetrics.point.networkEgressKb != null ? liveMetrics.point.networkEgressKb.toFixed(1) + " kbps" : "—"}
@@ -282,7 +282,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
             /* Skeleton while polling */
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "16px" }}>
               {["CPU", "Memory", "Net In", "Net Out"].map((label) => (
-                <div key={label} style={{ background: "var(--bg-overlay)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
+                <div key={label} style={{ background: "rgba(15,15,31,0.14)", border: "1px solid var(--border-default)", borderRadius: "var(--radius-md)", padding: "14px" }}>
                   <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginBottom: "6px", textTransform: "uppercase" }}>{label}</div>
                   <div style={{ height: "24px", borderRadius: "4px", background: "var(--border-subtle)", animation: "pulse 1.5s ease-in-out infinite" }} />
                 </div>
@@ -355,7 +355,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
           {/* Domain List */}
           <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
             {/* Generated Subdomain */}
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 16px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)", flexWrap: "wrap", gap: "12px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 16px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)", flexWrap: "wrap", gap: "12px" }}>
               <div>
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                   <a href={`https://${primaryDomain}`} target="_blank" rel="noreferrer" style={{ fontWeight: 600, color: "var(--brand-accent)", textDecoration: "underline" }}>
@@ -376,7 +376,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
               const isSelected = selectedDomainInstructions === dom.id;
               const isVerifying = verifyingDomainId === dom.id;
               return (
-                <div key={dom.id} style={{ display: "flex", flexDirection: "column", padding: "14px 16px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)", gap: "12px" }}>
+                <div key={dom.id} style={{ display: "flex", flexDirection: "column", padding: "14px 16px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)", gap: "12px" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
                     <div>
                       <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -423,18 +423,18 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
 
                   {/* Verification DNS Checklist */}
                   {isSelected && dom.verificationRecords && (
-                    <div style={{ marginTop: "8px", padding: "12px 14px", background: "#09090b", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}>
+                    <div style={{ marginTop: "8px", padding: "12px 14px", background: "rgba(15,15,31,0.16)", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}>
                       <div style={{ fontWeight: 600, fontSize: "0.825rem", color: "var(--text-secondary)", marginBottom: "8px" }}>
                         DNS Configuration Instructions:
                       </div>
                       <div style={{ display: "grid", gap: "8px", fontSize: "0.8rem", fontFamily: "monospace" }}>
-                        <div style={{ padding: "8px", background: "#18181b", borderRadius: "6px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+                        <div style={{ padding: "8px", background: "rgba(15,15,31,0.16)", borderRadius: "6px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
                           <div>
                             <span style={{ color: "#38bdf8", fontWeight: 600 }}>CNAME</span> {dom.hostname} → <span style={{ color: "#22c55e" }}>{dom.verificationRecords.cnameTarget}</span>
                           </div>
                           <span style={{ color: "var(--text-muted)", fontSize: "0.75rem" }}>Traffic Routing</span>
                         </div>
-                        <div style={{ padding: "8px", background: "#18181b", borderRadius: "6px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+                        <div style={{ padding: "8px", background: "rgba(15,15,31,0.16)", borderRadius: "6px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
                           <div>
                             <span style={{ color: "#fbbf24", fontWeight: 600 }}>TXT</span> {dom.verificationRecords.txtHost} → <span style={{ color: "#22c55e" }}>{dom.verificationRecords.txtRecord}</span>
                           </div>
@@ -468,7 +468,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
               {service.deployments.map((dep: any) => (
-                <div key={dep.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
+                <div key={dep.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
                   <div>
                     <div style={{ fontWeight: 600, marginBottom: "4px" }}>
                       Deploy #{dep.id.slice(0, 8)} 
@@ -518,7 +518,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
             
             <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
               {service.builds.map((bld: any) => (
-                <div key={bld.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
+                <div key={bld.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
                   <div>
                     <div style={{ fontWeight: 600, marginBottom: "4px" }}>
                       Build #{bld.id.slice(0, 8)} 
@@ -604,12 +604,12 @@ function LogsModal({
       <div className="card" style={{
         width: "100%", maxWidth: "960px", height: "85vh",
         display: "flex", flexDirection: "column",
-        background: "var(--bg-card)",
+        background: "rgba(15,15,31,0.14)",
         border: "1px solid var(--border-subtle)",
         overflow: "hidden"
       }}>
         {/* Modal Header */}
-        <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--bg-elevated)", flexWrap: "wrap", gap: "10px" }}>
+        <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "rgba(15,15,31,0.14)", flexWrap: "wrap", gap: "10px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
             <h3 style={{ margin: 0, fontSize: "1.1rem" }}>Deployment Logs ({deployId.slice(0, 8)})</h3>
             {deployment && (
@@ -640,7 +640,7 @@ function LogsModal({
               <span>⚠️ Build / Deployment Error</span>
             </div>
             <pre style={{
-              background: "#08080c",
+              background: "rgba(15,15,31,0.16)",
               color: "#f87171",
               padding: "8px 12px",
               borderRadius: "4px",
@@ -658,7 +658,7 @@ function LogsModal({
         )}
 
         {/* Filters Toolbar */}
-        <div style={{ padding: "10px 20px", borderBottom: "1px solid var(--border-subtle)", background: "var(--bg-elevated)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+        <div style={{ padding: "10px 20px", borderBottom: "1px solid var(--border-subtle)", background: "rgba(15,15,31,0.14)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
           <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
             <input
               type="text"
@@ -702,7 +702,7 @@ function LogsModal({
         </div>
 
         {/* Logs Terminal Area */}
-        <div style={{ flex: 1, overflowY: "auto", padding: "16px", background: "#08080c", color: "#e2e8f0", fontFamily: "'JetBrains Mono', monospace", fontSize: "0.8125rem", lineHeight: 1.5 }}>
+        <div style={{ flex: 1, overflowY: "auto", padding: "16px", background: "rgba(15,15,31,0.16)", color: "#e2e8f0", fontFamily: "'JetBrains Mono', monospace", fontSize: "0.8125rem", lineHeight: 1.5 }}>
           {filteredLogs.map((log, i) => {
             const isError = log.message.includes("[build:error]") || (log.stream === "stderr" && log.message.toLowerCase().includes("error"));
             return (
