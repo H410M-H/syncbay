@@ -13,6 +13,7 @@ state, phases, modules); [`../PROJECT.md`](../PROJECT.md) is the architecture;
 ## Operations
 - [`vercel-env-checklist.md`](./vercel-env-checklist.md) — production env names + exact non-secret values (names only, never values)
 - [`operations/status-and-sentry-phase-a.md`](./operations/status-and-sentry-phase-a.md) — Phase A: Sentry ingestion proof (guarded trigger) + Instatus/status verification runbook
+- [`operations/phase-a-operator-runbook.md`](./operations/phase-a-operator-runbook.md) — Phase A gated items A1/A4/A5/A6: live Polar proof, Vercel storage, RDS security group, credential rotation + OIDC
 - [`operations/polar-sandbox-billing.md`](./operations/polar-sandbox-billing.md) — Polar sandbox proof + live-readiness gate
 - [`operations/polar-credits.md`](./operations/polar-credits.md) — credit-pack checkout configuration
 - [`operations/build-performance.md`](./operations/build-performance.md) — build speed
