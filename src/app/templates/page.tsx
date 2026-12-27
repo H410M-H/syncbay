@@ -6,7 +6,9 @@ import { LandingNav } from "@/components/marketing/landing-nav";
 import Link from "next/link";
 import {
   TEMPLATE_CATEGORIES,
+  filterTemplates,
   formatTemplateMetrics,
+  listTemplateTags,
   listTemplates,
   templateDeployHref,
   type CatalogTemplate,
@@ -22,15 +24,19 @@ function servicesLabel(t: CatalogTemplate): string {
 
 const ALL_TEMPLATES = listTemplates();
 const CATEGORIES = ["ALL", ...TEMPLATE_CATEGORIES.filter((c) => ALL_TEMPLATES.some((t) => t.category === c))];
+const TAGS = listTemplateTags(ALL_TEMPLATES);
 
 export default function TemplatesPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
-  const allTemplates = ALL_TEMPLATES;
+  const [selectedTag, setSelectedTag] = useState<string>("ALL");
+  const [query, setQuery] = useState<string>("");
 
-  const filtered = allTemplates.filter((t) => {
-    if (selectedCategory === "ALL") return true;
-    return t.category === selectedCategory;
-  });
+  const filtered = filterTemplates(ALL_TEMPLATES, { category: selectedCategory, tag: selectedTag, query });
+  const clearFilters = () => {
+    setSelectedCategory("ALL");
+    setSelectedTag("ALL");
+    setQuery("");
+  };
 
   return (
     <div className="min-h-screen bg-black text-white relative selection:bg-cyan-500 selection:text-black">
@@ -57,13 +63,31 @@ export default function TemplatesPage() {
           <p className="text-base sm:text-lg text-zinc-400 leading-relaxed font-sans mb-8">
             Each template is a public MSNS-DEV repository with a <code className="text-cyan-400">syncbay.json</code>.
             Deploying one provisions the PostgreSQL, Redis or Valkey it declares, sets its variables and builds the app.
+            Cards link to Deploy and the GitHub source; a Live demo link appears only when the catalog lists a real demo URL.
           </p>
 
-          {/* Filter Pills */}
+          {/* Search */}
+          <div className="max-w-xl mx-auto mb-6">
+            <label htmlFor="template-search" className="sr-only">
+              Search templates
+            </label>
+            <input
+              id="template-search"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search name, stack, tag or service…"
+              className="w-full px-4 py-3 rounded-xl border border-zinc-800 bg-zinc-900/60 backdrop-blur-xl text-sm text-white placeholder:text-zinc-500 font-mono outline-none focus:border-cyan-500/60"
+            />
+          </div>
+
+          {/* Category Filter Pills */}
           <div className="flex flex-wrap items-center justify-center gap-2 font-mono text-xs">
             {CATEGORIES.map((cat) => (
               <button
                 key={cat}
+                type="button"
+                aria-pressed={selectedCategory === cat}
                 onClick={() => setSelectedCategory(cat)}
                 className={`px-4 py-2 rounded-xl transition-all ${
                   selectedCategory === cat
@@ -71,10 +95,33 @@ export default function TemplatesPage() {
                     : "border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-white"
                 }`}
               >
-                {cat.replace("_", " ")}
+                {cat.replace(/_/g, " ")}
               </button>
             ))}
           </div>
+
+          {/* Tag Filter Pills */}
+          <div className="flex flex-wrap items-center justify-center gap-1.5 font-mono text-[10px] mt-4">
+            {["ALL", ...TAGS].map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                aria-pressed={selectedTag === tag}
+                onClick={() => setSelectedTag(tag)}
+                className={`px-2.5 py-1 rounded-md transition-all ${
+                  selectedTag === tag
+                    ? "bg-cyan-500 text-black font-bold"
+                    : "border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-white"
+                }`}
+              >
+                {tag === "ALL" ? "ALL TAGS" : `#${tag}`}
+              </button>
+            ))}
+          </div>
+
+          <p className="text-xs font-mono text-zinc-500 mt-6" aria-live="polite">
+            Showing {filtered.length} of {ALL_TEMPLATES.length} templates
+          </p>
         </div>
 
         {/* Templates Grid */}
@@ -101,11 +148,29 @@ export default function TemplatesPage() {
                   {tmpl.description}
                 </p>
 
-                <div className="flex flex-wrap gap-1.5 mb-6">
+                <div className="flex flex-wrap gap-1.5 mb-3">
                   {tmpl.stack.map((item) => (
                     <span key={item} className="px-2 py-0.5 rounded-md text-[10px] font-mono border border-zinc-800 bg-zinc-900/60 text-zinc-300">
                       {item}
                     </span>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 mb-6">
+                  {tmpl.tags.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      aria-pressed={selectedTag === tag}
+                      onClick={() => setSelectedTag(selectedTag === tag ? "ALL" : tag)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-mono transition-colors ${
+                        selectedTag === tag
+                          ? "bg-cyan-500 text-black font-bold"
+                          : "border border-cyan-800/40 bg-cyan-950/30 text-cyan-300 hover:text-cyan-100"
+                      }`}
+                    >
+                      #{tag}
+                    </button>
                   ))}
                 </div>
 
@@ -118,6 +183,10 @@ export default function TemplatesPage() {
                     <dt>App port:</dt>
                     <dd className="text-cyan-400">{tmpl.port}</dd>
                   </div>
+                  <div className="flex justify-between gap-4">
+                    <dt>Source:</dt>
+                    <dd className="text-zinc-300 text-right break-all">{tmpl.repo}</dd>
+                  </div>
                   {formatTemplateMetrics(tmpl.metrics).map((m) => (
                     <div key={m.label} className="flex justify-between">
                       <dt>{m.label}:</dt>
@@ -127,25 +196,48 @@ export default function TemplatesPage() {
                 </dl>
               </div>
 
-              <div className="pt-4 border-t border-zinc-800/80 flex items-center gap-3">
+              <div className="pt-4 border-t border-zinc-800/80 flex flex-wrap items-center gap-3">
                 <Link
                   href={templateDeployHref(tmpl)}
-                  className="flex-1 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-bold font-mono text-xs text-center transition-all shadow-[0_0_15px_rgba(6,182,212,0.3)]"
+                  className="flex-1 min-w-32 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-bold font-mono text-xs text-center transition-all shadow-[0_0_15px_rgba(6,182,212,0.3)]"
                 >
                   ⚡ Deploy to Syncbay
                 </Link>
+                {tmpl.demoUrl ? (
+                  <a
+                    href={tmpl.demoUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-2.5 rounded-xl border border-emerald-800/60 hover:border-emerald-500/60 text-emerald-300 font-mono text-xs transition-colors"
+                  >
+                    Live demo
+                  </a>
+                ) : null}
                 <a
                   href={tmpl.repoUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="px-3 py-2.5 rounded-xl border border-zinc-800 hover:border-zinc-600 text-zinc-300 font-mono text-xs transition-colors"
                 >
-                  GitHub
+                  GitHub source
                 </a>
               </div>
             </div>
           ))}
         </div>
+
+        {filtered.length === 0 ? (
+          <div className="text-center rounded-2xl border border-zinc-800 bg-zinc-950/80 backdrop-blur-xl p-10">
+            <p className="text-sm text-zinc-300 font-sans mb-4">No templates match that search and filter combination.</p>
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="px-4 py-2 rounded-xl border border-zinc-700 hover:border-cyan-500/60 text-zinc-200 font-mono text-xs transition-colors"
+            >
+              Clear search and filters
+            </button>
+          </div>
+        ) : null}
       </main>
 
       {/* Footer */}

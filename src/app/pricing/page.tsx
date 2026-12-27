@@ -6,13 +6,16 @@ import { LandingNav } from "@/components/marketing/landing-nav";
 import type { UsageResourceType } from "@prisma/client";
 import Link from "next/link";
 import { AsciiBackground } from "@/components/ui/ascii-background";
-import { USAGE_RATE_CARD, estimateCostCents, formatRateDollars, SUBSCRIPTION_PLANS } from "@/lib/billing/pricing";
+import {
+  PRICING_HOURS_PER_MONTH,
+  USAGE_RATE_CARD,
+  estimateMonthlyServiceCost,
+  formatRateDollars,
+  SUBSCRIPTION_PLANS,
+} from "@/lib/billing/pricing";
 
 /** Resources the hourly metering job records today (src/lib/usage/metering.ts). */
 const METERED: UsageResourceType[] = ["CPU_ACTIVE_SECONDS", "MEMORY_GIB_HOURS", "EGRESS_GB"];
-
-/** Hours in the month the estimate assumes (an always-on service). */
-const HOURS_PER_MONTH = 730;
 
 export default function PricingPage() {
   // Estimator inputs: one always-on service.
@@ -20,18 +23,10 @@ export default function PricingPage() {
   const [calcMemGib, setCalcMemGib] = useState<number>(0.5);
   const [calcEgressGb, setCalcEgressGb] = useState<number>(20);
 
-  const cpuSeconds = calcVcpu * HOURS_PER_MONTH * 3600;
-  const memGibHours = calcMemGib * HOURS_PER_MONTH;
-  const lineCents = {
-    CPU_ACTIVE_SECONDS: estimateCostCents({ CPU_ACTIVE_SECONDS: cpuSeconds }),
-    MEMORY_GIB_HOURS: estimateCostCents({ MEMORY_GIB_HOURS: memGibHours }),
-    EGRESS_GB: estimateCostCents({ EGRESS_GB: calcEgressGb }),
-  };
-  const totalCents = estimateCostCents({
-    CPU_ACTIVE_SECONDS: cpuSeconds,
-    MEMORY_GIB_HOURS: memGibHours,
-    EGRESS_GB: calcEgressGb,
-  });
+  // One shared pure helper (src/lib/billing/pricing.ts), verified against the
+  // rate card by tests/verify-pricing-calculator.ts. No rates live on this page.
+  const estimate = estimateMonthlyServiceCost({ vcpu: calcVcpu, memoryGib: calcMemGib, egressGb: calcEgressGb });
+  const { lineCents, totalCents } = estimate;
   const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
   return (
@@ -353,7 +348,7 @@ export default function PricingPage() {
               Cost Estimator
             </h2>
             <p className="text-xs sm:text-sm text-zinc-400 mt-2">
-              Estimate one always-on service for a {HOURS_PER_MONTH}-hour month with the rate card above. Your bill
+              Estimate one always-on service for a {PRICING_HOURS_PER_MONTH}-hour month with the rate card above. Your bill
               follows what your service actually uses.
             </p>
           </div>
@@ -442,6 +437,8 @@ export default function PricingPage() {
                   {dollars(totalCents)} / month
                 </div>
                 <div className="text-[11px] text-zinc-400 mt-1 font-sans">
+                  {estimate.cpuSeconds.toLocaleString("en-US")} vCPU-seconds · {estimate.memoryGibHours.toLocaleString("en-US")}{" "}
+                  GiB-hours · {estimate.egressGb.toLocaleString("en-US")} GB egress over {estimate.hoursPerMonth} hours.
                   Computed with the same function invoices use; each line is rounded to whole cents.
                 </div>
               </div>

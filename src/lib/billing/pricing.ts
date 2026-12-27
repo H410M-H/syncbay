@@ -62,6 +62,53 @@ export function estimateCostCents(totals: Partial<Record<string, number>>): numb
   return priceUsage(totals).totalCents;
 }
 
+// ─── PRICING-PAGE CALCULATOR ─────────────────────────────────────────────────
+
+/** Hours in the month the pricing-page estimate assumes (an always-on service). */
+export const PRICING_HOURS_PER_MONTH = 730;
+
+/** Resources the pricing-page calculator estimates (the metered rows of the rate card). */
+export type CalculatorResourceType = "CPU_ACTIVE_SECONDS" | "MEMORY_GIB_HOURS" | "EGRESS_GB";
+
+export interface MonthlyServiceEstimate {
+  hoursPerMonth: number;
+  cpuSeconds: number;
+  memoryGibHours: number;
+  egressGb: number;
+  lineCents: Record<CalculatorResourceType, number>;
+  totalCents: number;
+}
+
+const nonNegative = (value: number): number => (Number.isFinite(value) && value > 0 ? value : 0);
+
+/**
+ * The pricing-page cost estimator as a pure function, so the page and
+ * tests/verify-pricing-calculator.ts share one implementation. Quantities for one always-on
+ * service over a PRICING_HOURS_PER_MONTH-hour month, priced by priceUsage (the invoice path):
+ * per-line rounding, total = sum of lines. No rates live here — only USAGE_RATE_CARD.
+ */
+export function estimateMonthlyServiceCost(input: {
+  vcpu: number;
+  memoryGib: number;
+  egressGb: number;
+}): MonthlyServiceEstimate {
+  const cpuSeconds = nonNegative(input.vcpu) * PRICING_HOURS_PER_MONTH * 3600;
+  const memoryGibHours = nonNegative(input.memoryGib) * PRICING_HOURS_PER_MONTH;
+  const egressGb = nonNegative(input.egressGb);
+  const { lines, totalCents } = priceUsage({
+    CPU_ACTIVE_SECONDS: cpuSeconds,
+    MEMORY_GIB_HOURS: memoryGibHours,
+    EGRESS_GB: egressGb,
+  });
+  const lineCents: Record<CalculatorResourceType, number> = {
+    CPU_ACTIVE_SECONDS: 0,
+    MEMORY_GIB_HOURS: 0,
+    EGRESS_GB: 0,
+  };
+  for (const line of lines) lineCents[line.resourceType as CalculatorResourceType] = line.amountCents;
+  return { hoursPerMonth: PRICING_HOURS_PER_MONTH, cpuSeconds, memoryGibHours, egressGb, lineCents, totalCents };
+}
+
 // ─── SUBSCRIPTION PLANS ──────────────────────────────────────────────────────
 
 export interface SubscriptionPlan {
@@ -148,7 +195,7 @@ export function getSubscriptionPlan(planKey?: string | null): SubscriptionPlan {
   return SUBSCRIPTION_PLANS.find((plan) => plan.key === planKey) ?? FREE_PLAN;
 }
 
-/** Paid limits apply only while Stripe reports the subscription usable. */
+/** Paid limits apply only while Polar reports the subscription usable. */
 export function effectivePlan(planKey?: string | null, status?: string | null): SubscriptionPlan {
   const plan = getSubscriptionPlan(planKey);
   if (plan.key === "free" || plan.key === "enterprise") return plan;
