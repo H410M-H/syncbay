@@ -379,6 +379,11 @@ async function runTunnelIngressVerification() {
       // Custom domains require Pro+; this fixture workspace is on an active Pro plan.
       findUnique: async () => ({ subscriptionPlanKey: "pro", subscriptionStatus: "active" }),
     },
+    workspaceMember: {
+      // plan-limits checks for a staff-owned (unlimited) workspace first;
+      // this fixture owner is not staff, so the Pro plan above applies.
+      findMany: async () => [],
+    },
     service: {
       findFirst: async () => dbStore.service,
     },
