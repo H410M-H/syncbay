@@ -15,6 +15,8 @@ state, phases, modules); [`../PROJECT.md`](../PROJECT.md) is the architecture;
 - [`operations/status-and-sentry-phase-a.md`](./operations/status-and-sentry-phase-a.md) — Phase A: Sentry ingestion proof (guarded trigger) + Instatus/status verification runbook
 - [`operations/phase-a-operator-runbook.md`](./operations/phase-a-operator-runbook.md) — Phase A gated items A1/A4/A5/A6: live Polar proof, Vercel storage, RDS security group, credential rotation + OIDC
 - [`operations/polar-sandbox-billing.md`](./operations/polar-sandbox-billing.md) — Polar sandbox proof + live-readiness gate
+- [`operations/polar-plan-subscriptions.md`](./operations/polar-plan-subscriptions.md) — Polar plan catalogue, webhooks, dunning, staff billing, live checklist
+- [`operations/aws-free-tier.md`](./operations/aws-free-tier.md) — AWS free-tier architecture: EventBridge/Lambda dunning, SQS DLQ, SSM, CloudWatch/SNS/Budgets, S3 lifecycle, SES, traps to avoid
 - [`operations/polar-credits.md`](./operations/polar-credits.md) — credit-pack checkout configuration
 - [`operations/build-performance.md`](./operations/build-performance.md) — build speed
 - [`operations/aws-free-tier-audit.md`](./operations/aws-free-tier-audit.md) — AWS free-tier audit; `SyncbayFreeGuardrails` deployed 2026-12-27 (PRs #76/#78)
