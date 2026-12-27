@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { effectivePlan, getSubscriptionPlan, limitReached, isBillingInterval, isPaidPlanKey, planIncludedCreditsCents, planPriceCents, subscriptionAccess } from "../src/lib/billing/pricing";
-import { withCheckoutSessionId } from "../src/lib/billing/subscription-engine";
 
 // Default / unknown plan is Free, never Hobby.
 assert.equal(getSubscriptionPlan(null).key, "free");
@@ -87,4 +86,4 @@ for (const [file, needle] of [
 ] as const) {
   assert.ok(readFileSync(file, "utf8").includes(needle), `${file} missing ${needle}`);
 }
-console.log("Billing limit regressions passed (free default, effective plan, URL join, Polar 503, enforcement wiring).");
+console.log("Billing limit regressions passed (free default, effective plan, Polar 503, enforcement wiring).");
