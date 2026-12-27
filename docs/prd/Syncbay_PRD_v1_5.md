@@ -1,9 +1,9 @@
 # Syncbay — Product Requirements Document
 
-**Version 1.5 · 17 November 2026 · MSNS-DEV**
+**Version 1.6 · 27 December 2026 · MSNS-DEV** (file name kept as `Syncbay_PRD_v1_5.md` for link stability)
 Supersedes *Portway PRD v0.1* (2 September 2026). The product was renamed **Syncbay** (`syncbay.app`).
 
-> **Current deployment note (2026-12-14):** this v1.5 PRD is a historical product baseline, not the current infrastructure runbook. The control plane now runs on AWS Amplify Gen 3 (OpenNext) with Amazon Aurora Serverless v2; EventBridge Scheduler invokes platform jobs through AWS Lambda. ElastiCache Serverless is provisioned but not currently reachable from Amplify SSR Lambdas, so route/cache code uses DB or memory fallbacks. Cloudflare continues to provide DNS, customer Tunnel ingress and R2 storage. The runner remains on the existing single-host setup; its AWS ECS-on-EC2 migration is planned, not live. See [`deploy/aws/README.md`](../../deploy/aws/README.md), [`deploy/aws/runner/README.md`](../../deploy/aws/runner/README.md) and [`docs/operations/aws-migration.md`](../operations/aws-migration.md) for the live architecture and current migration gates.
+> **Current deployment note (2026-12-27, v1.6):** the control plane runs on **Vercel** (Hobby, `www.syncbay.app`, wildcard `*.syncbay.app` attached); the database is **AWS RDS PostgreSQL** (free-tier `db.t4g.micro`, us-east-1); builds/runtimes run on one **EC2 `t3.micro` runner** + Caddy (`runner.syncbay.app`). DNS nameservers are Vercel's. Billing is **Polar credits** (sandbox proven end to end; live production pending explicit approval; Stripe code dormant, unconfigured, card UI hidden). Analytics, errors, logs, cache, workflows and status are being built as **Syncbay-native services** (Appendix E, [`docs/strategy/native-services.md`](../strategy/native-services.md), ROADMAP Phases B–G/I); free external accounts (Instatus live, Sentry SDK merged in PR #69 as interim, PostHog/Upstash/Axiom/Inngest) are backup only until each native module passes acceptance, and **Umami belongs to AegisPay**, not Syncbay. The Dec 14–18 Amplify/Aurora/ElastiCache/ECS/NLB era is superseded history ([`docs/operations/aws-migration.md`](../operations/aws-migration.md)). Current state, phases and modules: [`ROADMAP.md`](../../ROADMAP.md). Guardrails: free Vercel/AWS only (no paid resource without explicit approval), merging/production/AWS changes need explicit approval, never change the 3D background, no cheapest claim without evidence.
 
 | Version | Date | Change |
 | --- | --- | --- |
@@ -12,7 +12,8 @@ Supersedes *Portway PRD v0.1* (2 September 2026). The product was renamed **Sync
 | 1.2 | Nov 2026 | Self-hosted runner in production, runner preflight, project actions, live analytics |
 | 1.3 | 11 Nov 2026 | Availability and build reliability; incident review (§9) and recommendations (§10) |
 | 1.4 | 12 Nov 2026 | Staff console (§16), security fixes and production log review (§9.2) |
-| **1.5** | **17 Nov 2026** | **Apps stay up (§9.3), every common stack builds (§17), Data view (§18), validation and security review (§19); this revision** |
+| 1.5 | 17 Nov 2026 | Apps stay up (§9.3), every common stack builds (§17), Data view (§18), validation and security review (§19) |
+| **1.6** | **27 Dec 2026** | **Vercel + RDS + EC2 runner current architecture; Polar-only billing; Syncbay-native services adopted (Appendix E); roadmap reconstructed as Phases A–I (§12); this revision** |
 
 ---
 
@@ -20,7 +21,7 @@ Supersedes *Portway PRD v0.1* (2 September 2026). The product was renamed **Sync
 
 Syncbay is a cloud application platform in the category of Railway, Render and Fly.io. A developer connects a GitHub repository, and Syncbay builds it, runs it, gives it an address with TLS, attaches databases and storage, and shows logs and metrics.
 
-The differentiator is **hybrid compute**. The current control plane is a Next.js application on AWS Amplify Gen 3, backed by Amazon Aurora Serverless v2 and EventBridge Scheduler → AWS Lambda. The data plane is a runner daemon that Syncbay or a customer installs on Linux compute. AWS ECS on dedicated EC2 capacity is the planned production runner target; the existing single-host runner remains in service until staging, data migration and rollback checks pass.
+The differentiators are **hybrid compute** and **native services**: one platform where deploy, analytics, errors, logs, cache, workflows and status share the same workspace → project → service → deployment context, instead of eight vendor accounts. The control plane is a Next.js application on Vercel, backed by AWS RDS PostgreSQL. The data plane is a runner daemon that Syncbay or a customer installs on Linux compute (today: one EC2 `t3.micro`).
 
 **The core loop**, which every release must keep fast and dependable:
 
@@ -36,6 +37,9 @@ The differentiator is **hybrid compute**. The current control plane is a Next.js
 | Scale-to-zero as the default | **Always-on by default**; scale-to-zero is opt-in and used for PR previews | Production sites must not sleep (§9) |
 | Private networking deferred to Phase 3 | **Shipped for app → database** on one runner (v1.3) | Databases were unreachable from apps on cloud hosts (§9) |
 | Public API, CLI, buckets, WAF, canary in Phases 3–4 | **Shipped** in v1.1 | Built alongside the core |
+| Control plane on AWS Amplify + Aurora (Dec 14–18) | **Vercel + RDS PostgreSQL + EC2 runner** | Aurora was lost with the closed SyncbayInc account; free-tier Vercel/RDS/EC2 is the live, verified stack |
+| Billing via Stripe cards | **Polar credits only** (sandbox proven, live pending approval) | Stripe skipped 2026-12-26; code dormant/hidden until restarted |
+| Observability via external vendors | **Syncbay-native services** (Pulse/Errors/Logs/Cache/Workflows/Status), interim free vendors as backup | One plane, deployment context, one Polar-credit bill, no seat/property/identified-event metering traps (Appendix E) |
 
 ## 3. Users
 
@@ -55,21 +59,22 @@ flowchart LR
   gh -->|webhook| cp
   dev -->|dashboard, CLI, API| cp
 
-  subgraph aws [AWS control plane]
-    edge[Amplify Next.js proxy<br/>routing, WAF, canary]
-    cp[Amplify Gen 3 app<br/>tRPC, REST, auth]
-    db[(Aurora Serverless v2<br/>projects, deployments,<br/>logs, usage)]
-    cron[EventBridge Scheduler<br/>→ Lambda syncbay-cron]
-    cp --- db
-    edge --- db
+  subgraph vercel [Vercel control plane]
+    edge[Next.js proxy<br/>routing, WAF, canary]
+    cp[Next.js app<br/>tRPC, REST, auth]
+    cron[/api/cron/tick + sweep<br/>external scheduler/]
   end
+  db[(AWS RDS PostgreSQL<br/>projects, deployments,<br/>logs, usage)]
+  cp --- db
+  edge --- db
+  cron --> cp
 
-  subgraph host [Runner host: any Linux machine]
-    caddy[Caddy TLS or<br/>Cloudflare Tunnel]
+  subgraph host [Runner host: EC2 today, any Linux machine]
+    caddy[Caddy TLS]
     runner[Runner daemon<br/>build, run, proxy, metrics]
     app1[App container]
     app2[App container]
-    pg[(Managed Postgres<br/>or Redis)]
+    pg[(Managed Postgres<br/>Redis / MySQL)]
     caddy --> runner
     runner --> app1
     runner --> app2
@@ -79,13 +84,14 @@ flowchart LR
   cp -->|signed HTTPS:<br/>build, stop, restart| caddy
   edge -->|proxy with target port| caddy
   runner -->|logs, status, traffic| cp
+  cp -.-> native[Native services plane<br/>Pulse · Errors · Logs · Cache<br/>Workflows · Status — Phases B–G]
 ```
 
-**Control plane.** Next.js 16 (App Router), tRPC, Prisma and NextAuth run on AWS Amplify Gen 3. Platform metadata is stored in Aurora Serverless v2. EventBridge Scheduler invokes the authenticated `/api/cron/tick` and `/api/cron/sweep` routes through the `syncbay-cron` Lambda. Stateless: every long-running action is a `DeploymentJob` row that survives a function restart, and cron recovery resumes anything that lapses.
+**Control plane.** Next.js 15.5 (App Router), tRPC, Prisma and NextAuth run on Vercel (Hobby). Platform metadata is stored in AWS RDS PostgreSQL (free-tier `db.t4g.micro`); production migrations run in the Vercel build. An external scheduler invokes the authenticated `/api/cron/tick` and `/api/cron/sweep` routes (EventBridge is in the merged-but-not-deployed free-tier CDK plan). Stateless: every long-running action is a `DeploymentJob` row that survives a function restart, and cron recovery resumes anything that lapses.
 
-**Data plane.** The runner clones the repository, builds an image (the repo's Dockerfile, else a Syncbay-generated Dockerfile for the detected stack (§17), else Nixpacks), starts it on a host port, checks that it answers HTTP, and proxies traffic to it. Requests between the planes are signed (HMAC-SHA256, single-use nonce). AWS ECS on dedicated EC2 capacity is the planned target for the runner; it is not yet the production runner host.
+**Data plane.** The runner clones the repository, builds an image (the repo's Dockerfile, else a Syncbay-generated Dockerfile for the detected stack (§17), else Nixpacks), starts it on a host port, checks that it answers HTTP, and proxies traffic to it. Requests between the planes are signed (HMAC-SHA256, single-use nonce). Production runner today is one EC2 `t3.micro` (no HA yet; multi-runner queue/pull is Phase H).
 
-**Edge.** Cloudflare DNS and Tunnel remain in the customer request path. The Next.js proxy on Amplify resolves `*.syncbay.app` and verified custom domains to the live deployment; active app traffic reaches the runner through the Cloudflare Tunnel.
+**Edge.** DNS nameservers are Vercel's; wildcard `*.syncbay.app` is attached to the control-plane project. The Next.js proxy resolves service subdomains and verified custom domains to the live deployment; active app traffic reaches the runner over HTTPS/Caddy. R2 buckets are via the Cloudflare API.
 
 ## 5. Deploy lifecycle
 
@@ -151,20 +157,21 @@ Status: **Shipped** (in production code with a real test), **Partial**, **Planne
 | Network (3.6) | Generated subdomain and custom domains | Shipped | **v1.3: one owner per hostname** |
 | Network (3.6) | Private service-to-database networking | Shipped | Same runner only (§7) |
 | Network (3.6) | Private service-to-service networking; TCP proxy | Planned | §10 R-04 |
-| Variables (3.7) | Per-service variables, `${{ service.VAR }}` references, secrets masked | Partial | Values not yet encrypted at rest (§10 R-03) |
+| Variables (3.7) | Per-service variables, `${{ service.VAR }}` references, secrets masked | Shipped | Encrypted at rest (AES-256-GCM) |
 | Databases (3.8) | One-click Postgres, Redis, MySQL; connection variables injected | Shipped | Query Studio for browsing and safe queries |
-| Databases (3.8) | Backups and point-in-time restore | Planned | §10 R-02 |
+| Databases (3.8) | Backups and point-in-time restore | Partial | R2 backups shipped; restore execution + PITR Phase H |
 | Storage (3.9) | Persistent volumes | Partial | Mounted and persistent; **browsable in the Data view (§18)**; size limit not enforced |
 | Data (new) | See what is in databases, buckets and volumes; test their connections | Shipped | **v1.5 Data view (§18)** |
 | Storage (3.9) | Object storage buckets | Shipped | Cloudflare R2; needs R2 keys configured |
 | Observability (3.10) | Build and runtime logs, CPU/memory, traffic and latency | Shipped | Stored 30–35 days |
 | Observability (3.10) | Crash detection and automatic restart | Shipped | **v1.5: health monitor probes every live app each minute and restarts it after two failures (§9.3)** |
-| Observability (3.10) | Alerts on crash, error rate, resource limits (email, webhook) | Planned | §10 R-01 |
-| Feature flags (3.11) | Flags per environment | Planned | Data model only |
-| Billing (3.12) | Usage metering, spending cap, Stripe cards and invoices | Shipped | No card data touches Syncbay |
+| Observability (3.10) | Alerts on crash, error rate, resource limits (email, webhook) | Partial | Health monitor + auto-heal + error-rate alerts; owner alerting completes with native Status/Errors (Phase C) |
+| Feature flags (3.11) | Flags per environment | Partial | `FeatureFlag` model exists; fold into Pulse at scale (Phase I) |
+| Billing (3.12) | Usage metering, spending cap, Polar credit packs and invoices | Partial | Sandbox proven ($10 → 1,000 credits, idempotent webhook, refund decrement); live Polar pending explicit approval; Stripe dormant/hidden |
 | API (3.13) | REST API with tokens, OpenAPI, CLI, GitHub webhooks | Shipped | |
-| Templates (3.14) | One-click starters | Planned | |
+| Templates (3.14) | One-click starters | Shipped | Stack templates + catalog/manifest; one public starter repo per landing template is Phase A |
 | AI operations (3.15) | Failure diagnosis and tuning suggestions | Partial | Rule-based today; suggests, never applies |
+| Native services (new, v1.6) | Pulse Analytics, Errors, Logs, Cache (Redis REST), Workflows, Status on one ingest plane (Appendix E) | Planned | Phases B–G (N0–N6); interim free Instatus/Sentry/PostHog/Upstash/Axiom/Inngest backup; Umami = AegisPay |
 
 ## 7. Networking
 
@@ -309,7 +316,7 @@ The Vercel runtime logs for 16–17 November showed no request errors; three cro
 
 ## 10. Recommendations
 
-Ordered by priority. Effort is engineering time for one developer.
+Ordered by priority. Effort is engineering time for one developer. **v1.6 mapping:** R-01/R-08 are absorbed by native Status/Errors (Phase C, interim Instatus live); R-03 shipped (AES-256-GCM); R-02/R-04/R-07/R-10/R-12 live in Phase H/A; the authoritative sequence is §12 / [`ROADMAP.md`](../../ROADMAP.md).
 
 ```mermaid
 quadrantChart
@@ -355,6 +362,7 @@ quadrantChart
 - Revoke GitHub OAuth tokens that appeared in build logs before v1.2.
 - Keep only ports 22, 80 and 443 open on runner hosts; open 54320–54399 only if external database access is wanted.
 - Set `CRON_SECRET`, `TERMINAL_TOKEN_SECRET` and the R2 keys in Vercel; without the R2 keys, buckets are disabled.
+- Rotate exposed credentials (Stripe keys pasted in chat, screenshot-exposed DB/AWS secrets) and move GitHub Actions to OIDC (Phase A).
 
 ## 11. Non-functional requirements
 
@@ -370,39 +378,29 @@ quadrantChart
 | Log retention | 30 days | Met |
 | Recovery from control-plane restarts | no lost deploys | Met (job rows and cron recovery) |
 | Accessibility | WCAG 2.2 AA on the dashboard | Not audited |
+| Native ingest (v1.6) | Quota + hard cap default ON, 50/80/100% warnings, **never silent-drop** (paused state visible + emailed) | Required from N0; interim vendors may drop at cap — native must not |
+| Native privacy (v1.6) | PII/secret scrub at ingest, cookieless analytics default, export + delete per tenant | Sentry interim SDK already scrubs (PR #69); no payment data in analytics/logs ever |
+| Cost guardrail (v1.6) | Free Vercel/AWS tiers only; no paid resource without explicit approval | Standing rule; RDS storage is first cost driver — tight retention defaults |
 
 ## 12. Roadmap
 
-```mermaid
-gantt
-  title Syncbay roadmap after v1.5
-  dateFormat YYYY-MM-DD
-  axisFormat %b %Y
-  section Reliability
-  R-01 Alerts on incidents            :r1, 2026-11-18, 2d
-  R-13 Registry mirror and retry      :r13, after r1, 1d
-  R-05 Persist runner state           :r5, after r1, 3d
-  R-08 Status page                    :r8, after r5, 2d
-  section Data safety
-  R-11 Read-only DB role              :r11, 2026-11-18, 2d
-  R-03 Encrypt secrets at rest        :r3, after r11, 3d
-  R-02 Database backups and restore   :r2, after r3, 5d
-  section Platform
-  R-04 Tenant isolation and limits    :r4, 2026-12-01, 7d
-  R-12 Sandbox builds                 :r12, after r4, 5d
-  R-06 Build cache and base images    :r6, after r4, 5d
-  R-07 Runner fleet                   :r7, 2027-01-05, 20d
-  section Growth
-  R-09 Templates                      :r9, 2026-12-15, 4d
-  R-10 Local payment rails            :r10, 2027-01-12, 15d
-```
+Authoritative roadmap: [`ROADMAP.md`](../../ROADMAP.md) (reconstructed
+2026-12-27: current state, modules, Phases A–I). Summary:
 
-| Release | Theme | Exit criteria |
-| --- | --- | --- |
-| v1.5 (Nov 2026, this release) | Apps stay up; any stack builds | A crashed service restarts within 2–3 minutes; 11 stacks deploy without a Dockerfile; data is visible in the dashboard |
-| v1.6 (Dec 2026) | Operate with confidence | Owners are alerted; nightly backups restore cleanly; secrets encrypted; dashboard DB access through a read-only role |
-| v1.7 (Jan 2027) | Safe multi-tenancy | Tenants on one runner are network-isolated and resource-limited; builds sandboxed; warm builds under 90 seconds |
-| v2.0 (Q1 2027) | Scale out and sell | Two or more runners with automatic placement; public status page; first paying workspaces on local payment rails |
+| Phase | Theme | Exit criteria |
+|---|---|---|
+| A — Trust and activation (now) | Live Polar (approval), interim Sentry DSN live, Instatus verified, storage/security cleanup, migration importers, template gallery | First real credit purchase + refund proven; no exposed-credential debt |
+| B — Native foundation (N0) | Tenant keys, ingest gateway, quota/hard cap, event store + rollups | Ingest abuse-safe; paused-at-cap visible, never silent-drop |
+| C — Native Status + Errors (N1) | Monitors/incidents/static status; error SDK, grouping, source-map debug-ID, rollback from issue | Instatus/Sentry dependence replaceable |
+| D — Native Pulse Analytics (N2) | Cookieless tracker, events/goals/funnels, deployment markers | Activation funnel measured first-party |
+| E — Native Logs + Cache (N3–N4) | Unified log search/live tail; Redis REST gateway + ratelimit SDK | Axiom/Upstash dependence replaceable |
+| F — Native Workflows (N5) | Durable functions, step checkpoints, replay, dev server | Inngest dependence replaceable |
+| G — Unify + monetise (N6) | Unified Services dashboard, Polar-credit metering, estimator, compare pages | One bill, unlimited seats, no metering traps |
+| H — Platform depth | Multi-runner HA, sandbox builds, PITR/snapshots, PKR/local payments, agency mode, AWS free-tier CDK deploy (approval) | Two+ runners, safe multi-tenancy |
+| I — Scale (N7, only when volume proves it) | ClickHouse, multi-region probes, masked replay, flags/experiments, SSO/SLA tiers | Each step with unit-economics approval |
+
+Each native item is one PR with tests and merge approval; a vendor is
+replaced only after its native module passes acceptance (Appendix E).
 
 ## 13. Success metrics
 
@@ -415,6 +413,8 @@ gantt
 | Support load | Tickets per 100 deploys | under 2 |
 | Cost-to-revenue | Infrastructure cost / billed usage | under 0.6 |
 | Retention | Workspaces with a live service 30 days after first deploy | above 40 % |
+| Native activation (v1.6) | Workspaces using ≥1 native service 7 days after first deploy | above 30 % once Phase C ships |
+| Silent data loss (v1.6) | Events dropped without a visible paused state | 0 |
 
 ## 14. Risks
 
@@ -424,16 +424,19 @@ gantt
 | A tenant's container exhausts memory or disk | Other tenants degrade | R-04 limits; build concurrency cap is in place |
 | Nixpacks is in maintenance mode upstream | Newer runtimes missing | Dockerfile path always available; evaluate Railpack (R-06) |
 | Vercel function limits change | Long deploys stall | Deploys are job rows resumed by cron; no step depends on one long request |
+| Native ingest abuse / cardinality bombs (v1.6) | RDS storage + cost blow-up on free tiers | Quotas, size/cardinality caps and hard spending cap before public launch (N0); tight retention; ClickHouse only at proven volume |
+| Rebuilding vendor suites distracts from core PaaS (v1.6) | Deploy loop quality slips | One plane not eight clones; Status/Errors first; interim free vendors stay backup until acceptance |
 | Secrets leak from the control-plane database | Customer breach | R-03; values already kept out of logs and command lines |
 | Docker socket in the runner container | Runner compromise equals host compromise | Signed, replay-proof requests; only 443 exposed; repository files never followed through symlinks and runner secrets never passed to apps (v1.5, §19.3); R-12 |
 | Docker Hub rate limits | Cold template builds fail | R-13 mirror; the live version keeps serving when a release fails |
 
 ## 15. Open questions
 
-1. Is the first paying segment agencies with their own servers, or individuals on shared runners? It decides whether R-07 or R-10 comes first.
-2. Should shared runners offer a free tier, and with what limits (R-04 is a prerequisite)?
+1. Is the first paying segment agencies with their own servers, or individuals on shared runners? It decides whether multi-runner HA or local payments comes first (both Phase H).
+2. Should shared runners offer a free tier, and with what limits (tenant isolation is a prerequisite)?
 3. Should Syncbay issue certificates for custom domains itself (Caddy on the runner) where Cloudflare SSL for SaaS is not available?
 4. Which regions get the first additional runners?
+5. Native free-tier limits per workspace (Appendix E draft) — confirm before N6 monetisation; live Polar pricing/PKR pilot timing?
 
 ## 16. Staff console (`/admin`)
 
@@ -500,7 +503,7 @@ stateDiagram-v2
 
 ### 16.4 Customer 360
 
-- **Search** accepts an email, workspace slug, service hostname, Stripe customer id or raw id.
+- **Search** accepts an email, workspace slug, service hostname, Polar customer/order id or raw id.
 - **The workspace page shows:**
   - owner and members;
   - projects and services, with the latest deployment, domains and variable *names*;
@@ -546,7 +549,7 @@ erDiagram
 | 1 | Separate staff session (own host-only cookie, 8 h / 30 min idle) and passkeys for staff | Staff access should not ride on the customer session |
 | 2 | "Suspended" page on the service hostname and customer emails with a statement of reasons; appeals | Customers and visitors should know what happened and how to appeal |
 | 3 | Runner host registry with monthly cost; gross margin; capacity | ERP view of infrastructure cost vs revenue |
-| 4 | Dunning queue, credits and refunds through Stripe with two-person approval over $500 | Billing operations without the Stripe dashboard |
+| 4 | Dunning queue, Polar credits and refunds with two-person approval over $500 | Billing operations without the Polar dashboard; Stripe stays dormant unless restarted |
 | 5 | Automatic signals: Google Web Risk on new hosts, crypto-mining detection, brand words in new hostnames | Find abuse before reports arrive |
 | 6 | CSV exports, saved views, assigned account managers | Day-to-day CRM work |
 | 7 | Consent-based read-only impersonation (1 hour, customer notified) | Faster support without broad access |
@@ -665,17 +668,19 @@ All five merge gates (prisma generate, typecheck, knip, lint, build) pass, and s
 | `RUNNER_DB_PORT_RANGE` | shared range | Host ports for databases, e.g. `54320-54399` |
 | `RUNNER_DB_INTERNAL_HOST` | Docker bridge gateway | Address apps use to reach databases on the runner |
 
-## Appendix B — Updating a runner (current AWS target)
+## Appendix B — Updating a runner (current EC2 target)
 
-The current runner still runs on the legacy single-host setup and should be treated as a rollback target during migration. For the AWS ECS-on-EC2 target, build an immutable runner image, push it to ECR, register a new task-definition revision, update the ECS service, wait for service stability, and verify `https://runner.syncbay.app/health`. The complete rollout, data backup, cutover and rollback procedure is in [`deploy/aws/runner/README.md`](../../deploy/aws/runner/README.md).
-
-The ECS task must use `RUNNER_AUTO_UPDATE=false`; image deployment is controlled by ECS, not an updater loop inside the runner container. Do not decommission the old host or its persistent data until the AWS canary and rollback soak have passed.
+Production runner is one EC2 `t3.micro` (AL2023) running the runner daemon +
+Caddy; verify `https://runner.syncbay.app/health` after any update. The
+Dec 14–18 ECS-on-EC2/Amplify target is superseded history
+([`docs/operations/aws-migration.md`](../operations/aws-migration.md));
+multi-runner HA is Phase H ([`docs/operations/runner-ha-plan.md`](../operations/runner-ha-plan.md)).
 
 ## Appendix C — Settings added in v1.4
 
 | Variable | Where | Purpose |
 | --- | --- | --- |
-| `SUPER_ADMIN_EMAILS` | AWS Amplify environment | Emails that are always super admin (GitHub or Google sign-in required) |
+| `SUPER_ADMIN_EMAILS` | Vercel environment (Production + Preview) | Emails that are always super admin (GitHub or Google sign-in required) |
 
 ## Appendix D — Settings added in v1.5
 
@@ -688,3 +693,43 @@ The ECS task must use `RUNNER_AUTO_UPDATE=false`; image deployment is controlled
 | `RUNNER_VOLUME_ACCESS` | runner host | `auto` | How the Data view reads Docker volumes: `direct` (mountpoint) or `container` (read-only helper) |
 | `RUNNER_VOLUME_HELPER_IMAGE` | runner host | `busybox:1.36.1` | Image of that helper |
 | `SYNCBAY_REPO_DIR`, `RUNNER_AUTO_UPDATE`, `RUNNER_AUTO_UPDATE_INTERVAL` | runner host `.env` | `/opt/syncbay`, `true`, `600` | Auto-updater |
+
+## Appendix E — Syncbay-native services (v1.6)
+
+Adopted 2026-12-27 at the founder's direction: study how Umami, PostHog,
+Upstash, Axiom, Inngest, Sentry, Instatus and Better Stack model and serve
+their products, then build better versions as Syncbay-native services.
+Full research, architecture, pricing design and PR list:
+[`docs/strategy/native-services.md`](../strategy/native-services.md).
+
+**Requirements (summary):**
+
+1. **One plane, not eight clones.** Pulse Analytics, Errors, Logs, Cache
+   (Redis REST), Workflows and Status are modules on a shared ingest
+   gateway (tenant keys, validation, bot filter, PII/secret scrub, quota,
+   idempotency), queue, Postgres partitioned events + rollups (ClickHouse
+   only when volume proves it), R2 payloads/source maps, and a static
+   status page independent of the control plane.
+2. **Deployment context is the differentiator:** workspace → project →
+   service → deployment/release on every event; automatic source-map
+   upload by debug ID; issue → suspect commit → one-click rollback;
+   deployment markers on analytics; incidents show what shipped just before.
+3. **No metering traps:** unlimited seats; identified users and event
+   properties not metered (size/cardinality caps instead); workflow
+   executions show run+steps explicitly; hard spending cap default ON with
+   50/80/100% warnings; **never silent-drop** — paused state is visible in
+   the dashboard and emailed.
+4. **Pricing:** generous free tier per workspace, overage in Polar credits
+   with an estimator, custom domain + private status page included, no
+   per-seat or $208-style add-ons, PKR-friendly. Draft numbers live in the
+   native-services plan and need confirmation before monetisation (N6).
+5. **Privacy:** cookieless analytics by default, first-party collection,
+   scrub at ingest, export + delete per tenant from day one, and no
+   payment data in analytics/logs (AegisPay keeps Umami; it is not a
+   Syncbay service).
+6. **Interim vendors are backup, not product:** Instatus (live), Sentry
+   (SDK merged PR #69, DSN via Vercel env only), PostHog, Upstash, Axiom
+   and Inngest free accounts stay until each native module passes its
+   acceptance tests; Better Stack signup was blocked; Oracle skipped
+   (card required). Sequence: N0 foundation → N1 Status/Errors → N2 Pulse
+   → N3 Logs → N4 Cache → N5 Workflows → N6 unify/monetise → N7 scale.

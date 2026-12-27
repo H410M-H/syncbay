@@ -21,7 +21,7 @@ state, phases, modules); [`../PROJECT.md`](../PROJECT.md) is the architecture;
 
 ## Integrations / product / marketing
 - [`integrations/github-actions.md`](./integrations/github-actions.md) — customer GitHub Actions deploy trigger
-- [`prd/Syncbay_PRD_v1_5.md`](./prd/Syncbay_PRD_v1_5.md) — product requirements (check ROADMAP for current state)
+- [`prd/Syncbay_PRD_v1_5.md`](./prd/Syncbay_PRD_v1_5.md) — PRD v1.6 product requirements incl. native services Appendix E (check ROADMAP for current state)
 - [`marketing/launch-content-drafts.md`](./marketing/launch-content-drafts.md) — launch drafts
 
 ## Standing rules
