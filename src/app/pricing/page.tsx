@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { LandingFooter } from "@/components/marketing/landing-footer";
 import { LandingNav } from "@/components/marketing/landing-nav";
 import type { UsageResourceType } from "@prisma/client";
@@ -22,6 +22,16 @@ export default function PricingPage() {
   const [calcVcpu, setCalcVcpu] = useState<number>(0.25);
   const [calcMemGib, setCalcMemGib] = useState<number>(0.5);
   const [calcEgressGb, setCalcEgressGb] = useState<number>(20);
+  // Monthly/annual toggle; ?plan=&interval= deep links preselect both.
+  const [billingInterval, setBillingInterval] = useState<"monthly" | "annual">("monthly");
+  const [highlightPlan, setHighlightPlan] = useState<string | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const interval = params.get("interval");
+    if (interval === "annual" || interval === "monthly") setBillingInterval(interval);
+    const plan = params.get("plan");
+    if (plan && ["hobby", "pro", "max", "team"].includes(plan)) setHighlightPlan(plan);
+  }, []);
 
   // One shared pure helper (src/lib/billing/pricing.ts), verified against the
   // rate card by tests/verify-pricing-calculator.ts. No rates live on this page.
@@ -174,37 +184,60 @@ export default function PricingPage() {
         {/* ── SUBSCRIPTION PLANS ── */}
         <section id="plans">
           <div className="text-center mb-10">
-            <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">Monthly Plans</h2>
+            <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">Plans</h2>
             <p className="text-xs sm:text-sm text-zinc-400 mt-2">
-              Subscribe for included compute credits each month, then pay usage-based rates above your allowance.
+              Subscribe for included compute credits equal to the price paid, then pay usage-based rates above your allowance.
+              Annual billing is 10x monthly (two months free) and grants the full year of credits up front. Checkout and saved cards are handled by Polar.
             </p>
+            <div role="group" aria-label="Billing interval" className="inline-flex mt-6 rounded-full border border-zinc-700 overflow-hidden">
+              {(["monthly", "annual"] as const).map((interval) => (
+                <button
+                  key={interval}
+                  type="button"
+                  aria-pressed={billingInterval === interval}
+                  onClick={() => setBillingInterval(interval)}
+                  className="px-5 py-2 text-xs font-bold transition-colors"
+                  style={{
+                    background: billingInterval === interval ? "#06b6d4" : "transparent",
+                    color: billingInterval === interval ? "#000" : "rgb(212,212,216)",
+                  }}
+                >
+                  {interval === "monthly" ? "Monthly" : "Annual · 2 months free"}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {SUBSCRIPTION_PLANS.map((plan) => {
               const isPro = plan.key === "max";
               const isEnterprise = plan.key === "enterprise";
+              const priceCents = billingInterval === "annual" ? plan.annualPriceCents : plan.monthlyPriceCents;
+              const creditsCents = billingInterval === "annual" ? plan.annualIncludedCreditsCents : plan.includedCreditsCents;
               const priceLabel =
-                plan.monthlyPriceCents === null
+                priceCents === null
                   ? "Custom"
-                  : plan.monthlyPriceCents === 0
+                  : priceCents === 0
                   ? "Free"
-                  : `$${(plan.monthlyPriceCents / 100).toFixed(0)}/mo`;
-              const annualLabel =
-                plan.annualPriceCents !== null && plan.annualPriceCents > 0
-                  ? `or $${(plan.annualPriceCents / 100).toFixed(0)}/yr (2 months free)`
+                  : `$${(priceCents / 100).toFixed(0)}/${billingInterval === "annual" ? "yr" : "mo"}`;
+              const otherLabel =
+                plan.monthlyPriceCents !== null && plan.monthlyPriceCents > 0
+                  ? billingInterval === "annual"
+                    ? `or $${(plan.monthlyPriceCents / 100).toFixed(0)}/mo billed monthly`
+                    : `or $${((plan.annualPriceCents ?? 0) / 100).toFixed(0)}/yr billed annually (2 months free)`
                   : null;
               const creditsLabel =
-                plan.includedCreditsCents === null
+                creditsCents === null
                   ? "Custom credits"
-                  : `$${(plan.includedCreditsCents / 100).toFixed(0)} credits/mo`;
+                  : `$${(creditsCents / 100).toFixed(0)} credits/${billingInterval === "annual" ? "yr, granted in full" : "mo"}`;
+              const isHighlighted = highlightPlan === plan.key;
 
               return (
                 <div
                   key={plan.key}
                   className="rounded-2xl p-6 flex flex-col justify-between relative"
                   style={{
-                    border: isPro ? "2px solid #06b6d4" : "1px solid rgb(39,39,42)",
+                    border: isPro || isHighlighted ? "2px solid #06b6d4" : "1px solid rgb(39,39,42)",
                     background: isPro
                       ? "linear-gradient(to bottom, rgba(8,47,54,0.6), rgba(9,9,18,0.95))"
                       : "rgba(9,9,18,0.8)",
@@ -231,7 +264,7 @@ export default function PricingPage() {
                       {plan.name}
                     </div>
                     <div className="text-3xl font-black text-white font-sans mb-1">{priceLabel}</div>
-                    <div className="text-xs text-zinc-400 font-mono mb-5">{creditsLabel} included{annualLabel ? ` · ${annualLabel}` : ""}</div>
+                    <div className="text-xs text-zinc-400 font-mono mb-5">{creditsLabel} included{otherLabel ? ` · ${otherLabel}` : ""}</div>
 
                     <ul
                       className="space-y-2 text-xs font-sans border-t pt-5"
@@ -277,7 +310,7 @@ export default function PricingPage() {
                       </a>
                     ) : (
                       <Link
-                        href={plan.key === "free" ? "/auth/signin" : `/dashboard/usage?plan=${plan.key}`}
+                        href={plan.key === "free" ? "/auth/signin" : `/dashboard/usage?plan=${plan.key}&interval=${billingInterval}`}
                         className="block text-center py-3 px-4 rounded-xl text-xs font-bold transition-all"
                         style={
                           isPro

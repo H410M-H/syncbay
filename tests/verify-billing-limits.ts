@@ -72,7 +72,7 @@ for (const [file, needle] of [
   ["src/app/api/v1/services/route.ts", "assertServiceLimit"],
   ["src/server/routers/workspace.ts", "assertMemberLimit"],
   ["src/server/routers/domain.ts", "assertCustomDomainsAllowed"],
-  ["src/app/dashboard/usage/page.tsx", "createSubscriptionCheckout"],
+  ["src/app/dashboard/usage/page.tsx", "createPlanCheckout"],
   ["src/lib/billing/stripe-webhooks.ts", "grantIncludedCredits"],
 ] as const) {
   assert.ok(readFileSync(file, "utf8").includes(needle), `${file} missing ${needle}`);
