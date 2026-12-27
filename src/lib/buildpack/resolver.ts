@@ -111,11 +111,11 @@ function resolveExpression(expr: string, context: ResolutionContext): string | n
     // A. Check Database references
     const db = context.databases?.find((d) => normalizeIdentifier(d.name) === normTarget);
     if (db) {
-      const components = parseUrlComponents(db.connectionUrl);
+      const components = parseUrlComponents(maybeDecrypt(db.connectionUrl));
       switch (property) {
         case "URL":
         case "CONNECTION_URL":
-          return db.connectionUrl;
+          return maybeDecrypt(db.connectionUrl);
         case "HOST":
         case "HOSTNAME":
           return components.host;

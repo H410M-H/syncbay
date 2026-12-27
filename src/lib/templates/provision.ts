@@ -14,7 +14,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { claimDefaultHostname } from "@/lib/domains/claim";
 import { createManagedDatabase, getDatabaseEnvKeys } from "@/lib/database-provider";
-import { encrypt } from "@/lib/crypto/env-encryption";
+import { encrypt, maybeDecrypt } from "@/lib/crypto/env-encryption";
 import { resolveGithubToken } from "@/lib/github";
 import {
   fetchTemplateManifest,
@@ -141,7 +141,7 @@ export async function provisionTemplate(client: Client, params: ProvisionTemplat
     }
     databases.push({ id: instance.id, name, provider, status: instance.status, extensions: instance.extensions, reused });
 
-    boundUrls.push({ key: svc.env, name, provider, url: instance.connectionUrl });
+    boundUrls.push({ key: svc.env, name, provider, url: maybeDecrypt(instance.connectionUrl) });
   }
 
   // Bind each manifest key to its own database. Injection fills the shared DATABASE_URL / REDIS_URL
@@ -155,12 +155,12 @@ export async function provisionTemplate(client: Client, params: ProvisionTemplat
     const existing = await client.environmentVariable.findFirst({ where: { serviceId, key: bound.key } });
     if (!existing) {
       await client.environmentVariable.create({
-        data: { serviceId, key: bound.key, value: bound.url, isSecret: true, isReference: true },
+        data: { serviceId, key: bound.key, value: encrypt(bound.url), isSecret: true, isReference: true },
       });
-    } else if (!reusedService && existing.value !== bound.url && managedUrls.has(existing.value)) {
+    } else if (!reusedService && maybeDecrypt(existing.value) !== bound.url && managedUrls.has(maybeDecrypt(existing.value))) {
       // Injected moments ago from another database of this template: point it at the declared one.
       // Only while creating the service: on a retry the value may be the user's own choice.
-      await client.environmentVariable.update({ where: { id: existing.id }, data: { value: bound.url, isSecret: true } });
+      await client.environmentVariable.update({ where: { id: existing.id }, data: { value: encrypt(bound.url), isSecret: true } });
     }
   }
 

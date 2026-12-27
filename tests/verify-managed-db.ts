@@ -90,6 +90,12 @@ function withEnvironment(dbRow: Row) {
     },
     environmentVariable: {
       findFirst: async ({ where }: any) => store.variables.find((v) => matchFlat(v, where)) || null,
+      findMany: async ({ where }: any) =>
+        store.variables.filter((v) => {
+          const { OR, ...rest } = where || {};
+          if (!matchFlat(v, rest)) return false;
+          return !OR || OR.some((clause: Row) => matchFlat(v, clause));
+        }),
       create: async ({ data }: any) => {
         const row = { id: nextId("var_"), serviceId: null, workspaceId: null, isSecret: true, isReference: false, ...data };
         store.variables.push(row);

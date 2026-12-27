@@ -8,6 +8,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { createTRPCRouter, protectedProcedure } from "@/server/trpc";
 import { maskConnectionUrl } from "@/lib/query-studio/preview";
+import { maybeDecrypt } from "@/lib/crypto/env-encryption";
 import { getRunnerBaseUrl } from "@/lib/runner-client";
 import { readStorageConfig, storageProvider } from "@/lib/storage-provider";
 import { S3Client, ListObjectsV2Command } from "@aws-sdk/client-s3";
@@ -97,8 +98,8 @@ export const dataRouter = createTRPCRouter({
         isDefault: env.isDefault,
         databases: env.databases.map(({ connectionUrl, containerId, ...db }) => ({
           ...db,
-          maskedUrl: maskConnectionUrl(connectionUrl),
-          simulated: /\.syncbay-db\.internal\b/.test(connectionUrl),
+          maskedUrl: maskConnectionUrl(maybeDecrypt(connectionUrl)),
+          simulated: /\.syncbay-db\.internal\b/.test(maybeDecrypt(connectionUrl)),
           runnerManaged: Boolean(containerId && runnerConfigured),
         })),
         services: env.services,

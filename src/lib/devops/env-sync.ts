@@ -2,6 +2,8 @@
  * Syncbay PaaS — Environment Variable Synchronization & .env Parser (M5 F15)
  */
 
+import { encrypt } from "@/lib/crypto/env-encryption";
+
 export function parseDotEnv(rawContent: string): Record<string, string> {
   const result: Record<string, string> = {};
   if (!rawContent || typeof rawContent !== "string") return result;
@@ -137,14 +139,14 @@ export async function executeSyncVariables(
     if (existing) {
       await db.environmentVariable.update({
         where: { id: existing.id },
-        data: { value, isSecret, isReference: isRef },
+        data: { value: encrypt(value), isSecret, isReference: isRef },
       });
     } else {
       await db.environmentVariable.create({
         data: {
           serviceId: input.serviceId,
           key: trimmedKey,
-          value,
+          value: encrypt(value),
           isSecret,
           isReference: isRef,
         },

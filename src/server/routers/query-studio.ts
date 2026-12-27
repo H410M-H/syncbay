@@ -10,6 +10,7 @@ import { createTRPCRouter, protectedProcedure } from "@/server/trpc";
 import { TRPCError } from "@trpc/server";
 import { executeQuery, getDatabaseSchema, type QueryProvider } from "@/lib/query-studio/engine";
 import { maskConnectionUrl } from "@/lib/query-studio/preview";
+import { maybeDecrypt } from "@/lib/crypto/env-encryption";
 
 const WRITE_ROLES = new Set(["OWNER", "ADMIN"]);
 
@@ -69,7 +70,7 @@ export const queryStudioRouter = createTRPCRouter({
           dbInstance.provider === "POSTGRES" &&
           dbInstance.readonlyConnectionUrl &&
           isReadOnlyQuery(input.query);
-        const connectionUrl = useReadonly ? (dbInstance.readonlyConnectionUrl as string) : dbInstance.connectionUrl;
+        const connectionUrl = maybeDecrypt(useReadonly ? (dbInstance.readonlyConnectionUrl as string) : dbInstance.connectionUrl);
 
         const result = await executeQuery(
           { provider: dbInstance.provider as QueryProvider, connectionUrl },
@@ -101,7 +102,7 @@ export const queryStudioRouter = createTRPCRouter({
       try {
         const tables = await getDatabaseSchema({
           provider: dbInstance.provider as QueryProvider,
-          connectionUrl: dbInstance.connectionUrl,
+          connectionUrl: maybeDecrypt(dbInstance.connectionUrl),
         });
         return {
           databaseName: dbInstance.name,
@@ -109,7 +110,7 @@ export const queryStudioRouter = createTRPCRouter({
           canWrite: Boolean(role && WRITE_ROLES.has(role)),
           tables,
           // R-11: expose masked readonly URL so the client can display the read-only role.
-          readonlyUrl: dbInstance.readonlyConnectionUrl ? maskConnectionUrl(dbInstance.readonlyConnectionUrl) : null,
+          readonlyUrl: dbInstance.readonlyConnectionUrl ? maskConnectionUrl(maybeDecrypt(dbInstance.readonlyConnectionUrl)) : null,
         };
       } catch (err: any) {
         throw new TRPCError({ code: "BAD_REQUEST", message: `Schema introspection failed: ${err.message}` });

@@ -9,7 +9,7 @@
 
 import type { PrismaClient } from "@prisma/client";
 import { getRunnerBaseUrl, runnerJson } from "@/lib/runner-client";
-import { encrypt } from "@/lib/crypto/env-encryption";
+import { encrypt, maybeDecrypt } from "@/lib/crypto/env-encryption";
 
 const PARTNER_API_KEY = process.env.DATABASE_PARTNER_API_KEY;
 
@@ -272,7 +272,7 @@ export function applyDatabaseEnv(envMap: Record<string, string>, databases: Inje
   for (const d of usable) {
     for (const key of getDatabaseEnvKeys(d.name, d.provider)) {
       if (!(key in envMap)) {
-        envMap[key] = d.connectionUrl;
+        envMap[key] = maybeDecrypt(d.connectionUrl);
         injected.push(key);
       }
     }
@@ -335,15 +335,23 @@ export async function detachDatabaseVariables(client: VariableClient, target: Da
   });
   const serviceIds = services.map((s) => s.id);
 
-  const svcResult = serviceIds.length
-    ? await client.environmentVariable.deleteMany({
-        where: { serviceId: { in: serviceIds }, key: { in: keys }, value: target.connectionUrl },
-      })
-    : { count: 0 };
-  const wsResult = await client.environmentVariable.deleteMany({
-    where: { workspaceId: target.workspaceId, serviceId: null, key: { in: keys }, value: target.connectionUrl },
+  // Stored values are encrypted with a random IV, so match on the decrypted
+  // value rather than ciphertext equality.
+  const plainUrl = maybeDecrypt(target.connectionUrl);
+  const candidates = await client.environmentVariable.findMany({
+    where: {
+      key: { in: keys },
+      OR: [
+        ...(serviceIds.length ? [{ serviceId: { in: serviceIds } }] : []),
+        { workspaceId: target.workspaceId, serviceId: null },
+      ],
+    },
+    select: { id: true, value: true },
   });
-  return svcResult.count + wsResult.count;
+  const ids = candidates.filter((v) => maybeDecrypt(v.value) === plainUrl).map((v) => v.id);
+  if (!ids.length) return 0;
+  const result = await client.environmentVariable.deleteMany({ where: { id: { in: ids } } });
+  return result.count;
 }
 
 type DatabaseCreateClient = Pick<PrismaClient, "databaseInstance" | "environmentVariable" | "service">;
@@ -395,8 +403,8 @@ export async function createManagedDatabase(
     where: { id: pending.id },
     data: {
       partnerDbId: provisionResult.partnerDbId,
-      connectionUrl: provisionResult.connectionUrl,
-      ...(provisionResult.readonlyConnectionUrl ? { readonlyConnectionUrl: provisionResult.readonlyConnectionUrl } : {}),
+      connectionUrl: encrypt(provisionResult.connectionUrl),
+      ...(provisionResult.readonlyConnectionUrl ? { readonlyConnectionUrl: encrypt(provisionResult.readonlyConnectionUrl) } : {}),
       host: provisionResult.host,
       port: provisionResult.port,
       containerId: provisionResult.containerId,
@@ -413,7 +421,13 @@ export async function createManagedDatabase(
     provider: input.provider,
     connectionUrl: provisionResult.connectionUrl,
   });
-  return instance;
+  // Callers (dashboard create, template provision) use the URL directly;
+  // the row at rest holds ciphertext.
+  return {
+    ...instance,
+    connectionUrl: provisionResult.connectionUrl,
+    readonlyConnectionUrl: provisionResult.readonlyConnectionUrl ?? instance.readonlyConnectionUrl,
+  };
 }
 
 /**
