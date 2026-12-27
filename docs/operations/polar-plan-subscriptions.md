@@ -53,6 +53,28 @@ no longer apply. The paid plan is retained for a 10-day grace
 within grace restores the same plan. After grace the workspace downgrades
 to Free. Cancel-at-period-end keeps the plan until `subscription.revoked`.
 
+## API (billing router)
+
+- `createPlanCheckout({ workspaceId, plan, interval })` — OWNER/ADMIN only;
+  duplicate guard rejects a second live Polar subscription (active/trialing/
+  past_due) or an unexpired staff-assigned manual plan. Checkout carries
+  `external_customer_id = workspaceId`, the end-user `customer_ip_address`,
+  and workspace/plan/interval metadata (webhooks still resolve the plan by
+  exact product ID only). Success returns to
+  `/dashboard/usage?checkout=success&plan=…&interval=…`.
+- `createCustomerPortalSession({ workspaceId })` — OWNER/ADMIN only; Polar
+  customer portal (Manage billing). `getSubscription` reports
+  `portalAvailable` once a Polar customer is recorded, plus the public plan
+  catalogue (prices/availability, never product IDs).
+- `cancelSubscription` / `resumeSubscription` — Polar
+  `subscriptions.update(id, { cancel_at_period_end })`; access is kept until
+  `subscription.revoked`.
+- Stripe subscription checkout is disabled (`createSubscriptionCheckout`
+  fails closed); remaining Stripe card/top-up code is dormant legacy.
+- Staff-owned workspaces (OWNER is an active SUPER_ADMIN/ADMIN StaffMember)
+  are unlimited for services/members/custom domains by default
+  (`plan-limits.ts`), regardless of the recorded subscription.
+
 ## Cards
 
 Saved cards live only in the Polar customer portal. Syncbay never stores
@@ -61,7 +83,7 @@ card details for Polar subscriptions.
 ## Checklist before enabling
 
 - [ ] Sandbox: run setup script, set all 8 plan IDs + 3 pack IDs in Preview.
-- [ ] Sandbox checkout for one monthly and one annual plan; credits granted
+- [ ] Sandbox checkout for one monthly and one annual plan (via createPlanCheckout); credits granted
       once; redelivery does not double-grant; cancel-at-period-end keeps
       access until revoked; failed payment -> past_due state.
 - [ ] Production: explicit founder approval, production org/products/

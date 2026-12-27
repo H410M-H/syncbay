@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { effectivePlan, getSubscriptionPlan, limitReached, isBillingInterval, isPaidPlanKey, planIncludedCreditsCents, planPriceCents, subscriptionAccess } from "../src/lib/billing/pricing";
-import { withCheckoutSessionId } from "../src/lib/billing/subscription-engine";
 
 // Default / unknown plan is Free, never Hobby.
 assert.equal(getSubscriptionPlan(null).key, "free");
@@ -64,15 +63,6 @@ assert.equal(
   subscriptionAccess({ manualPlanKey: "team", manualPlanExpiresAt: new Date("2026-12-01T00:00:00Z") }, new Date("2026-12-05T00:00:00Z")).effectivePlan.key,
   "free"
 );
-// Stripe success URL query joining (no second "?").
-assert.equal(
-  withCheckoutSessionId("https://www.syncbay.app/dashboard/billing?subscription=success"),
-  "https://www.syncbay.app/dashboard/billing?subscription=success&session_id={CHECKOUT_SESSION_ID}"
-);
-assert.equal(
-  withCheckoutSessionId("https://www.syncbay.app/dashboard/billing"),
-  "https://www.syncbay.app/dashboard/billing?session_id={CHECKOUT_SESSION_ID}"
-);
 // Polar webhook fails closed with 503 when unconfigured (like Stripe).
 const polarRoute = readFileSync("src/app/api/webhooks/polar/route.ts", "utf8");
 assert.match(polarRoute, /Polar webhooks are not configured[\s\S]*?status: 503/);
@@ -87,4 +77,4 @@ for (const [file, needle] of [
 ] as const) {
   assert.ok(readFileSync(file, "utf8").includes(needle), `${file} missing ${needle}`);
 }
-console.log("Billing limit regressions passed (free default, effective plan, URL join, Polar 503, enforcement wiring).");
+console.log("Billing limit regressions passed (free default, effective plan, Polar 503, enforcement wiring).");
