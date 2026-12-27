@@ -112,7 +112,7 @@ export function SocialProof() {
             key={metric.label}
             className="p-6 rounded-2xl text-center"
             style={{
-              background: "rgba(15, 15, 30, 0.14)",
+              background: "rgba(15, 15, 30, 0.6)",
               border: "1px solid rgba(6, 182, 212, 0.25)",
               boxShadow: "0 10px 30px -10px rgba(0,0,0,0.5)",
             }}
@@ -166,7 +166,7 @@ export function SocialProof() {
             <div
               className="p-8 rounded-3xl h-full flex flex-col justify-between"
               style={{
-                background: "linear-gradient(135deg, rgba(16, 16, 32, 0.14), rgba(8, 8, 20, 0.14))",
+                background: "linear-gradient(135deg, rgba(16, 16, 32, 0.9), rgba(8, 8, 20, 0.95))",
                 border: "1px solid rgba(255, 255, 255, 0.08)",
                 boxShadow: "0 20px 40px -15px rgba(0,0,0,0.8)",
               }}

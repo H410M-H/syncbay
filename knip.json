@@ -15,5 +15,6 @@
     "bin/*.js",
     "scripts/*.mjs"
   ],
-  "ignoreExportsUsedInFile": true
+  "ignoreExportsUsedInFile": true,
+  "ignoreDependencies": ["tailwindcss"]
 }

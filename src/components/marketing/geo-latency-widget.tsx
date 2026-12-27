@@ -72,13 +72,13 @@ export function GeoLatencyWidget() {
                   style={{
                     background: step.gate
                       ? "linear-gradient(135deg, rgba(6,182,212,0.18), rgba(59,130,246,0.12))"
-                      : "linear-gradient(135deg, rgba(20, 20, 32, 0.14), rgba(10, 10, 18, 0.14))",
+                      : "linear-gradient(135deg, rgba(20,20,32,0.9), rgba(10,10,18,0.95))",
                     border: step.gate
                       ? "1px solid rgba(6,182,212,0.6)"
                       : "1px solid rgba(255,255,255,0.12)",
                     boxShadow: step.gate
                       ? "0 0 25px rgba(6,182,212,0.25), inset 0 1px 0 rgba(255,255,255,0.2)"
-                      : "0 8px 20px rgba(0, 0, 0, 0.14)",
+                      : "0 8px 20px rgba(0,0,0,0.5)",
                   }}
                 >
                   <div className="flex items-center justify-between mb-2">

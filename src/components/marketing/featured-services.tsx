@@ -207,7 +207,7 @@ export function FeaturedServices() {
         {/* Category Filter Tabs */}
         <div className="flex flex-wrap items-center justify-center gap-2 mt-8 p-1.5 rounded-2xl max-w-2xl mx-auto"
           style={{
-            background: "rgba(15, 15, 31, 0.14)",
+            background: "rgba(15, 15, 31, 0.75)",
             border: "1px solid rgba(255, 255, 255, 0.08)",
             backdropFilter: "blur(12px)",
           }}
@@ -254,7 +254,7 @@ export function FeaturedServices() {
                   <div
                     className="w-14 h-14 rounded-2xl flex items-center justify-center text-2xl shadow-xl"
                     style={{
-                      background: "rgba(10, 10, 22, 0.14)",
+                      background: "rgba(10, 10, 22, 0.9)",
                       border: "1px solid rgba(255, 255, 255, 0.15)",
                       boxShadow: `0 0 25px ${service.glowColor}`,
                     }}
@@ -264,7 +264,7 @@ export function FeaturedServices() {
                   <span
                     className="px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider"
                     style={{
-                      background: "rgba(10, 10, 25, 0.14)",
+                      background: "rgba(10, 10, 25, 0.8)",
                       border: `1px solid ${service.badgeColor}40`,
                       color: service.badgeColor,
                     }}

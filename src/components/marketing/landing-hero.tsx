@@ -69,7 +69,7 @@ export function LandingHero() {
         className="text-center text-5xl sm:text-6xl md:text-7xl lg:text-8xl font-black tracking-tight leading-[1.05] mb-6"
         style={{
           fontFamily: "'Inter', system-ui, sans-serif",
-          textShadow: "0 10px 40px rgba(0, 0, 0, 0.14)",
+          textShadow: "0 10px 40px rgba(0,0,0,0.8)",
         }}
       >
         <span className="text-white drop-shadow-[0_0_25px_rgba(255,255,255,0.2)]">
@@ -92,7 +92,7 @@ export function LandingHero() {
       {/* High-Readability Subtitle */}
       <p
         className="text-center text-base sm:text-lg md:text-xl max-w-3xl mx-auto mb-12 leading-relaxed"
-        style={{ color: "#cbd5e1", textShadow: "0 2px 10px rgba(0, 0, 0, 0.14)" }}
+        style={{ color: "#cbd5e1", textShadow: "0 2px 10px rgba(0,0,0,0.8)" }}
       >
         Deploy GitHub apps with a hybrid control plane: Vercel serves the dashboard and API, Aurora Serverless v2 on AWS stores platform data, and EventBridge Scheduler invokes platform jobs through Lambda. Your builds and app runtimes run on attached Syncbay or customer Linux runners, with Cloudflare DNS and tunnel ingress.
       </p>
@@ -120,7 +120,7 @@ export function LandingHero() {
         <div
           className="flex items-center gap-3 px-5 py-3.5 rounded-xl text-xs font-mono"
           style={{
-            background: "rgba(18, 18, 30, 0.14)",
+            background: "rgba(18, 18, 30, 0.85)",
             border: "1px solid rgba(6, 182, 212, 0.35)",
             boxShadow: "0 8px 24px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.1)",
             backdropFilter: "blur(14px)",
@@ -151,7 +151,7 @@ export function LandingHero() {
             key={stat.label}
             className="text-center p-5 rounded-2xl transition-all duration-300 hover:scale-105"
             style={{
-              background: "linear-gradient(135deg, rgba(24, 24, 38, 0.14) 0%, rgba(12, 12, 22, 0.14) 100%)",
+              background: "linear-gradient(135deg, rgba(24, 24, 38, 0.85) 0%, rgba(12, 12, 22, 0.95) 100%)",
               border: "1px solid rgba(255, 255, 255, 0.12)",
               boxShadow: "0 12px 30px -5px rgba(0, 0, 0, 0.7), 0 0 15px rgba(6, 182, 212, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.15)",
               backdropFilter: "blur(12px)",
@@ -186,10 +186,10 @@ export function LandingHero() {
           style={{
             transform: "rotateX(3deg)",
             transformStyle: "preserve-3d",
-            background: "linear-gradient(180deg, rgba(16, 16, 26, 0.14) 0%, rgba(8, 8, 14, 0.14) 100%)",
+            background: "linear-gradient(180deg, rgba(16, 16, 26, 0.96) 0%, rgba(8, 8, 14, 0.98) 100%)",
             border: "1px solid rgba(6, 182, 212, 0.4)",
             boxShadow:
-              "0 30px 80px -15px rgba(0, 0, 0, 0.14), 0 0 45px rgba(6,182,212,0.18), inset 0 1px 1px rgba(255,255,255,0.2)",
+              "0 30px 80px -15px rgba(0,0,0,0.9), 0 0 45px rgba(6,182,212,0.18), inset 0 1px 1px rgba(255,255,255,0.2)",
             backdropFilter: "blur(20px)",
           }}
         >

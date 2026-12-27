@@ -34,7 +34,7 @@ export default function HomePage() {
         </div>
 
         {/* 2. Featured Services (Dedicated Showcase with Filters & Specs) */}
-        <div className="border-b border-white/5" style={{ background: "linear-gradient(180deg, rgba(8, 8, 20, 0.14) 0%, rgba(5, 5, 16, 0.14) 100%)" }}>
+        <div className="border-b border-white/5" style={{ background: "linear-gradient(180deg, rgba(8, 8, 20, 0.4) 0%, rgba(5, 5, 16, 0.8) 100%)" }}>
           <FeaturedServices />
         </div>
 
@@ -44,7 +44,7 @@ export default function HomePage() {
         </div>
 
         {/* 4. Developer-First CLI & Declarative Manifest Showcase */}
-        <div className="border-b border-white/5" style={{ background: "linear-gradient(180deg, rgba(5, 5, 16, 0.14) 0%, rgba(8, 8, 20, 0.14) 100%)" }}>
+        <div className="border-b border-white/5" style={{ background: "linear-gradient(180deg, rgba(5, 5, 16, 0.8) 0%, rgba(8, 8, 20, 0.4) 100%)" }}>
           <CliManifestShowcase />
         </div>
 
@@ -54,7 +54,7 @@ export default function HomePage() {
         </div>
 
         {/* 6. Capability Matrix */}
-        <div id="comparison" className="border-b border-white/5 py-24 sm:py-32 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto" style={{ background: "linear-gradient(180deg, rgba(8, 8, 20, 0.14) 0%, rgba(5, 5, 16, 0.14) 100%)" }}>
+        <div id="comparison" className="border-b border-white/5 py-24 sm:py-32 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto" style={{ background: "linear-gradient(180deg, rgba(8, 8, 20, 0.4) 0%, rgba(5, 5, 16, 0.8) 100%)" }}>
           <ComparisonTable />
         </div>
 
@@ -92,8 +92,8 @@ export default function HomePage() {
                 style={{
                   border: plan.highlight ? "2px solid #06b6d4" : "1px solid rgba(255,255,255,0.08)",
                   background: plan.highlight
-                    ? "linear-gradient(to bottom, rgba(8,47,54,0.5), rgba(9, 9, 18, 0.14))"
-                    : "rgba(9, 9, 18, 0.14)",
+                    ? "linear-gradient(to bottom, rgba(8,47,54,0.5), rgba(9,9,18,0.9))"
+                    : "rgba(9,9,18,0.5)",
                   boxShadow: plan.highlight ? "0 0 25px rgba(6,182,212,0.15)" : undefined,
                   position: "relative",
                 }}
@@ -146,7 +146,7 @@ export default function HomePage() {
         </div>
 
         {/* 9. Security */}
-        <div className="border-b border-white/5" style={{ background: "linear-gradient(180deg, rgba(5, 5, 16, 0.14) 0%, rgba(8, 8, 20, 0.14) 100%)" }}>
+        <div className="border-b border-white/5" style={{ background: "linear-gradient(180deg, rgba(5, 5, 16, 0.8) 0%, rgba(8, 8, 20, 0.4) 100%)" }}>
           <SecurityCompliance />
         </div>
 
@@ -161,7 +161,7 @@ export default function HomePage() {
         </div>
 
         {/* 11. Frequently Asked Questions */}
-        <div className="border-b border-white/5" style={{ background: "linear-gradient(180deg, rgba(8, 8, 20, 0.14) 0%, rgba(5, 5, 16, 0.14) 100%)" }}>
+        <div className="border-b border-white/5" style={{ background: "linear-gradient(180deg, rgba(8, 8, 20, 0.4) 0%, rgba(5, 5, 16, 0.8) 100%)" }}>
           <LandingFaq />
         </div>
 
@@ -170,7 +170,7 @@ export default function HomePage() {
           <div
             className="relative rounded-3xl p-12 md:p-16 text-center overflow-hidden"
             style={{
-              background: "linear-gradient(135deg, rgba(22, 22, 38, 0.14), rgba(10, 10, 20, 0.14))",
+              background: "linear-gradient(135deg, rgba(22, 22, 38, 0.95), rgba(10, 10, 20, 0.98))",
               border: "1px solid rgba(6, 182, 212, 0.45)",
               boxShadow: "0 30px 80px -15px rgba(0,0,0,0.9), 0 0 50px rgba(6, 182, 212, 0.2)",
               backdropFilter: "blur(24px)",
