@@ -180,6 +180,16 @@ retention cleanup, and escalate before it becomes a Hobby-plan problem.
       A4 only when the post-cleanup figure is recorded and either below
       threshold or an escalation decision is made.
 
+**Connector check, 2026-12-27:** the Vercel connector/API surface
+available to the operator exposes no team-usage or Function Storage
+metric. `list_teams`/`get_team` return only team identity and plan
+(Hobby); `list_billing_charges` returned `404 costs_not_found` for the
+Hobby team; `get_storage_stores_by_id` reads Blob/KV storage *stores*
+by ID, not Function Storage usage. No value was obtained and none
+should be inferred. The dashboard Usage page (above) remains the only
+source for this figure; record it there against the ~7.4 GB escalation
+line. A4 stays open until that dated dashboard figure exists.
+
 ## A5 — RDS security-group tightening (5432)
 
 **Honest problem statement:** the Vercel-hosted control plane connects to
@@ -198,6 +208,64 @@ this as an architecture decision, not a checkbox.
 | RDS Proxy / private networking (VPC peering, PrivateLink-style paths) | Good, but Vercel still needs a network path in; proxy alone does not fix dynamic egress | RDS Proxy is **not** free-tier; ongoing hourly cost |
 | Move DB access behind the EC2 runner / an in-VPC API so only that host connects to RDS | Strong; SG allows only runner SG | Uses existing EC2; engineering work + latency/availability trade-off |
 | Migrate DB to a provider with serverless-friendly access control | Varies | Migration effort; abandons RDS free-tier position |
+
+### Decision recorded 2026-12-27 (founder-approved default)
+
+The founder approved the recommended default on **2026-12-27**:
+
+- **(a) Now — document and accept the current risk; no AWS change.**
+  No security-group, RDS, or networking change is made under this
+  decision. The current broad 5432 ingress (needed because Vercel
+  Hobby functions egress from dynamic, shared IP ranges with no small
+  static allowlist) stays as-is until the target below is built and
+  proven. This is a deliberate, time-boxed accept-risk, not a claim
+  that the network layer is tight.
+- **(c) Target — EC2-hosted API as the only DB client.** Move DB
+  access behind an API hosted on the existing EC2 host inside the VPC,
+  so RDS accepts 5432 only from that host's security group and the
+  Vercel control plane talks to the API over authenticated HTTPS
+  instead of connecting to RDS directly.
+
+**Residual risks while (a) holds:** network reachability of 5432 is
+broader than least-privilege, so protection rests on DB credentials,
+TLS, and credential hygiene (see A6) rather than the network layer.
+Credential exposure therefore has a larger blast radius until (c)
+lands; any suspected exposure is a rotate-first incident, and the
+accept-risk must be revisited if the EC2 API slips, if a paid Vercel
+plan with static egress is adopted sooner, or before onboarding
+customers whose data raises the stakes. Review this decision at each
+Phase gate until broad ingress is removed.
+
+**Migration steps for (c)** (each step separately approved; none is
+authorised by recording this decision):
+
+1. Design the in-VPC API surface: the minimum DB operations the
+   control plane needs, authenticated (signed requests / mTLS /
+   shared secret via env names only), with the same authorisation
+   checks the control plane enforces today. No generic SQL-over-HTTP
+   endpoint.
+2. Stand it up on the EC2 host alongside the runner, with its own
+   security group; add that SG as an *additional* RDS ingress source
+   (do not remove the existing rule yet).
+3. Shadow/dual-run: point a preview/staging deployment at the API,
+   verify login + DB-backed pages/APIs, runner behaviour, latency,
+   and error handling when the EC2 host is unavailable (the API
+   becomes a single point of failure the direct path did not have —
+   state the availability trade-off plainly before cutover).
+4. Cut production over in a low-traffic window; monitor Vercel/AWS
+   logs and DB connection counts for at least 30 minutes; keep the
+   direct connection string available as rollback for this window.
+5. Only after a soak period with no direct connections observed,
+   snapshot RDS, export current SG rules verbatim, then remove the
+   broad 5432 ingress so only the EC2 API SG remains. Re-verify prod
+   + runner immediately.
+
+**Rollback:** before step 5, rollback is flipping the control plane
+back to the direct DB connection (env change + redeploy). After step
+5, rollback is restoring the exported SG rules exactly and flipping
+back; expect minutes, not seconds, and record what broke. Never
+combine the SG removal with a billing change (A1) or a credential
+rotation window.
 
 ### Test plan (whichever option is chosen)
 
@@ -227,6 +295,11 @@ rest. For each: create new → deploy/update consumers → verify → revoke old
 - [ ] AWS: IAM access keys (incl. any key ever shown in a screenshot —
       deactivate first, ask questions later), root password/MFA status,
       runner/EC2 credentials, RDS master/app DB passwords.
+      **Status 2026-12-27: deactivation of the exposed AWS key is
+      still pending founder confirmation.** It was not used or stored
+      by the operator and no value is recorded here; A6 cannot close
+      until the founder confirms in the AWS console that the key is
+      deactivated/deleted (date + confirmation only, never the value).
 - [ ] Polar: access tokens + webhook signing secrets (sandbox and,
       after A1, production).
 - [ ] Vercel: account tokens, env secrets (DB URL, auth/session secrets,
@@ -304,10 +377,20 @@ is verified end-to-end.
 
 1. **A1:** explicit approval + real card + Polar org verification/payout
    readiness; refund-credit behaviour decision if credits aren't revoked.
-2. **A4:** Hobby-plan decision if storage stays ≥ ~7.4 GB (retention vs
-   upgrade vs move work to EC2).
-3. **A5:** architecture/cost decision — dynamic Vercel egress means no
-   free static-IP allowlist; paid networking or in-VPC access path.
+2. **A4:** dated Function Storage figure from the Vercel dashboard
+   Usage page (connector check 2026-12-27: no usage metric exposed —
+   see A4), then Hobby-plan decision if storage stays ≥ ~7.4 GB
+   (retention vs upgrade vs move work to EC2).
+3. **A5:** decision recorded 2026-12-27 — (a) accept/document current
+   SG risk with no AWS change now, (c) EC2-hosted in-VPC API as the
+   target (see A5). Remaining founder input: approval to build/cut
+   over (c), and the final SG-removal window.
 4. **A6:** workflows-permission grant if the connector cannot push
-   `.github/workflows/*`; confirmation that any exposed AWS key has been
-   deactivated; approval for each rotation window.
+   `.github/workflows/*`; **confirmation that the exposed AWS key has
+   been deactivated — still pending as of 2026-12-27**; approval for
+   each rotation window.
+5. **Status domain:** `status.syncbay.app` approved 2026-12-27
+   (option A, CNAME to Instatus) pending confirmation that the
+   current Instatus plan supports a custom domain — see
+   [`status-and-sentry-phase-a.md`](./status-and-sentry-phase-a.md) §3.
+   Not live until DNS + TLS are verified; `/status` code is unchanged.
