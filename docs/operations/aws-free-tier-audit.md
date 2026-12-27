@@ -62,12 +62,16 @@ Route 53 hosted zones (DNS stays on Vercel), Bedrock (the ~$362 net charge
 on closed …4569 is the cautionary tale), provisioned Lambda concurrency,
 DynamoDB on-demand/autoscaling/PITR, CloudTrail data events.
 
-## Exact AWS changes needing H470H approval (nothing deployed yet)
+## Exact AWS changes (approved and deployed 2026-12-27; stack CREATE_COMPLETE, SNS confirmed)
 
 1. `cdk bootstrap aws://519613246948/us-east-1` if not already bootstrapped
    (creates CDK toolkit stack + staging bucket; cents-level S3).
 2. `cdk deploy SyncbayFreeGuardrails` — creates exactly: 3 Budgets, 1 anomaly
-   monitor + subscription, 1 CloudTrail trail + private audit S3 bucket,
+   subscription on the account's existing `Default-Services-Monitor` (AWS
+   allows only one DIMENSIONAL/SERVICE monitor per account; its ARN is set
+   as `existingAnomalyMonitorArn` in `infra/cdk.json` — pass
+   `-c existingAnomalyMonitorArn=` empty on a fresh account to create one),
+   1 CloudTrail trail + private audit S3 bucket,
    1 Access Analyzer, DynamoDB table `syncbay-cache` (5/5 provisioned),
    3 CloudWatch alarms, 1 dashboard, 1 SNS topic. Expected cost $0/mo at
    current scale; S3 audit storage cents after free allowance.

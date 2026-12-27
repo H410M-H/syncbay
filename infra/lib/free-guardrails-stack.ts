@@ -72,14 +72,23 @@ export class FreeGuardrailsStack extends cdk.Stack {
 
     // --- Cost Anomaly Detection: no fee of its own. Daily summary, low
     // absolute threshold so a Bedrock-style surprise is caught early.
-    const anomalyMonitor = new ce.CfnAnomalyMonitor(this, 'ServiceAnomalyMonitor', {
-      monitorName: 'syncbay-services',
-      monitorType: 'DIMENSIONAL',
-      monitorDimension: 'SERVICE',
-    });
+    // AWS allows only one DIMENSIONAL/SERVICE monitor per account, and
+    // …6948 already has Default-Services-Monitor — creating another fails
+    // with "Limit exceeded on dimensional spend monitor creation" (first
+    // deploy rolled back on exactly this). Reuse the existing monitor when
+    // its ARN is supplied via context (set in cdk.json for …6948); pass
+    // -c existingAnomalyMonitorArn= (empty) on a fresh account to create one.
+    const existingAnomalyMonitorArn = this.node.tryGetContext('existingAnomalyMonitorArn') as string | undefined;
+    const anomalyMonitorArn = existingAnomalyMonitorArn
+      ? existingAnomalyMonitorArn
+      : new ce.CfnAnomalyMonitor(this, 'ServiceAnomalyMonitor', {
+          monitorName: 'syncbay-services',
+          monitorType: 'DIMENSIONAL',
+          monitorDimension: 'SERVICE',
+        }).attrMonitorArn;
     new ce.CfnAnomalySubscription(this, 'ServiceAnomalySubscription', {
       subscriptionName: 'syncbay-services-daily',
-      monitorArnList: [anomalyMonitor.attrMonitorArn],
+      monitorArnList: [anomalyMonitorArn],
       subscribers: [{ type: 'EMAIL', address: alertEmail }],
       thresholdExpression: JSON.stringify({
         Dimensions: {
