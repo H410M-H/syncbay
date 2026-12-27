@@ -86,7 +86,7 @@ const FEATURES: CapabilityRow[] = [
   {
     name: "Custom domains and TLS",
     category: "Edge & Security",
-    syncbay: "Via Cloudflare",
+    syncbay: "DNS-verified + TLS",
     detail: "DNS-verified domains with TLS on Pro and higher; every service also gets a syncbay.app host",
     highlight: true,
   },

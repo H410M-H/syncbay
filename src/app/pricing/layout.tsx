@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Usage Pricing",
   description:
-    "Syncbay bills by usage from one rate card — compute, memory and network egress, invoiced monthly via Stripe — with no per-seat fees and a monthly spending cap you set.",
+    "Syncbay bills by usage from one rate card — compute, memory and network egress, billed through Polar as Merchant of Record — with no per-seat fees and a monthly spending cap you set.",
   keywords: [
     "Syncbay Pricing",
     "Usage-Based PaaS Pricing",

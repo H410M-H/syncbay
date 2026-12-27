@@ -15,12 +15,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "Truth sweep",
+    date: "2026-12-27",
+    title: "Billing and infrastructure copy corrected",
+    changes: [
+      "Public copy corrected to match what is live: billing is Polar-only (Merchant of Record); Stripe is not used. Platform data runs on Amazon RDS PostgreSQL, the Syncbay-managed runner is an EC2 host, and DNS/control plane are on Vercel. Earlier Aurora/Stripe references in this changelog are superseded history.",
+      "Security hardening merged: API-token scope ceilings and expiry, runner resource caps, and fail-closed secret encryption.",
+    ],
+  },
+  {
     version: "Control plane",
     date: "2026-12-25",
     title: "Vercel control-plane cutover",
     changes: [
       "Production control plane moved to Vercel (PR #35; Dependabot fix PR #36 merged 2026-12-25), with www.syncbay.app as the primary host and the apex redirecting to it.",
-      "AWS keeps the Aurora database, EventBridge-scheduled jobs and the runner hosts; the Amplify deployment is a manual-only fallback.",
+      "AWS keeps the database, scheduled jobs and the runner hosts; the Amplify deployment is a manual-only fallback.",
     ],
   },
   {

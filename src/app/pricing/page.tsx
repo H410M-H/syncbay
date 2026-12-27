@@ -47,7 +47,7 @@ export default function PricingPage() {
         <div className="text-center max-w-3xl mx-auto">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-cyan-500/30 bg-cyan-950/30 text-cyan-400 text-xs font-mono mb-6">
             <span>💳</span>
-            <span>Usage-Based · Spending Caps · Billed Monthly via Stripe</span>
+            <span>Usage-Based · Spending Caps · Billed via Polar</span>
           </div>
 
           <h1 className="text-4xl sm:text-6xl font-black text-white tracking-tight font-sans mb-6">
@@ -85,7 +85,7 @@ export default function PricingPage() {
                   <span className="text-emerald-400">✓</span> One-click open-source templates
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-emerald-400">✓</span> Custom domains with TLS via Cloudflare (Pro plan and higher)
+                  <span className="text-emerald-400">✓</span> Custom domains with TLS (Pro plan and higher)
                 </div>
               </div>
             </div>
@@ -124,7 +124,7 @@ export default function PricingPage() {
                   <span className="text-cyan-400">✓</span> Prepaid credits are applied first
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-cyan-400">✓</span> Monthly Stripe invoice with a hosted receipt
+                  <span className="text-cyan-400">✓</span> Polar invoice/receipt as Merchant of Record
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-cyan-400">✓</span> Paused services stop accruing compute

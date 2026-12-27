@@ -94,7 +94,7 @@ export function LandingHero() {
         className="text-center text-base sm:text-lg md:text-xl max-w-3xl mx-auto mb-12 leading-relaxed"
         style={{ color: "#cbd5e1", textShadow: "0 2px 10px rgba(0,0,0,0.8)" }}
       >
-        Deploy GitHub apps with a hybrid control plane: Vercel serves the dashboard and API, Aurora Serverless v2 on AWS stores platform data, and EventBridge Scheduler invokes platform jobs through Lambda. Your builds and app runtimes run on attached Syncbay or customer Linux runners, with Cloudflare DNS and tunnel ingress.
+        Deploy GitHub apps with a hybrid control plane: Vercel serves the dashboard, API and DNS, Amazon RDS PostgreSQL on AWS stores platform data, and your builds and app runtimes run on attached Syncbay (EC2) or customer Linux runners.
       </p>
 
       {/* CTA Buttons with 3D Bevels */}

@@ -131,17 +131,16 @@ const SECTIONS: LegalSection[] = [
         <p>
           <strong>Monthly usage invoicing.</strong> At the end of each calendar month
           (UTC) we total your workspace&apos;s metered usage, apply any available
-          credits, and invoice the remainder. If you have a payment card on file, you
-          authorise us to charge that card automatically for invoiced amounts. If
+          credits, and invoice the remainder. Invoiced amounts are billed through Polar. If
           payment fails, we may retry the charge, restrict new deployments, pause
           running services, and ultimately suspend the workspace until the balance is
           paid. You remain responsible for usage charges incurred before any suspension
           or cancellation.
         </p>
         <p>
-          <strong>Payment processors.</strong> Subscription payments, saved cards, and
-          usage invoices are processed by Stripe, Inc. Prepaid credit pack purchases are
-          processed by <strong>Polar (Polar Software, Inc., polar.sh)</strong> acting as
+          <strong>Payment processor.</strong> Subscription payments, prepaid credit
+          pack purchases and usage charges are processed by{" "}
+          <strong>Polar (Polar Software, Inc., polar.sh)</strong> acting as
           our <strong>Merchant of Record</strong>; Polar handles payment processing, tax
           calculation and remittance (including VAT, GST, and sales tax), invoicing, and
           receipts for those purchases, and your purchase is also subject to{" "}
@@ -354,8 +353,8 @@ export default function TermsPage() {
       activePath="/terms"
       eyebrow="Legal · Terms"
       title="Terms of Service"
-      summary="These Terms govern your use of Syncbay's hybrid-compute developer PaaS, managed databases, edge routing, subscription plans and prepaid compute credit packs, billed via Stripe and Polar."
-      lastUpdated="December 26, 2026"
+      summary="These Terms govern your use of Syncbay's hybrid-compute developer PaaS, managed databases, edge routing, subscription plans and prepaid compute credit packs, billed via Polar as Merchant of Record."
+      lastUpdated="December 27, 2026"
       sections={SECTIONS}
     />
   );
