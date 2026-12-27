@@ -107,17 +107,27 @@ const SECTIONS: LegalSection[] = [
         </p>
         <p>
           <strong>Subscription plans.</strong> We offer Free, Hobby, Pro, Max, Team, and
-          Enterprise plans. Paid plans are billed monthly in advance and renew
-          automatically each month until cancelled. Each paid plan includes a monthly
-          allowance of compute credits and sets limits on services, workspace members,
-          and custom domains, as shown on our <Link href="/pricing">Pricing</Link> page.
-          Included credits are applied to your metered usage. You may cancel a
-          subscription at any time from Dashboard → Usage &amp; Billing; cancellation
-          takes effect at the end of the current billing period, and you keep your
-          plan&apos;s limits and included credits until then. If a subscription payment
-          fails, is cancelled, or otherwise stops being active, your workspace returns
-          to Free plan limits, which may prevent creating new services, inviting
-          members, or adding custom domains until you resubscribe or reduce usage.
+          Enterprise plans. Paid plans are billed in advance, monthly or annually,
+          and renew automatically each billing period until cancelled. Annual billing
+          is priced at ten times the monthly price (two months free). Each paid plan
+          includes compute credits equal to the price paid — granted monthly on
+          monthly billing, and in full for the year up front on annual billing — and
+          sets limits on services, workspace members, and custom domains, as shown on
+          our <Link href="/pricing">Pricing</Link> page. Included credits are applied
+          to your metered usage. You may cancel a subscription at any time from
+          Dashboard → Usage &amp; Billing or through Manage billing (the Polar
+          customer portal, where saved cards, invoices, plan changes and cancellation
+          are managed); cancellation takes effect at the end of the current billing
+          period, and you keep your plan&apos;s limits and included credits until
+          then. If a subscription payment fails, your services are stopped and paid
+          limits no longer apply immediately; we retain your plan for a 10-day grace
+          period and notify workspace owners and administrators daily, so updating
+          your payment method in Manage billing within grace restores the same plan.
+          After the grace period the workspace is downgraded to Free plan limits,
+          which may prevent creating new services, inviting members, or adding custom
+          domains until you resubscribe or reduce usage. Enterprise and complimentary
+          plans may be assigned manually by Syncbay staff and are not sold through
+          Polar checkout.
         </p>
         <p>
           <strong>Prepaid compute credit packs.</strong> You may also buy one-time
@@ -131,10 +141,11 @@ const SECTIONS: LegalSection[] = [
         <p>
           <strong>Monthly usage invoicing.</strong> At the end of each calendar month
           (UTC) we total your workspace&apos;s metered usage, apply any available
-          credits, and invoice the remainder. Invoiced amounts are billed through Polar. If
-          payment fails, we may retry the charge, restrict new deployments, pause
-          running services, and ultimately suspend the workspace until the balance is
-          paid. You remain responsible for usage charges incurred before any suspension
+          credits, and invoice the remainder. Usage beyond your credits is payable
+          through Polar (credit packs or your plan); there is no card-on-file
+          auto-charge. If a balance remains unpaid, we may restrict new deployments,
+          pause running services, and ultimately suspend the workspace until the
+          balance is paid. You remain responsible for usage charges incurred before any suspension
           or cancellation.
         </p>
         <p>
