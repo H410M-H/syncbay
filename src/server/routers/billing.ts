@@ -1,32 +1,19 @@
 /**
  * Syncbay — Billing tRPC router (Polar subscriptions + credit packs).
  *
- * Polar is the subscription rail: plan checkout, the customer portal (saved
- * cards live only there) and cancel/resume all go through Polar. Stripe
- * subscription procedures are disabled; remaining Stripe card/top-up
- * procedures are dormant legacy pending quarantine/removal. No procedure
- * accepts card data. Every input schema is strict, so a request carrying
- * unexpected keys (e.g. a card number or CVC) is rejected outright.
+ * Polar is the only payment rail: plan checkout, credit-pack checkout,
+ * the customer portal (saved cards live only there) and cancel/resume all
+ * go through Polar. Stripe code has been removed; legacy Stripe id columns
+ * remain in the schema (dormant, migration untouched) only so old records
+ * stay readable. No procedure accepts card data. Every input schema is
+ * strict, so a request carrying unexpected keys (e.g. a card number or
+ * CVC) is rejected outright.
  */
 
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import type { PrismaClient } from "@prisma/client";
 import { createTRPCRouter, protectedProcedure } from "@/server/trpc";
-import {
-  BillingError,
-  MAX_TOP_UP_CENTS,
-  MIN_TOP_UP_CENTS,
-  completeSetupIntent,
-  createSetupIntent,
-  createTopUp,
-  deletePaymentMethod,
-  listPaymentMethods,
-  payInvoice,
-  setDefaultPaymentMethod,
-  syncTopUp,
-} from "@/lib/billing/payment-engine";
-import { StripeNotConfiguredError, getPublicStripeConfig, getStripe, requireStripe } from "@/lib/billing/stripe-client";
 import { PolarNotConfiguredError, getPolarClient } from "@/lib/billing/polar";
 import {
   getPolarProductIdForPlan,
@@ -59,34 +46,6 @@ async function assertBillingAccess(db: PrismaClient, userId: string, workspaceId
     });
   }
   return member;
-}
-
-/** Maps engine / Stripe errors to tRPC errors without leaking provider internals. */
-function toTrpcError(err: unknown): TRPCError {
-  if (err instanceof TRPCError) return err;
-  if (err instanceof StripeNotConfiguredError) {
-    return new TRPCError({ code: "PRECONDITION_FAILED", message: err.message });
-  }
-  if (err instanceof BillingError) {
-    return new TRPCError({ code: err.code, message: err.message });
-  }
-  const e = err as { type?: string; message?: string; code?: string };
-  if (e?.type === "StripeCardError") {
-    return new TRPCError({ code: "BAD_REQUEST", message: e.message || "Your card was declined." });
-  }
-  if (e?.type === "StripeInvalidRequestError" && e.code === "resource_missing") {
-    return new TRPCError({ code: "NOT_FOUND", message: "Payment object not found in Stripe" });
-  }
-  console.error("[billing] provider error:", e?.type, e?.code, e?.message);
-  return new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Payment provider error. Please try again." });
-}
-
-async function guard<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (err) {
-    throw toTrpcError(err);
-  }
 }
 
 const workspaceInput = z.object({ workspaceId: z.string().min(1) }).strict();
@@ -176,16 +135,13 @@ async function setPolarCancelAtPeriodEnd(
     where: { id: workspaceId },
     select: {
       polarSubscriptionId: true,
-      stripeSubscriptionId: true,
       subscriptionCancelAtPeriodEnd: true,
     },
   });
   if (!ws?.polarSubscriptionId) {
     throw new TRPCError({
       code: "NOT_FOUND",
-      message: ws?.stripeSubscriptionId
-        ? "Stripe subscriptions are disabled; there is no Polar subscription to manage for this workspace."
-        : "No Polar subscription found for this workspace.",
+      message: "No Polar subscription found for this workspace.",
     });
   }
   if (ws.subscriptionCancelAtPeriodEnd !== cancelAtPeriodEnd) {
@@ -331,121 +287,6 @@ export const billingRouter = createTRPCRouter({
       }
     }),
 
-  /** Whether Stripe is configured, and the publishable key for Stripe Elements. */
-  getConfig: protectedProcedure.input(workspaceInput).query(async ({ ctx, input }) => {
-    await assertMember(ctx.db, ctx.session.user.id, input.workspaceId);
-    return getPublicStripeConfig();
-  }),
-
-  /** Saved cards, listed from Stripe (empty when Stripe is not configured). */
-  listPaymentMethods: protectedProcedure.input(workspaceInput).query(async ({ ctx, input }) => {
-    await assertMember(ctx.db, ctx.session.user.id, input.workspaceId);
-    const stripe = getStripe();
-    if (!stripe) return [];
-    return guard(() => listPaymentMethods(ctx.db, stripe, input.workspaceId));
-  }),
-
-  /** Step 1 of adding a card: a SetupIntent whose client secret feeds Stripe Elements. */
-  createSetupIntent: protectedProcedure.input(workspaceInput).mutation(async ({ ctx, input }) => {
-    await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
-    return guard(() => createSetupIntent(ctx.db, requireStripe(), input.workspaceId, ctx.session.user.id));
-  }),
-
-  /** Step 2: after `stripe.confirmSetup()` succeeds in the browser, record the card Stripe saved. */
-  confirmSetupIntent: protectedProcedure
-    .input(
-      z
-        .object({
-          workspaceId: z.string().min(1),
-          setupIntentId: z.string().regex(/^seti_[A-Za-z0-9]+$/, "Invalid SetupIntent id"),
-          setAsDefault: z.boolean().default(false),
-        })
-        .strict()
-    )
-    .mutation(async ({ ctx, input }) => {
-      await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
-      return guard(() =>
-        completeSetupIntent(ctx.db, requireStripe(), {
-          workspaceId: input.workspaceId,
-          userId: ctx.session.user.id,
-          setupIntentId: input.setupIntentId,
-          setAsDefault: input.setAsDefault,
-        })
-      );
-    }),
-
-  setDefaultCard: protectedProcedure
-    .input(z.object({ workspaceId: z.string().min(1), paymentMethodId: z.string().min(1) }).strict())
-    .mutation(async ({ ctx, input }) => {
-      await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
-      return guard(() =>
-        setDefaultPaymentMethod(ctx.db, requireStripe(), input.workspaceId, ctx.session.user.id, input.paymentMethodId)
-      );
-    }),
-
-  removeCard: protectedProcedure
-    .input(z.object({ workspaceId: z.string().min(1), paymentMethodId: z.string().min(1) }).strict())
-    .mutation(async ({ ctx, input }) => {
-      await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
-      return guard(() =>
-        deletePaymentMethod(ctx.db, requireStripe(), input.workspaceId, ctx.session.user.id, input.paymentMethodId)
-      );
-    }),
-
-  /** Starts a prepaid credit top-up (PaymentIntent). Credits are granted once Stripe reports success. */
-  createTopUp: protectedProcedure
-    .input(
-      z
-        .object({
-          workspaceId: z.string().min(1),
-          amountCents: z.number().int().min(MIN_TOP_UP_CENTS).max(MAX_TOP_UP_CENTS),
-          paymentMethodId: z.string().min(1).optional(),
-        })
-        .strict()
-    )
-    .mutation(async ({ ctx, input }) => {
-      await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
-      return guard(() =>
-        createTopUp(ctx.db, requireStripe(), {
-          workspaceId: input.workspaceId,
-          userId: ctx.session.user.id,
-          amountCents: input.amountCents,
-          paymentMethodId: input.paymentMethodId,
-        })
-      );
-    }),
-
-  /** Re-reads a top-up's PaymentIntent from Stripe (after client-side confirmation). */
-  syncTopUp: protectedProcedure
-    .input(z.object({ workspaceId: z.string().min(1), invoiceId: z.string().min(1) }).strict())
-    .mutation(async ({ ctx, input }) => {
-      await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
-      return guard(() => syncTopUp(ctx.db, requireStripe(), input.workspaceId, input.invoiceId));
-    }),
-
-  /** Pays an issued monthly usage invoice through Stripe. */
-  payInvoice: protectedProcedure
-    .input(
-      z
-        .object({
-          workspaceId: z.string().min(1),
-          invoiceId: z.string().min(1),
-          paymentMethodId: z.string().min(1).optional(),
-        })
-        .strict()
-    )
-    .mutation(async ({ ctx, input }) => {
-      await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
-      return guard(() =>
-        payInvoice(ctx.db, requireStripe(), {
-          workspaceId: input.workspaceId,
-          userId: ctx.session.user.id,
-          invoiceId: input.invoiceId,
-          paymentMethodId: input.paymentMethodId,
-        })
-      );
-    }),
-
   listInvoices: protectedProcedure.input(workspaceInput).query(async ({ ctx, input }) => {
     await assertMember(ctx.db, ctx.session.user.id, input.workspaceId);
     const [invoices, transactions] = await Promise.all([
@@ -478,7 +319,6 @@ export const billingRouter = createTRPCRouter({
         subscriptionCancelAtPeriodEnd: true,
         polarSubscriptionId: true,
         polarCustomerId: true,
-        stripeSubscriptionId: true,
         manualPlanKey: true,
         manualPlanExpiresAt: true,
         pastDueSince: true,
@@ -499,7 +339,7 @@ export const billingRouter = createTRPCRouter({
       interval: ws.subscriptionInterval ?? null,
       cancelAtPeriodEnd: ws.subscriptionCancelAtPeriodEnd,
       currentPeriodEnd: ws.subscriptionCurrentPeriodEnd ?? null,
-      hasSubscription: !!ws.polarSubscriptionId || !!ws.stripeSubscriptionId,
+      hasSubscription: !!ws.polarSubscriptionId,
       hasPolarSubscription: !!ws.polarSubscriptionId,
       // Portal needs a Polar customer; one exists after a Polar checkout
       // webhook records polarCustomerId (external id = workspaceId).
@@ -645,52 +485,21 @@ export const billingRouter = createTRPCRouter({
     return setPolarCancelAtPeriodEnd(ctx.db, input.workspaceId, false);
   }),
 
-  /**
-   * Disabled: Stripe subscriptions are not sold. Kept as a procedure so old
-   * clients fail with a clear message instead of a missing-procedure error;
-   * use createPlanCheckout (Polar).
-   */
-  createSubscriptionCheckout: protectedProcedure
-    .input(
-      z
-        .object({
-          workspaceId: z.string().min(1),
-          planKey: z.enum(["hobby", "pro", "max", "team"]),
-        })
-        .strict()
-    )
-    .mutation(async ({ ctx, input }) => {
-      await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
-      throw new TRPCError({
-        code: "PRECONDITION_FAILED",
-        message: "Stripe subscriptions are disabled. Subscribe through Polar plan checkout instead.",
-      });
-    }),
-
-  /** Billing overview (balance, default card, recent invoices). Members only. */
+  /** Billing overview (balance, spending cap, recent invoices). Members only. */
   getBillingSummary: protectedProcedure.input(workspaceInput).query(async ({ ctx, input }) => {
     await assertMember(ctx.db, ctx.session.user.id, input.workspaceId);
     const workspace = await ctx.db.workspace.findUnique({
       where: { id: input.workspaceId },
       include: {
-        paymentMethods: { orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }] },
         invoices: { orderBy: { createdAt: "desc" }, take: 5 },
         creditTransactions: { orderBy: { createdAt: "desc" }, take: 5 },
       },
     });
     if (!workspace) throw new TRPCError({ code: "NOT_FOUND" });
 
-    const stripe = getPublicStripeConfig();
-    // Without Stripe there are no real saved cards; never surface legacy local rows.
-    const cards = stripe.mode === "unconfigured" ? [] : workspace.paymentMethods.filter((pm) => !!pm.stripePaymentMethodId);
-    const defaultCard = cards.find((pm) => pm.isDefault) || cards[0] || null;
-
     return {
-      stripe,
       creditBalanceCents: workspace.creditBalanceCents,
       spendingCapCents: workspace.spendingCapCents,
-      cardsCount: cards.length,
-      defaultCard,
       recentInvoices: mergeInvoiceDisplayRows(workspace.invoices, workspace.creditTransactions).slice(0, 5),
       unpaidInvoicesCount: workspace.invoices.filter((inv) => inv.status === "OPEN" || inv.status === "PAST_DUE").length,
     };

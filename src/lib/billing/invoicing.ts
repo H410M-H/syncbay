@@ -2,26 +2,30 @@
  * Syncbay — monthly usage invoicing.
  *
  * `buildMonthlyInvoices(periodStart)` aggregates UsageRecord rows for one
- * calendar month (UTC) per workspace, prices them with the rate card, applies
- * prepaid credits, and records one USAGE invoice per workspace. When Stripe is
- * configured, every invoice with an amount due is issued as a finalized Stripe
- * Invoice (charged automatically to the customer's default card) and its
- * hosted invoice URL becomes the invoice's `pdfUrl`.
+ * calendar month (UTC) per workspace, prices them with the rate card,
+ * applies prepaid/included credits, and records one USAGE invoice per
+ * workspace. Polar is the only payment rail: plan subscriptions and
+ * credit packs check out through Polar, and any usage remainder stays as
+ * an OPEN local invoice collectable against future credits / staff review
+ * — there is no card-on-file auto-charge (Stripe code was removed).
  *
- * Idempotent: invoices are unique on (workspaceId, periodKey), credits are
- * applied in the same transaction that creates the invoice, and all Stripe
- * writes carry idempotency keys derived from the local invoice id. Re-running a
- * month only retries Stripe issuance for invoices that are not yet in Stripe.
+ * Legacy usage-billing adjustment (option flag, OFF by default): when
+ * `legacyAdjustment` is enabled (or env
+ * `USAGE_BILLING_LEGACY_ADJUSTMENT=1`), workspaces from the Stripe era
+ * (a recorded Stripe customer/subscription id) have the post-credit
+ * remainder recorded as an adjustment instead of a receivable, so old
+ * customers are not billed twice while migrating to Polar plans. The
+ * adjustment is written into the invoice line items and the audit log;
+ * new Polar-era workspaces are never adjusted.
  *
+ * Idempotent: invoices are unique on (workspaceId, periodKey) and credits
+ * are applied in the same transaction that creates the invoice.
  * Scheduled by `runMonthlyInvoicingIfDue()` from the 15-minute sweep cron
  * (src/app/api/cron/sweep/route.ts).
  */
 
 import type { Invoice, PrismaClient } from "@prisma/client";
-import type Stripe from "stripe";
 import { priceUsage, type PricedLine } from "./pricing";
-import { BILLING_CURRENCY, ensureStripeCustomer } from "./payment-engine";
-import { getStripe } from "./stripe-client";
 
 export interface MonthlyInvoiceOutcome {
   workspaceId: string;
@@ -29,16 +33,16 @@ export interface MonthlyInvoiceOutcome {
   status: "created" | "exists" | "skipped_zero";
   totalCents: number;
   creditAppliedCents: number;
+  /** Legacy adjustment forgiven under the option flag (0 unless enabled). */
+  adjustmentCents: number;
   amountDueCents: number;
-  stripeInvoiceId: string | null;
-  stripeError?: string;
 }
 
 export interface MonthlyInvoiceRun {
   periodKey: string;
   periodStart: Date;
   periodEnd: Date;
-  stripeConfigured: boolean;
+  legacyAdjustment: boolean;
   invoices: MonthlyInvoiceOutcome[];
 }
 
@@ -58,72 +62,18 @@ function isUniqueViolation(err: unknown) {
   return (err as { code?: string })?.code === "P2002";
 }
 
-/** Issues (creates, itemizes and finalizes) the Stripe Invoice for a local USAGE invoice. */
-async function issueStripeInvoice(db: PrismaClient, stripe: Stripe, invoice: Invoice): Promise<string> {
-  const customer = await ensureStripeCustomer(db, stripe, invoice.workspaceId);
-  const lines = (invoice.lineItems as unknown as PricedLine[] | null) ?? [];
-  const label = invoice.periodKey?.replace("usage:", "") ?? invoice.periodStart.toISOString().slice(0, 7);
-
-  const draft = await stripe.invoices.create(
-    {
-      customer,
-      currency: BILLING_CURRENCY,
-      collection_method: "charge_automatically",
-      auto_advance: true,
-      pending_invoice_items_behavior: "exclude",
-      description: `Syncbay usage for ${label}`,
-      metadata: { workspaceId: invoice.workspaceId, invoiceId: invoice.id, periodKey: invoice.periodKey ?? "" },
-    },
-    { idempotencyKey: `syncbay-invoice-${invoice.id}` }
-  );
-  if (!draft.id) throw new Error("Stripe did not return an invoice id");
-
-  for (const line of lines) {
-    if (line.amountCents <= 0) continue;
-    await stripe.invoiceItems.create(
-      {
-        customer,
-        invoice: draft.id,
-        currency: BILLING_CURRENCY,
-        amount: line.amountCents,
-        description: `${line.label}: ${line.quantity} ${line.unit}`,
-        metadata: { resourceType: line.resourceType },
-      },
-      { idempotencyKey: `syncbay-ii-${invoice.id}-${line.resourceType}` }
-    );
-  }
-  if (invoice.creditAppliedCents > 0) {
-    await stripe.invoiceItems.create(
-      {
-        customer,
-        invoice: draft.id,
-        currency: BILLING_CURRENCY,
-        amount: -invoice.creditAppliedCents,
-        description: "Prepaid Syncbay credits applied",
-      },
-      { idempotencyKey: `syncbay-ii-${invoice.id}-credits` }
-    );
-  }
-
-  const finalized = await stripe.invoices.finalizeInvoice(draft.id, { auto_advance: true });
-  if (typeof finalized.amount_due === "number" && finalized.amount_due !== invoice.amountCents) {
-    console.warn(
-      `[billing] Stripe invoice ${draft.id} amount_due ${finalized.amount_due} != local ${invoice.amountCents} (invoice ${invoice.id})`
-    );
-  }
-  await db.invoice.update({
-    where: { id: invoice.id },
-    data: { stripeInvoiceId: draft.id, pdfUrl: finalized.hosted_invoice_url ?? null },
-  });
-  return draft.id;
+/** Legacy-adjustment flag: explicit option wins, else the env flag. */
+export function legacyUsageAdjustmentEnabled(options: { legacyAdjustment?: boolean } = {}): boolean {
+  if (options.legacyAdjustment !== undefined) return options.legacyAdjustment;
+  return process.env.USAGE_BILLING_LEGACY_ADJUSTMENT === "1";
 }
 
 export async function buildMonthlyInvoices(
   periodStart: Date,
-  options: { db?: PrismaClient; stripe?: Stripe | null; workspaceIds?: string[] } = {}
+  options: { db?: PrismaClient; workspaceIds?: string[]; legacyAdjustment?: boolean } = {}
 ): Promise<MonthlyInvoiceRun> {
   const db = options.db ?? (await defaultDb());
-  const stripe = options.stripe === undefined ? getStripe() : options.stripe;
+  const legacyAdjustment = legacyUsageAdjustmentEnabled(options);
   const { start, end, periodKey } = monthBounds(periodStart);
 
   const groups = await db.usageRecord.groupBy({
@@ -146,7 +96,7 @@ export async function buildMonthlyInvoices(
   for (const [workspaceId, totals] of totalsByWorkspace) {
     const { lines, totalCents } = priceUsage(totals);
     if (totalCents <= 0) {
-      outcomes.push({ workspaceId, invoiceId: null, status: "skipped_zero", totalCents: 0, creditAppliedCents: 0, amountDueCents: 0, stripeInvoiceId: null });
+      outcomes.push({ workspaceId, invoiceId: null, status: "skipped_zero", totalCents: 0, creditAppliedCents: 0, adjustmentCents: 0, amountDueCents: 0 });
       continue;
     }
 
@@ -156,7 +106,7 @@ export async function buildMonthlyInvoices(
     if (!invoice) {
       try {
         invoice = await db.$transaction(async (tx) => {
-          const ws = await tx.workspace.findUnique({ where: { id: workspaceId }, select: { creditBalanceCents: true } });
+          const ws = await tx.workspace.findUnique({ where: { id: workspaceId }, select: { creditBalanceCents: true, stripeCustomerId: true, stripeSubscriptionId: true } });
           if (!ws) throw new Error(`Workspace ${workspaceId} not found`);
           const creditAppliedCents = Math.max(0, Math.min(ws.creditBalanceCents, totalCents));
           if (creditAppliedCents > 0) {
@@ -166,7 +116,9 @@ export async function buildMonthlyInvoices(
             });
             if (debited.count !== 1) throw new Error("Credit balance changed concurrently; retry");
           }
-          const amountCents = totalCents - creditAppliedCents;
+          const isLegacyCustomer = Boolean(ws.stripeCustomerId || ws.stripeSubscriptionId);
+          const adjustmentCents = legacyAdjustment && isLegacyCustomer ? totalCents - creditAppliedCents : 0;
+          const amountCents = totalCents - creditAppliedCents - adjustmentCents;
           const created = await tx.invoice.create({
             data: {
               workspaceId,
@@ -177,7 +129,12 @@ export async function buildMonthlyInvoices(
               infraCostCents: totalCents,
               creditAppliedCents,
               amountCents,
-              lineItems: lines as unknown as object,
+              lineItems: [
+                ...lines,
+                ...(adjustmentCents > 0
+                  ? [{ resourceType: "LEGACY_ADJUSTMENT", label: "Legacy usage-billing adjustment (old customer, option flag)", quantity: 1, unit: "adjustment", amountCents: -adjustmentCents }]
+                  : []),
+              ] as unknown as object,
               description: `Usage for ${periodKey.replace("usage:", "")}`,
               status: amountCents === 0 ? "PAID" : "OPEN",
               paidAt: amountCents === 0 ? new Date() : null,
@@ -188,7 +145,7 @@ export async function buildMonthlyInvoices(
               workspaceId,
               actorUserId: null,
               action: "billing.usage_invoice_created",
-              metadata: { invoiceId: created.id, periodKey, totalCents, creditAppliedCents, amountCents },
+              metadata: { invoiceId: created.id, periodKey, totalCents, creditAppliedCents, adjustmentCents, amountCents, legacyAdjustment },
             },
           });
           return created;
@@ -207,22 +164,14 @@ export async function buildMonthlyInvoices(
       status,
       totalCents: invoice.infraCostCents,
       creditAppliedCents: invoice.creditAppliedCents,
+      adjustmentCents: Math.max(0, invoice.infraCostCents - invoice.creditAppliedCents - invoice.amountCents),
       amountDueCents: invoice.amountCents,
-      stripeInvoiceId: invoice.stripeInvoiceId,
     };
 
-    if (stripe && invoice.amountCents > 0 && !invoice.stripeInvoiceId && invoice.status !== "VOID") {
-      try {
-        outcome.stripeInvoiceId = await issueStripeInvoice(db, stripe, invoice);
-      } catch (err) {
-        outcome.stripeError = (err as Error).message;
-        console.error(`[billing] Failed to issue Stripe invoice for ${invoice.id}: ${outcome.stripeError}`);
-      }
-    }
     outcomes.push(outcome);
   }
 
-  return { periodKey, periodStart: start, periodEnd: end, stripeConfigured: !!stripe, invoices: outcomes };
+  return { periodKey, periodStart: start, periodEnd: end, legacyAdjustment, invoices: outcomes };
 }
 
 /** Invoicing for the previous month runs on day 1 (UTC) from this hour on, after the last hour's usage is written. */
@@ -231,8 +180,8 @@ const MONTHLY_INVOICE_START_HOUR_UTC = 2;
 /**
  * Cron entry point: on days 1–7 of each month (UTC, from 02:00) builds the
  * previous month's invoices. Days 2–7 act as a catch-up in case the cron was
- * down on the 1st. Every run is idempotent — existing invoices are skipped and
- * only failed Stripe issuance is retried. Any other time it is a no-op.
+ * down on the 1st. Every run is idempotent — existing invoices are skipped.
+ * Any other time it is a no-op.
  */
 export async function runMonthlyInvoicingIfDue(now = new Date(), options: Parameters<typeof buildMonthlyInvoices>[1] = {}) {
   const day = now.getUTCDate();
@@ -246,9 +195,9 @@ export async function runMonthlyInvoicingIfDue(now = new Date(), options: Parame
     due: true as const,
     catchUp: day > 1,
     periodKey: run.periodKey,
-    stripeConfigured: run.stripeConfigured,
+    legacyAdjustment: run.legacyAdjustment,
     created: run.invoices.filter((i) => i.status === "created").length,
     existing: run.invoices.filter((i) => i.status === "exists").length,
-    stripeErrors: run.invoices.filter((i) => i.stripeError).length,
+    adjusted: run.invoices.filter((i) => i.adjustmentCents > 0).length,
   };
 }
