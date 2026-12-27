@@ -55,7 +55,8 @@
     "test:public-status": "node node_modules/tsx/dist/cli.mjs tests/verify-public-status.ts",
     "test:polar-webhook": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-webhook.ts",
     "test:polar-invoices": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-invoice-display.ts",
-    "test:github-webhook": "node node_modules/tsx/dist/cli.mjs tests/verify-github-webhook.ts"
+    "test:github-webhook": "node node_modules/tsx/dist/cli.mjs tests/verify-github-webhook.ts",
+    "test:sentry": "node node_modules/tsx/dist/cli.mjs tests/verify-sentry-scrub.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"
@@ -75,6 +76,7 @@
     "@polar-sh/sdk": "^1.4.0",
     "@prisma/client": "^5.22.0",
     "@react-email/components": "^1.0.12",
+    "@sentry/nextjs": "^11.29.0",
     "@stripe/react-stripe-js": "^7.0.1",
     "@stripe/stripe-js": "^10.2.1",
     "@tanstack/react-query": "^5.102.8",

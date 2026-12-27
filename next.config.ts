@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs";
 
 const securityHeaders = [
   // Strict HTTPS for 1 year, include subdomains
@@ -20,7 +21,7 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
-      "connect-src 'self' https://*.syncbay.app wss://*.syncbay.app https://api.github.com https://github.com https://api.stripe.com https://accounts.google.com",
+      "connect-src 'self' https://*.syncbay.app wss://*.syncbay.app https://api.github.com https://github.com https://api.stripe.com https://accounts.google.com https://*.ingest.sentry.io https://*.ingest.us.sentry.io",
       "frame-src 'none'",
       "object-src 'none'",
       "base-uri 'self'",
@@ -100,4 +101,8 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withSentryConfig(nextConfig, {
+  silent: true,
+  sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN },
+  telemetry: false,
+});

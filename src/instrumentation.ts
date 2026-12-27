@@ -1,4 +1,6 @@
 export async function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs") await import("../sentry.server.config");
+  if (process.env.NEXT_RUNTIME === "edge") await import("../sentry.edge.config");
   if (process.env.NEXT_RUNTIME === "nodejs") {
     // Trust the runner's self-signed cert (RUNNER_CA_CERT = base64 PEM).
     // Must run before any HTTPS connection so NODE_EXTRA_CA_CERTS is seen by tls.createSecureContext().
@@ -74,3 +76,6 @@ export async function register() {
     sdk.start();
   }
 }
+
+import * as Sentry from "@sentry/nextjs";
+export const onRequestError = Sentry.captureRequestError;

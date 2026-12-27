@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import { scrubSentryEvent, sentryOptions } from "../src/lib/sentry-scrub";
+const event = scrubSentryEvent({
+  message: "failed for user@example.com Bearer abc.def",
+  user: { email: "user@example.com", id: "1" },
+  request: { url: "https://www.syncbay.app/x?token=secret123", cookies: { session: "x" }, data: { password: "x" }, headers: { authorization: "Bearer x", "x-ok": "yes" } },
+  extra: { api_key: "x", nested: { email: "a@b.com" } },
+} as never);
+const text = JSON.stringify(event);
+assert(!text.includes("user@example.com") && !text.includes("secret123") && !text.includes("Bearer x"));
+assert.equal((event as never as {user?: unknown}).user, undefined);
+assert.equal(sentryOptions(undefined).enabled, false);
+assert.equal(sentryOptions("https://example.invalid/1").sendDefaultPii, false);
+console.log("sentry scrub ok");
