@@ -18,6 +18,11 @@ export const metadata: Metadata = {
       "Security controls, subprocessors, live status and legal documents — stated plainly, with no invented certifications.",
     url: "https://www.syncbay.app/trust",
   },
+  twitter: {
+    card: "summary_large_image",
+    title: "Syncbay Trust Center",
+    description: "Security controls, subprocessors, live status and legal documents — stated plainly, with no invented certifications.",
+  },
 };
 
 /** Mirrors the subprocessor list in the privacy policy (/privacy#subprocessors). */

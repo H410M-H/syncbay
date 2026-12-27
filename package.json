@@ -57,7 +57,8 @@
     "test:polar-invoices": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-invoice-display.ts",
     "test:github-webhook": "node node_modules/tsx/dist/cli.mjs tests/verify-github-webhook.ts",
     "test:sentry": "node node_modules/tsx/dist/cli.mjs tests/verify-sentry-scrub.ts",
-    "test:security": "node node_modules/tsx/dist/cli.mjs tests/verify-security-quick-wins.ts"
+    "test:security": "node node_modules/tsx/dist/cli.mjs tests/verify-security-quick-wins.ts",
+    "test:truth": "node node_modules/tsx/dist/cli.mjs tests/verify-truth-p0.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/page-metadata";
 import { LandingFooter } from "@/components/marketing/landing-footer";
 import { LandingNav } from "@/components/marketing/landing-nav";
 import Image from "next/image";
@@ -10,11 +11,12 @@ import {
   type Mark,
 } from "@/components/marketing/compare-data";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Syncbay vs Railway, Render, Fly.io, Vercel and Coolify",
   description:
     "Syncbay compared with Railway, Render, Fly.io, Vercel, Coolify, Dokku, Heroku, DigitalOcean App Platform and Pakistan VPS hosting — decided in 30 seconds.",
-};
+  path: "/compare",
+});
 
 const platforms = [syncbayPlatform, ...competitors];
 

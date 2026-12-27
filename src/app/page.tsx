@@ -12,6 +12,7 @@ import { TemplatesCatalog } from "@/components/marketing/templates-catalog";
 import { SecurityCompliance } from "@/components/marketing/security-compliance";
 import { SocialProof } from "@/components/marketing/social-proof";
 import { LandingFaq } from "@/components/marketing/landing-faq";
+import { FAQS } from "@/components/marketing/faq-data";
 import { LandingFooter } from "@/components/marketing/landing-footer";
 import { LandingNav } from "@/components/marketing/landing-nav";
 import { DeployDemo } from "@/components/marketing/deploy-demo";
@@ -242,8 +243,23 @@ export default function HomePage() {
       {/* 13. Comprehensive Detailed Footer */}
       <LandingFooter />
 
-      {/* FAQPage + SoftwareApplication JSON-LD are injected site-wide
-          from the root layout (src/app/layout.tsx, faq-data.ts). */}
+      {/* FAQPage JSON-LD: only here, where the FAQ above is visible.
+          Organization/WebSite/SoftwareApplication stay in the root layout. */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "FAQPage",
+            "@id": "https://www.syncbay.app/#faq",
+            mainEntity: FAQS.map((faq) => ({
+              "@type": "Question",
+              name: faq.question,
+              acceptedAnswer: { "@type": "Answer", text: faq.answer },
+            })),
+          }),
+        }}
+      />
     </div>
   );
 }

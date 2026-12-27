@@ -104,11 +104,11 @@ export const metadata: Metadata = {
 };
 
 import { GlobalSpaceBackground } from "@/components/ui/global-space-background";
-import { FAQS } from "@/components/marketing/faq-data";
 
-// Organization, WebSite, SoftwareApplication and FAQPage (from faq-data.ts)
-// structured data, injected site-wide from the root layout — so the home
-// and pricing pages carry it without duplicating the script per page.
+// Organization, WebSite and SoftwareApplication structured data, injected
+// site-wide from the root layout. FAQPage lives on the home page only,
+// where the FAQ is actually visible (Google requires FAQ structured data
+// to match visible content).
 const jsonLd = {
   "@context": "https://schema.org",
   "@graph": [
@@ -159,15 +159,6 @@ const jsonLd = {
         "Custom domains with TLS via Cloudflare, WAF rules, rate limits and canary releases",
         "Usage-based billing with spending caps"
       ]
-    },
-    {
-      "@type": "FAQPage",
-      "@id": "https://www.syncbay.app/#faq",
-      "mainEntity": FAQS.map((faq) => ({
-        "@type": "Question",
-        "name": faq.question,
-        "acceptedAnswer": { "@type": "Answer", "text": faq.answer }
-      }))
     }
   ]
 };
