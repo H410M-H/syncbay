@@ -68,13 +68,6 @@ export const CREDIT_PACK_LIST: CreditPackConfig[] = [
   CREDIT_PACKS.scale_100,
 ];
 
-export function isCreditPackKey(value: unknown): value is CreditPackKey {
-  return (
-    typeof value === "string" &&
-    Object.prototype.hasOwnProperty.call(CREDIT_PACKS, value)
-  );
-}
-
 /** Checkout must not accept payment before paid-order webhooks can be verified. */
 function isPackAvailable(pack: CreditPackConfig): boolean {
   return Boolean(
