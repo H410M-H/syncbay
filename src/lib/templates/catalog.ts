@@ -4,6 +4,9 @@
  *
  * `metrics` are measured by the template pipeline (image size, idle memory, cold start). They stay
  * null until a measurement exists, and the UI shows nothing for a null value.
+ *
+ * `demoUrl` is optional and absent from every current entry: the UI renders a "Live demo" link
+ * only when the catalog itself carries a real demo URL, never an invented one.
  */
 
 import { z } from "zod";
@@ -28,6 +31,7 @@ const templateSchema = z.object({
   repo: z.string().regex(TEMPLATE_REPO_PATTERN),
   repoUrl: z.string().url(),
   deployUrl: z.string().url(),
+  demoUrl: z.string().url().nullable().optional(),
   services: z.array(
     z.object({
       type: z.enum(["postgres", "redis", "valkey"]),
@@ -62,6 +66,36 @@ const TEMPLATES: readonly CatalogTemplate[] = Object.freeze(parseTemplateCatalog
 export function listTemplates(category?: string): CatalogTemplate[] {
   if (!category || category.toUpperCase() === "ALL") return [...TEMPLATES];
   return TEMPLATES.filter((t) => t.category === category.toUpperCase());
+}
+
+/** Every tag used by the catalog, sorted, for the gallery's tag filter. */
+export function listTemplateTags(templates: readonly CatalogTemplate[] = TEMPLATES): string[] {
+  return [...new Set(templates.flatMap((t) => t.tags.map((tag) => tag.toLowerCase())))].sort();
+}
+
+export interface TemplateFilter {
+  category?: string;
+  tag?: string;
+  query?: string;
+}
+
+/**
+ * Gallery filtering: category and tag match exactly (case-insensitive, "ALL"/empty = no filter);
+ * the search query is a case-insensitive substring over the fields a card shows.
+ */
+export function filterTemplates(templates: readonly CatalogTemplate[], filter: TemplateFilter): CatalogTemplate[] {
+  const category = filter.category?.toUpperCase();
+  const tag = filter.tag?.toLowerCase();
+  const query = filter.query?.trim().toLowerCase();
+  return templates.filter((t) => {
+    if (category && category !== "ALL" && t.category !== category) return false;
+    if (tag && tag !== "all" && !t.tags.some((x) => x.toLowerCase() === tag)) return false;
+    if (!query) return true;
+    const haystack = [t.name, t.description, t.slug, t.repo, t.category, ...t.stack, ...t.tags, ...t.services.map((s) => s.type)]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(query);
+  });
 }
 
 export function templateBySlug(slug: string): CatalogTemplate | undefined {
