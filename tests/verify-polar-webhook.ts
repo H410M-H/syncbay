@@ -19,20 +19,30 @@ process.env.POLAR_PRODUCT_ID_CREDITS_100 = "prod-test-100";
 // --- in-memory DB fake ---
 type Tx = {
   id: string; workspaceId: string; creditsAdded: number; status: string;
-  polarOrderId: string; packKey: string;
+  polarOrderId: string | null; packKey: string | null; kind: string;
+  idempotencyKey: string | null; refundedCredits: number; amountCents: number;
+  planKey: string | null; billingInterval: string | null; polarSubscriptionId: string | null;
 };
 const txs = new Map<string, Tx>();
-const workspace = { id: "ws-1", creditBalance: 0, creditBalanceCents: 0, polarCustomerId: null as string | null };
+const workspace = { id: "ws-1", creditBalance: 0, creditBalanceCents: 0, polarCustomerId: null as string | null, polarSubscriptionId: null as string | null, subscriptionPlanKey: null as string | null, subscriptionStatus: null as string | null, pastDueSince: null as Date | null, graceEndsAt: null as Date | null };
 const fakeDb: PolarWebhookDb = {
   async $transaction(fn) {
     return fn({
       creditTransaction: {
-        async findUnique(args: any) { return txs.get(args.where.polarOrderId) ?? null; },
+        async findUnique(args: any) {
+          const w = args.where;
+          for (const row of txs.values()) {
+            if ((w.id && row.id === w.id) ||
+                (w.idempotencyKey && row.idempotencyKey === w.idempotencyKey) ||
+                (w.polarOrderId && row.polarOrderId === w.polarOrderId)) return row;
+          }
+          return null;
+        },
         async create(args: any) {
           const d = args.data;
-          if (txs.has(d.polarOrderId)) throw new Error("unique violation");
-          const row = { id: `tx-${txs.size + 1}`, ...d };
-          txs.set(d.polarOrderId, row);
+          if (d.polarOrderId && txs.has(d.polarOrderId)) throw new Error("unique violation");
+          const row = { id: `tx-${txs.size + 1}`, refundedCredits: 0, planKey: null, billingInterval: null, polarSubscriptionId: null, ...d };
+          txs.set(row.id, row);
           return row;
         },
         async update(args: any) {
@@ -41,7 +51,7 @@ const fakeDb: PolarWebhookDb = {
         },
       },
       workspace: {
-        async findUnique() { return { polarCustomerId: workspace.polarCustomerId }; },
+        async findUnique() { return workspace; },
         async update(args: any) {
           const d = args.data;
           if (d.creditBalance?.increment) workspace.creditBalance += d.creditBalance.increment;
@@ -53,6 +63,13 @@ const fakeDb: PolarWebhookDb = {
         },
       },
     } as never);
+  },
+  polarWebhookEvent: {
+    async create() { return {}; },
+    async findUnique() { return null; },
+    async update() { return {}; },
+    async updateMany() { return { count: 0 }; },
+    async delete() { return {}; },
   },
 };
 

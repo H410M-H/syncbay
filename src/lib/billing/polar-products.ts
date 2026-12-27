@@ -68,13 +68,6 @@ export const CREDIT_PACK_LIST: CreditPackConfig[] = [
   CREDIT_PACKS.scale_100,
 ];
 
-export function isCreditPackKey(value: unknown): value is CreditPackKey {
-  return (
-    typeof value === "string" &&
-    Object.prototype.hasOwnProperty.call(CREDIT_PACKS, value)
-  );
-}
-
 /** Checkout must not accept payment before paid-order webhooks can be verified. */
 function isPackAvailable(pack: CreditPackConfig): boolean {
   return Boolean(
@@ -96,31 +89,23 @@ export function getPolarProductIdForPack(packKey: CreditPackKey): string {
 }
 
 /**
- * Resolves a credit pack strictly from server-side config.
- * Never trusts raw credit amounts from webhook metadata.
+ * Resolves a credit pack by exact configured product ID only. Webhook
+ * metadata is never trusted: a pack_key naming a different pack than the
+ * product actually paid for resolves to null.
  */
 export function resolveCreditPack(params: {
   packKey?: unknown;
   productId?: string | null;
 }): CreditPackConfig | null {
-  if (isCreditPackKey(params.packKey)) {
-    const pack = CREDIT_PACKS[params.packKey];
-    const configuredId = process.env[pack.envVar]?.trim();
-    if (params.productId && configuredId && configuredId !== params.productId) {
-      return null;
-    }
-    return pack;
+  if (!params.productId) return null;
+  const matches = CREDIT_PACK_LIST.filter(
+    (pack) => process.env[pack.envVar]?.trim() === params.productId
+  );
+  if (matches.length !== 1) return null;
+  if (params.packKey !== undefined && params.packKey !== null && params.packKey !== matches[0].key) {
+    return null;
   }
-
-  if (params.productId) {
-    for (const pack of CREDIT_PACK_LIST) {
-      if (process.env[pack.envVar]?.trim() === params.productId) {
-        return pack;
-      }
-    }
-  }
-
-  return null;
+  return matches[0];
 }
 
 export function getPublicCreditPacks() {
