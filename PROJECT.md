@@ -5,7 +5,7 @@ is built today: the moving parts, how a request travels through them, the securi
 and the contracts between modules. `CLAUDE.md` is the shorter agent guide; `ROADMAP.md`
 tracks what is still open.
 
-> **Hosting (2026-12-17):** Control plane on AWS Amplify Gen 3 (OpenNext, us-east-1). Database: Aurora Serverless v2 (PostgreSQL 16.8). Platform schedules: EventBridge Scheduler → Lambda `syncbay-cron`. Edge service registry falls back to DB resolver (ElastiCache Serverless provisioned but VPC-only). DNS and R2 at Cloudflare. Runner: 2 ECS DAEMON tasks on dedicated EC2 (us-east-1a/b), Caddy TLS proxy at `runner.syncbay.app` (EIP 18.232.210.31, Let's Encrypt cert). NLB + Global Accelerator created; final DNS switch to GA pending. See [`deploy/aws/README.md`](../../deploy/aws/README.md) and [`docs/operations/aws-migration.md`](../operations/aws-migration.md).
+> **Hosting (2026-12-27):** Control plane on Vercel (Hobby, `www.syncbay.app`, wildcard attached). Database: AWS RDS PostgreSQL free-tier `db.t4g.micro` (us-east-1). Runner: one EC2 `t3.micro` daemon + Caddy at `runner.syncbay.app`, `RUNNER_DRIVER=webhook`, no local fallback. DNS nameservers are Vercel's; R2 buckets via Cloudflare API. Billing: Polar credits (sandbox proven, live pending approval; Stripe dormant). Native services (Pulse/Errors/Logs/Cache/Workflows/Status) per [`docs/strategy/native-services.md`](./docs/strategy/native-services.md); interim free Instatus/Sentry/PostHog/Upstash/Axiom/Inngest, Umami = AegisPay. Amplify/Aurora/ElastiCache/ECS/NLB era is superseded history (`docs/operations/aws-migration.md`). Current state + phases: [`ROADMAP.md`](./ROADMAP.md).
 
 ## 1. System overview
 
@@ -13,14 +13,14 @@ tracks what is still open.
              browser / git push / API token
                          │
    ┌─────────────────────▼──────────────────────────┐
-   │ Control plane — Next.js 16 on AWS Amplify Gen3  │
+   │ Control plane — Next.js on Vercel               │
    │  dashboard (App Router) · tRPC 11 · REST /v1    │
    │  src/proxy.ts (edge routing) · NextAuth v4      │
    │  orchestrator (engine.ts, runner-driver.ts)     │
    └──────┬───────────────┬──────────────┬──────────┘
           │ Prisma 5       │ HMAC-signed  │ Cloudflare API
           ▼                ▼ HTTP / SSH   ▼ (tunnels, custom hostnames, purge)
-     Aurora PG16    ┌──────────────────────────────┐
+     RDS Postgres   ┌──────────────────────────────┐
      (+ optional L2)│ Data plane — runner daemon   │
                     │ runner/ on any Linux host:   │
                     │ clone → build → run, ports,  │
@@ -31,15 +31,15 @@ tracks what is still open.
                     <svc>-<env>.syncbay.app / custom domains
 ```
 
-- **Control plane** (`src/`): stateless Next.js app hosted on AWS Amplify Gen3 (OpenNext). Every piece of state that must be
-  shared between serverless instances lives in Postgres (Amazon Aurora Serverless v2), in the optional L2 store,
+- **Control plane** (`src/`): stateless Next.js app hosted on Vercel. Every piece of state that must be
+  shared between serverless instances lives in Postgres (AWS RDS), in the optional L2 store,
   or inside a signed token. No correctness depends on process memory.
 - **Data plane** (`runner/`): a standalone Node daemon (`RunnerDaemon`) that builds and runs
   customer services, provisions Postgres/Redis containers and serves web-terminal shells. The current
   host remains the rollback target; AWS ECS on dedicated EC2 capacity is the migration target (see
   `deploy/aws/runner/README.md`).
 - **Edge**: Cloudflare in front. Traffic for a service host either reaches the Next.js proxy
-  (`src/proxy.ts`, served by the Amplify SSR Lambda) which rewrites to the runner, or goes
+  (`src/proxy.ts`, served by Vercel) which rewrites to the runner, or goes
   straight down the tunnel to the service port.
 
 ## 2. Deploy flow
@@ -83,9 +83,9 @@ over its spending cap).
 
 - **Registry** (`src/lib/edge/service-registry.ts`): hostname → `{ targetPort, status,
   upstreamUrl, isLocal }`. L1 is a per-process map (ACTIVE 15 s, other states 2 s, misses 5 s);
-  L2 is an optional Upstash REST store (`syncbay:edge:route:<host>`). Production has no L2
-  configured: Upstash was removed in the AWS migration and ElastiCache is VPC-only, so the
-  current path is a read-only DB resolver (`src/lib/edge/resolve.ts`), else memory.
+  L2 is an optional Upstash REST store (`syncbay:edge:route:<host>`). Production L2 is optional (free Upstash account exists as interim backup;
+  native Cache is ROADMAP Phase E); the current path is a read-only DB resolver
+  (`src/lib/edge/resolve.ts`), else memory.
 - **Proxy** (`src/proxy.ts`, Node runtime): control-plane hosts pass through; service hosts
   (`*.syncbay.app`, `*.localhost`, verified custom domains) are rewritten to their upstream, or
   to `RUNNER_URL` with `x-target-port`. Non-active services get the cold-start splash
@@ -263,4 +263,4 @@ tests/                         tsx verifications (verify-*.ts) and e2e/
 | `TUNNEL_CONFIG_FILE`, `TUNNEL_RESTART_COMMAND` | local-mode tunnel config and restart | unset / `systemctl restart cloudflared` |
 | `TUNNEL_FALLBACK_SERVICE` | ingress catch-all | `http_status:404` |
 | `TUNNEL_RELOAD_DEBOUNCE_MS` | debounce for tunnel reloads | `300` |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | L2 route store (removed in production) | Replaced by AWS ElastiCache Serverless (VPC-only; code falls back to DB/memory) |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | optional L2 route store (interim) | unset → DB/memory fallback; native Cache replaces it (Phase E) |

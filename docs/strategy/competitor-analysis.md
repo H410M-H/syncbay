@@ -11,6 +11,7 @@ Syncbay should not try to out-Vercel Vercel or out-Railway Railway on day one. T
 3. **No per-seat tax:** teams invite members without the Vercel-style seat cliff.
 4. **Predictability:** prepaid credits, spending caps, usage alerts, and a public rate card.
 5. **Full-stack templates:** production starters with database, auth, storage, jobs, payments, and observability—not empty hello-world repos.
+6. **Native services:** Pulse analytics, Errors, Logs, Cache (Redis REST), Workflows and Status built into Syncbay on one ingest pipeline, with deployment context (issue→rollback, deployment markers), unlimited seats, hard caps and one Polar-credits bill — instead of eight vendor subscriptions with per-seat/property/identified-event metering traps. Full vendor research, design and PR roadmap: [`native-services.md`](./native-services.md) (ROADMAP Phases B–G/I). Interim free vendor accounts are backup only until each native module passes acceptance.
 
 ## Competitor snapshot
 
