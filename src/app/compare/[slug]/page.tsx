@@ -34,6 +34,11 @@ export async function generateMetadata({
       description: `Pricing and feature check: Syncbay vs ${competitor.name}, with sources.`,
       url: `https://www.syncbay.app/compare/${competitor.slug}`,
     },
+    twitter: {
+      card: "summary_large_image",
+      title: `Syncbay vs ${competitor.name}`,
+      description: `Pricing and feature check: Syncbay vs ${competitor.name}, with sources.`,
+    },
   };
 }
 

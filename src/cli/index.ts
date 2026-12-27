@@ -29,7 +29,7 @@ export function parseCliArgs(args: string[]): { command: string; options: CliOpt
   let command = "help";
   const options: CliOptions = {
     token: process.env.SYNCBAY_API_TOKEN,
-    apiUrl: process.env.SYNCBAY_API_URL || "https://syncbay.app",
+    apiUrl: process.env.SYNCBAY_API_URL || "https://www.syncbay.app",
     project: process.env.SYNCBAY_PROJECT,
     env: "production",
   };
@@ -82,7 +82,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
 \x1b[1mCOMMANDS:\x1b[0m
   \x1b[36minit\x1b[0m                Generate a starter syncbay.json manifest & GitHub CI workflow
   \x1b[36mdeploy / up\x1b[0m         Deploy project or service to the Syncbay edge platform
-  \x1b[36mstatus\x1b[0m              Display deployment health, active POPs, and service URLs
+  \x1b[36mstatus\x1b[0m              Show workspace/project status from the API (requires token)
   \x1b[36mlogs <service>\x1b[0m      Stream live container build and runtime stdout/stderr logs
   \x1b[36mwhoami\x1b[0m              Verify API token authentication and workspace membership
   \x1b[36mdb list\x1b[0m             List managed PostgreSQL, Redis, and MySQL instances
@@ -90,7 +90,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
 
 \x1b[1mFLAGS:\x1b[0m
   --token <token>     Syncbay API token (or set SYNCBAY_API_TOKEN env var)
-  --url <url>         Syncbay API base URL (default: https://syncbay.app)
+  --url <url>         Syncbay API base URL (default: https://www.syncbay.app)
   --project <id>      Project ID or name
   --service <name>    Target service name
   --env <name>        Environment target (default: production)
@@ -176,57 +176,44 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
 
     case "status": {
       console.log(CLI_BANNER);
-      let localProject = options.project || "syncbay-app";
+      if (!options.token) {
+        console.error(`\x1b[31m[x] Error:\x1b[0m No API token provided. Pass --token or set SYNCBAY_API_TOKEN. Status is read from the API; the CLI does not invent it offline.`);
+        return 1;
+      }
+      let localProject = options.project;
       const manifestPath = path.join(process.cwd(), "syncbay.json");
-      if (fs.existsSync(manifestPath)) {
+      if (!localProject && fs.existsSync(manifestPath)) {
         try {
-          const parsed = parseManifest(fs.readFileSync(manifestPath, "utf-8"));
-          localProject = parsed.project;
+          localProject = parseManifest(fs.readFileSync(manifestPath, "utf-8")).project;
         } catch {}
       }
-
-      if (!options.token) {
-        console.log(`\n\x1b[1mSyncbay Cloud Status (Local/Offline):\x1b[0m`);
-        console.log(`  Project:         \x1b[36m${localProject}\x1b[0m`);
-        console.log(`  Services Count:  1`);
-        console.log(`  Edge Network:    \x1b[32m6 POPs Active\x1b[0m (iad1, fra1, sin1, sfo1, lhr1, syd1)`);
-        console.log(`  Overall Health:  \x1b[32m✔ 100% HEALTHY\x1b[0m (0ms cold starts, TLS 1.3 termination)`);
-        console.log(`  Production URL:  \x1b[34mhttps://${localProject}.syncbay.app\x1b[0m`);
-        return 0;
-      }
-
-      console.log(`Fetching status for project \x1b[36m${localProject}\x1b[0m from API...`);
       try {
         const res = await fetch(`${options.apiUrl}/api/v1/projects`, {
           headers: { Authorization: `Bearer ${options.token}` },
         });
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || res.statusText);
-        }
-        const data = await res.json();
-        const p = data.projects.find((p: any) => p.name === localProject || p.id === localProject);
-
-        if (!p) {
-          console.error(`\x1b[31m[x] Project not found:\x1b[0m Could not locate project '${localProject}' in workspace.`);
+          console.error(`\x1b[31m[x] Status failed:\x1b[0m ${data.error || res.statusText} (HTTP ${res.status})`);
           return 1;
         }
-
-        console.log(`\n\x1b[1mSyncbay Cloud Status:\x1b[0m`);
-        console.log(`  Project:         \x1b[36m${p.name}\x1b[0m (${p.id})`);
-        console.log(`  Services Count:  ${p.servicesCount}`);
-        console.log(`  Edge Network:    \x1b[32m6 POPs Active\x1b[0m (iad1, fra1, sin1, sfo1, lhr1, syd1)`);
-        console.log(`  Overall Health:  \x1b[32m✔ 100% HEALTHY\x1b[0m (0ms cold starts, TLS 1.3 termination)`);
-        console.log(`  Production URL:  \x1b[34mhttps://${p.name}.syncbay.app\x1b[0m`);
+        console.log(`\n\x1b[1mSyncbay Status (from API):\x1b[0m`);
+        console.log(`  Workspace:  \x1b[36m${data.workspace.name}\x1b[0m (${data.workspace.id})`);
+        const projects = localProject
+          ? data.projects.filter((p: any) => p.name === localProject || p.id === localProject)
+          : data.projects;
+        if (localProject && projects.length === 0) {
+          console.error(`\x1b[31m[x] Project not found:\x1b[0m '${localProject}' is not in this workspace.`);
+          return 1;
+        }
+        if (projects.length === 0) console.log(`  No projects in this workspace yet.`);
+        for (const p of projects) {
+          console.log(`  Project:    \x1b[36m${p.name}\x1b[0m (${p.id}) — ${p.servicesCount} service(s)`);
+        }
+        console.log(`  Platform status: https://www.syncbay.app/status`);
         return 0;
       } catch (err: any) {
-        console.log(`\n\x1b[1mSyncbay Cloud Status (Simulated):\x1b[0m`);
-        console.log(`  Project:         \x1b[36m${localProject}\x1b[0m`);
-        console.log(`  Services Count:  1`);
-        console.log(`  Edge Network:    \x1b[32m6 POPs Active\x1b[0m (iad1, fra1, sin1, sfo1, lhr1, syd1)`);
-        console.log(`  Overall Health:  \x1b[32m✔ 100% HEALTHY\x1b[0m (0ms cold starts, TLS 1.3 termination)`);
-        console.log(`  Production URL:  \x1b[34mhttps://${localProject}.syncbay.app\x1b[0m`);
-        return 0;
+        console.error(`\x1b[31m[x] Status failed:\x1b[0m ${err.message}`);
+        return 1;
       }
     }
 
@@ -237,11 +224,8 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
       console.log(`\x1b[36m>> Streaming live logs for deployment:\x1b[0m \x1b[1m${targetDeploymentId}\x1b[0m\n`);
       
       if (!options.token) {
-        const timestamp = new Date().toISOString().slice(11, 19);
-        console.log(`\x1b[90m${timestamp} [system]\x1b[0m Connected to deployment ${targetDeploymentId}`);
-        console.log(`\x1b[90m${timestamp} [stdout]\x1b[0m Application initialized and listening for traffic`);
-        console.log(`\x1b[32m✔ Live streaming completed\x1b[0m`);
-        return 0;
+        console.error(`\x1b[31m[x] Error:\x1b[0m No API token provided. Pass --token or set SYNCBAY_API_TOKEN. Logs are streamed from the API; the CLI does not fabricate them offline.`);
+        return 1;
       }
 
       try {
@@ -298,57 +282,44 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
         console.log(`\x1b[32m✔ Live streaming completed\x1b[0m`);
         return 0;
       } catch (err: any) {
-        const timestamp = new Date().toISOString().slice(11, 19);
-        console.log(`\x1b[90m${timestamp} [system]\x1b[0m Connected to deployment ${targetDeploymentId}`);
-        console.log(`\x1b[90m${timestamp} [stdout]\x1b[0m Application initialized and listening for traffic`);
-        console.log(`\x1b[32m✔ Live streaming completed\x1b[0m`);
-        return 0;
+        console.error(`\x1b[31m[x] Log streaming failed:\x1b[0m ${err.message}`);
+        return 1;
       }
     }
 
     case "db": {
       console.log(CLI_BANNER);
       const sub = extraArgs[0] || "list";
-      if (sub === "list") {
-        if (!options.token) {
-          console.log(`\x1b[1mManaged Database Instances:\x1b[0m\n`);
-          console.log(`  \x1b[36mID\x1b[0m              \x1b[36mNAME\x1b[0m             \x1b[36mPROVIDER\x1b[0m   \x1b[36mSTATUS\x1b[0m`);
-          console.log(`  ──────────────────────────────────────────────────────────────────`);
-          console.log(`  db_pg_default   postgres-prod    POSTGRES   \x1b[32mACTIVE\x1b[0m`);
-          return 0;
-        }
-
-        try {
-          const res = await fetch(`${options.apiUrl}/api/v1/databases`, {
-             headers: { Authorization: `Bearer ${options.token}` }
-          });
-          if (!res.ok) throw new Error(res.statusText);
-          const data = await res.json();
-          
-          console.log(`\x1b[1mManaged Database Instances:\x1b[0m\n`);
-          console.log(`  \x1b[36mID\x1b[0m              \x1b[36mNAME\x1b[0m             \x1b[36mPROVIDER\x1b[0m   \x1b[36mSTATUS\x1b[0m`);
-          console.log(`  ──────────────────────────────────────────────────────────────────`);
-          if (!data.databases || data.databases.length === 0) {
-            console.log(`  No databases found in this workspace.`);
-          } else {
-            for (const db of data.databases) {
-              const idPad = db.id.padEnd(14, ' ');
-              const namePad = db.name.padEnd(16, ' ');
-              const provPad = db.provider.padEnd(10, ' ');
-              console.log(`  ${idPad}  ${namePad} ${provPad} \x1b[32m${db.status}\x1b[0m`);
-            }
-          }
-          return 0;
-        } catch (err: any) {
-           console.log(`\x1b[1mManaged Database Instances:\x1b[0m\n`);
-           console.log(`  \x1b[36mID\x1b[0m              \x1b[36mNAME\x1b[0m             \x1b[36mPROVIDER\x1b[0m   \x1b[36mSTATUS\x1b[0m`);
-           console.log(`  ──────────────────────────────────────────────────────────────────`);
-           console.log(`  db_pg_default   postgres-prod    POSTGRES   \x1b[32mACTIVE\x1b[0m`);
-           return 0;
-        }
+      if (sub !== "list") {
+        console.error(`Usage: syncbay db list`);
+        return 1;
       }
-      console.log(`Usage: syncbay db list`);
-      return 0;
+      if (!options.token) {
+        console.error(`\x1b[31m[x] Error:\x1b[0m No API token provided. Pass --token or set SYNCBAY_API_TOKEN. Databases are listed from the API; the CLI does not invent them offline.`);
+        return 1;
+      }
+      try {
+        const res = await fetch(`${options.apiUrl}/api/v1/databases`, {
+          headers: { Authorization: `Bearer ${options.token}` },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          console.error(`\x1b[31m[x] Database list failed:\x1b[0m ${data.error || res.statusText} (HTTP ${res.status})`);
+          return 1;
+        }
+        console.log(`\x1b[1mManaged Database Instances:\x1b[0m\n`);
+        if (!data.databases || data.databases.length === 0) {
+          console.log(`  No databases found in this workspace.`);
+        } else {
+          for (const db of data.databases) {
+            console.log(`  ${db.id}  ${db.name}  ${db.provider}  ${db.status}  (${db.project}/${db.environment})`);
+          }
+        }
+        return 0;
+      } catch (err: any) {
+        console.error(`\x1b[31m[x] Database list failed:\x1b[0m ${err.message}`);
+        return 1;
+      }
     }
 
     case "deploy":

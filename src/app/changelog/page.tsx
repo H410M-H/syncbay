@@ -16,6 +16,11 @@ export const metadata: Metadata = {
     description: "What shipped in each Syncbay release, from the public roadmap.",
     url: "https://www.syncbay.app/changelog",
   },
+  twitter: {
+    card: "summary_large_image",
+    title: "Syncbay Changelog",
+    description: "What shipped in each Syncbay release, from the public roadmap.",
+  },
 };
 
 function formatDate(iso: string): string {

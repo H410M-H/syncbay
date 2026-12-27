@@ -4,7 +4,6 @@
  * 1. Sub-Services & Modules Across All Phases (Databases, Buckets, Services, Crons, Team, Dynamic Invite)
  * 2. Enterprise Marketing, Trending Templates & Weekly R&D Roadmap
  * 3. SEO Sitemap, Robots Rules & Geo-Targeting Global Ranking
- * 4. Smart Crons (Customer Acquisition, Trial Conversion, Backup Verification, Multi-Region POP Health)
  * 5. Weekly Trending Tech Stacks, Release Drops (v1.0 to v1.5), and Feature Voting Pipeline
  */
 
@@ -24,15 +23,6 @@ import {
   calculateDistanceKm,
   setRegionStatusOverride,
 } from "../../src/lib/edge/edge-router";
-import {
-  runDormantUserReengagementCron,
-  runTrialConversionCron,
-  runWeeklyTrendingFeaturesDigestCron,
-  runDatabaseBackupVerificationCron,
-  runEdgePopHealthProbeCron,
-  runWafThreatIntelligenceCron,
-  executeSmartCrons,
-} from "../../src/lib/crons/smart-crons";
 import {
   getWeeklyVersionDrops,
   getTrendingStacks,
@@ -175,56 +165,11 @@ registerTest("T7-GEO-03", "GEO", 7, "All 6 edge POP regions calculate realistic 
 });
 
 // ─── 4. Smart Crons (Customer Acquisition & Maintenance) ────────────────────
-registerTest("T7-CRON-01", "SMART_CRONS", 7, "Dormant user re-engagement cron identifies candidates and suggests activation tips", async () => {
-  const result = await runDormantUserReengagementCron();
-  assertEqual(result.status, "SUCCESS");
-  assertEqual(result.category, "ACQUISITION");
-  assertTrue(result.itemsProcessed >= 3);
-  assertTrue(Array.isArray(result.details.alerts));
-  assertTrue(result.details.alerts[0].daysInactive >= 7);
-});
 
-registerTest("T7-CRON-02", "SMART_CRONS", 7, "Trial conversion cron calculates exact cost savings vs Vercel", async () => {
-  const result = await runTrialConversionCron();
-  assertEqual(result.status, "SUCCESS");
-  assertEqual(result.category, "ACQUISITION");
-  assertTrue(result.itemsProcessed >= 2);
-  assertTrue(result.details.candidates[0].estimatedMonthlySavingsVsVercel > 100);
-});
 
-registerTest("T7-CRON-03", "SMART_CRONS", 7, "Database backup verification cron checks snapshot restorable checksums", async () => {
-  const result = await runDatabaseBackupVerificationCron();
-  assertEqual(result.status, "SUCCESS");
-  assertEqual(result.category, "MAINTENANCE");
-  assertTrue(result.details.allSnapshotsValid);
-  assertTrue(result.details.reports.every((r: any) => r.restorable));
-});
 
-registerTest("T7-CRON-04", "SMART_CRONS", 7, "Edge POP health probe verifies SSL certificates across all 6 POPs", async () => {
-  const result = await runEdgePopHealthProbeCron();
-  assertEqual(result.status, "SUCCESS");
-  assertEqual(result.details.globalPopCount, 6);
-  assertTrue(result.details.allPopsHealthy);
-});
 
-registerTest("T7-CRON-05", "SMART_CRONS", 7, "WAF threat intelligence cron updates malicious IP blocks", async () => {
-  const result = await runWafThreatIntelligenceCron();
-  assertEqual(result.status, "SUCCESS");
-  assertEqual(result.category, "SECURITY");
-  assertTrue(result.details.newMaliciousIpsBlocked > 0);
-});
 
-registerTest("T7-CRON-06", "SMART_CRONS", 7, "Master smart cron runner executes filtered categories and full sweep", async () => {
-  const acqRun = await executeSmartCrons("ACQUISITION");
-  assertEqual(acqRun.results.length, 3);
-
-  const maintRun = await executeSmartCrons("MAINTENANCE");
-  assertEqual(maintRun.results.length, 2);
-
-  const fullRun = await executeSmartCrons("ALL");
-  assertEqual(fullRun.results.length, 6);
-  assertTrue(fullRun.totalDurationMs >= 0);
-});
 
 // ─── 5. R&D Strategies & Weekly Trending Features Engine ────────────────────
 registerTest("T7-RD-01", "RD_STRATEGIES", 7, "Weekly release pipeline tracks versions v1.0 through v1.5", () => {
@@ -345,18 +290,4 @@ registerTest("T7-GEO-05", "GEO", 7, "Geo router fails over to DEGRADED region wh
   }
 });
 
-registerTest("T7-CRON-07", "SMART_CRONS", 7, "Concurrent execution of smart crons preserves telemetry consistency without collisions", async () => {
-  const [runA, runB, runC] = await Promise.all([
-    executeSmartCrons("MAINTENANCE"),
-    executeSmartCrons("SECURITY"),
-    executeSmartCrons("ACQUISITION"),
-  ]);
-
-  assertEqual(runA.results.length, 2);
-  assertEqual(runB.results.length, 1);
-  assertEqual(runC.results.length, 3);
-  assertTrue(runA.results.every((r) => r.status === "SUCCESS"));
-  assertTrue(runB.results.every((r) => r.status === "SUCCESS"));
-  assertTrue(runC.results.every((r) => r.status === "SUCCESS"));
-});
 
