@@ -620,7 +620,6 @@ function BillingSection({
           <div className="stat-label">Polar customer / subscription</div>
           <div className={styles.mono}>{billing.polarCustomerId ?? "—"}</div>
           <div className={styles.mono}>{billing.polarSubscriptionId ?? "—"}</div>
-          {billing.stripeCustomerId && <div className={styles.muted}>Legacy Stripe customer: {billing.stripeCustomerId}</div>}
         </div>
       </div>
 
