@@ -4,17 +4,21 @@ Account: SYNCBAY TECHNOLOGIES ending 6948, region `us-east-1`.
 Control plane stays on Vercel (`www.syncbay.app`). MSNS projects are separate.
 Rule: no paid AWS resource without explicit cost approval from H470H.
 
-## Current state (2026-12-25)
+## Current state (2026-12-27)
 
-- No Aurora/RDS, ECS, EC2, ELB, Global Accelerator, ElastiCache, or Secrets
-  Manager resources were found in any accessible account. The old
-  `syncbay-db` Aurora cluster is gone, likely with closed SyncbayInc.
+See [aws-free-tier-audit.md](aws-free-tier-audit.md) for the full audit,
+safe-adoption list, do-not-enable list, and exact approval checklist.
+
+- RDS PostgreSQL (db.t4g.micro) and EC2 t3.micro runner + Elastic IP are live
+  in …6948; wildcard DNS is on Vercel; runner health returns 200. The old
+  Aurora cluster is gone with closed SyncbayInc (…4569) — do not recreate.
 - Amplify Gen3 apps exist (msns-build, msns-home, syncbay) but the monthly
   allowance is full; upgrading Amplify is a paid change and is not approved.
-- RDS free-tier Postgres creation for Syncbay is in progress in …6948.
-- Runner/wildcard DNS still needs manual Vercel DNS records:
-  CNAME `runner` → Global Accelerator target and A `*` → Caddy IP, once a
-  runner exists again. Do not point DNS at dead targets.
+- `SyncbayFreeTier` CDK stack is **not deployed** and would collide with
+  manually created ECR/OIDC/log-group names; reconcile/import before deploy.
+  `SyncbayFreeGuardrails` (Budgets, anomaly detection, CloudTrail, Access
+  Analyzer, DynamoDB cache, alarms/dashboard) is the independently
+  deployable first step — still needs explicit approval for its change set.
 
 ## Service classification
 
