@@ -20,7 +20,7 @@ test.describe("Pricing page — subscription plans", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/pricing");
     // Wait until the plan grid is painted
-    await expect(page.getByRole("heading", { name: "Monthly Plans" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Plans", exact: true })).toBeVisible();
   });
 
   test("shows all 6 plan cards with correct prices", async ({ page }) => {
@@ -43,6 +43,24 @@ test.describe("Pricing page — subscription plans", () => {
         await expect(section.locator(`text=/${num}/`).first()).toBeVisible();
       }
     }
+  });
+
+  test("annual toggle shows annual prices (10x monthly, 2 months free)", async ({ page }) => {
+    const section = page.locator("section#plans");
+    await section.getByRole("button", { name: /annual/i }).click();
+    await expect(section.getByText("$150/yr").first()).toBeVisible();
+    await expect(section.getByText(/2 months free/i).first()).toBeVisible();
+    // Plan CTA carries the deep link the dashboard preselects from.
+    const proLink = section.getByRole("link", { name: /get started/i }).nth(2);
+    await expect(proLink).toHaveAttribute("href", /plan=pro&interval=annual/);
+    await section.getByRole("button", { name: /^monthly$/i }).click();
+    await expect(section.getByText("$15/mo").first()).toBeVisible();
+  });
+
+  test("annual deep link preselects annual billing", async ({ page }) => {
+    await page.goto("/pricing?plan=pro&interval=annual");
+    const section = page.locator("section#plans");
+    await expect(section.getByText("$150/yr").first()).toBeVisible();
   });
 
   test("Max card has 'Most Popular' badge", async ({ page }) => {
