@@ -2,6 +2,7 @@
 import 'source-map-support/register';
 import * as cdk from 'aws-cdk-lib';
 import { FreeTierStack } from '../lib/free-tier-stack';
+import { FreeGuardrailsStack } from '../lib/free-guardrails-stack';
 import { DatabaseStack } from '../lib/database-stack';
 import { CronStack } from '../lib/cron-stack';
 import { ObservabilityStack } from '../lib/observability-stack';
@@ -20,6 +21,13 @@ const env = {
 // Default: free-tier-first foundation only. This is the only stack that may
 // be deployed without a separate paid-cost approval.
 new FreeTierStack(app, 'SyncbayFreeTier', { env });
+
+// Cost/audit guardrails (Budgets, anomaly detection, CloudTrail, Access
+// Analyzer, DynamoDB cache table, alarms/dashboard). Separate stack so it
+// can deploy without reconciling SyncbayFreeTier's name collisions with
+// manually created resources. Still an AWS change: explicit approval for
+// the exact change set before deploy. Never `cdk deploy --all`.
+new FreeGuardrailsStack(app, 'SyncbayFreeGuardrails', { env });
 
 // Legacy brownfield stacks import resources from the closed SyncbayInc
 // account and/or create paid runner/network resources (ECS/EC2, NLB,
