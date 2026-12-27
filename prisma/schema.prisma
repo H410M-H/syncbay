@@ -519,6 +519,7 @@ model ApiToken {
   name        String
   tokenHash   String        @unique
   scope       ApiTokenScope @default(READ_ONLY)
+  expiresAt   DateTime?
   lastUsedAt  DateTime?
   createdAt   DateTime      @default(now())
   revokedAt   DateTime?
@@ -763,6 +764,17 @@ enum InvoiceKind {
 }
 
 /// Processed Stripe webhook events, keyed by Stripe event id (evt_…) for idempotency.
+/// Processed GitHub webhook deliveries, keyed by x-github-delivery id for
+/// idempotency: GitHub redeliveries must not create duplicate builds/deploys.
+model GithubWebhookDelivery {
+  id         String   @id
+  event      String
+  receivedAt DateTime @default(now())
+
+  @@index([receivedAt])
+  @@map("github_webhook_deliveries")
+}
+
 model StripeEvent {
   id          String    @id
   type        String

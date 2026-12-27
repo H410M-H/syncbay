@@ -8,6 +8,7 @@ import { createTRPCRouter, protectedProcedure } from "@/server/trpc";
 import { TRPCError } from "@trpc/server";
 import { ApiTokenScope } from "@prisma/client";
 import crypto from "crypto";
+import { isScopeAllowedForRole, scopeCeilingForRole, tokenExpiryFromDays, MAX_TOKEN_TTL_DAYS } from "@/lib/api/token-scope";
 
 export const tokenRouter = createTRPCRouter({
   /** List active and revoked API tokens for a workspace */
@@ -36,6 +37,7 @@ export const tokenRouter = createTRPCRouter({
         id: t.id,
         name: t.name,
         scope: t.scope,
+        expiresAt: t.expiresAt,
         lastUsedAt: t.lastUsedAt,
         createdAt: t.createdAt,
         revokedAt: t.revokedAt,
@@ -51,6 +53,7 @@ export const tokenRouter = createTRPCRouter({
         workspaceId: z.string(),
         name: z.string().min(1).max(64),
         scope: z.nativeEnum(ApiTokenScope).default(ApiTokenScope.READ_ONLY),
+        expiresInDays: z.number().int().min(1).max(MAX_TOKEN_TTL_DAYS).optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -64,11 +67,21 @@ export const tokenRouter = createTRPCRouter({
         },
       });
 
-      if (!member || member.role === "VIEWER") {
+      if (!member || scopeCeilingForRole(member.role) === null) {
         throw new TRPCError({
           code: "FORBIDDEN",
           message: "Viewers cannot create API tokens",
         });
+      }
+      if (!isScopeAllowedForRole(input.scope, member.role)) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: `Scope ${input.scope} exceeds your ${member.role} role. Maximum allowed: ${scopeCeilingForRole(member.role)}.`,
+        });
+      }
+      const expiresAt = tokenExpiryFromDays(input.expiresInDays);
+      if (!expiresAt) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid expiresInDays" });
       }
 
       // Generate secure random token
@@ -81,6 +94,7 @@ export const tokenRouter = createTRPCRouter({
           userId: ctx.session.user.id,
           name: input.name,
           scope: input.scope,
+          expiresAt,
           tokenHash,
         },
       });
@@ -99,6 +113,7 @@ export const tokenRouter = createTRPCRouter({
         name: tokenRecord.name,
         scope: tokenRecord.scope,
         rawToken, // Provided once to the client
+        expiresAt: tokenRecord.expiresAt,
         createdAt: tokenRecord.createdAt,
       };
     }),
