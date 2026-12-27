@@ -8,7 +8,7 @@ import { BackButton } from "@/components/ui/back-button";
 import { SUBSCRIPTION_PLANS, USAGE_RATES_CENTS, formatRateDollars } from "@/lib/billing/pricing";
 import { CreditTopUpModal } from "@/components/billing/credit-top-up-modal";
 import type { CreditPackKey } from "@/lib/billing/polar-products";
-import { pushToast, confirmAction } from "@/components/ui/toast";
+import { confirmAction } from "@/components/ui/toast";
 
 export default function UsagePage() {
   const dashboard = useDashboard();
@@ -36,7 +36,6 @@ export default function UsagePage() {
   const {
     data: billingSummary,
     refetch: refetchBillingSummary,
-    isLoading: summaryLoading,
   } = trpc.billing.getBillingSummary.useQuery(
     { workspaceId: workspaceId! },
     { enabled: !!workspaceId }
@@ -44,7 +43,6 @@ export default function UsagePage() {
 
   const {
     data: invoices,
-    refetch: refetchInvoices,
     isLoading: invoicesLoading,
   } = trpc.billing.listInvoices.useQuery(
     { workspaceId: workspaceId! },
