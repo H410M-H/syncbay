@@ -156,7 +156,7 @@ function toDate(value: string | Date | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export type PolarPaidResult =
+type PolarPaidResult =
   | { status: "credited"; duplicate: false; credits: number; kind: "TOPUP" | "PLAN_INCLUDED" }
   | { status: "duplicate"; duplicate: true }
   | { status: "ignored"; reason: "missing_workspace_id" | "unknown_credit_pack" | "subscription_update" };
@@ -325,7 +325,7 @@ async function processPlanOrderPaid(
   });
 }
 
-export type PolarSubscriptionResult =
+type PolarSubscriptionResult =
   | { status: "processed"; planKey: string; subscriptionStatus: string }
   | { status: "ignored"; reason: "stale_subscription" };
 
@@ -472,7 +472,7 @@ export async function processPolarSubscriptionEvent(
   });
 }
 
-export interface PolarRefundResult {
+interface PolarRefundResult {
   status: "refunded" | "partially_refunded" | "ignored";
   creditsReversed?: number;
 }
@@ -559,7 +559,7 @@ export interface PolarWebhookEventLike {
   data: PolarOrderLike & PolarSubscriptionLike;
 }
 
-export type PolarWebhookResult =
+type PolarWebhookResult =
   | { status: "processed"; detail?: unknown }
   | { status: "duplicate" }
   | { status: "in_progress" }
