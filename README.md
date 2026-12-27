@@ -153,7 +153,7 @@ See [`ROADMAP.md`](./ROADMAP.md) (current state, phases, modules) and
 - [x] Polar credit billing proven in sandbox (live production pending explicit approval; Stripe dormant)
 - [x] Interim Sentry SDK merged (PR #69, DSN wired); native-services plan + reconstructed roadmap merged (PR #70); PRD v1.6 (#71)
 - [x] AWS free-tier guardrails deployed (PRs #76/#78: budgets, anomaly, CloudTrail, Access Analyzer, DynamoDB cache, alarms, SNS confirmed); root MFA authenticator registered
-- [x] Cloudflare-front copy corrected to Vercel DNS/edge truth; guarded Sentry test trigger added (`POST /api/internal/sentry-test`, cron bearer or super-admin session)
+- [x] Cloudflare-front copy corrected to Vercel DNS/edge truth; guarded Sentry test trigger added (`POST /api/internal/sentry-test`, cron bearer or super-admin session; super-admin **Send Sentry test event** button in staff console Overview → Diagnostics)
 - [ ] Phase A: live Polar (approval), Sentry test-error ingestion confirmed in Sentry UI after merge, security/OIDC cleanup, migration importers
 - [ ] Phases B–G: Syncbay-native Status, Errors, Pulse Analytics, Logs, Cache, Workflows (N0–N6)
 - [ ] Phase H: multi-runner HA, sandbox builds, PKR/local payments, agency mode

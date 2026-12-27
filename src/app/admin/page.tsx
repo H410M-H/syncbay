@@ -4,6 +4,7 @@ import Link from "next/link";
 import { trpc } from "@/lib/trpc-client";
 import { formatCount, formatPercent, timeAgo, useNow } from "@/components/analytics/format";
 import { QueryState } from "@/components/admin/query-state";
+import { SentryTestButton } from "@/components/admin/sentry-test-button";
 import { dollars, formatDateTime } from "@/components/admin/format";
 import type { ActivityItem, RecentFailure } from "@/components/admin/types";
 import styles from "@/components/admin/admin.module.css";
@@ -51,6 +52,8 @@ export default function AdminOverviewPage() {
           <p className="page-subtitle">Platform health, growth and the latest activity.</p>
         </div>
       </div>
+
+      <SentryTestButton />
 
       <QueryState isLoading={overview.isLoading} error={overview.error} label="the overview" />
 
