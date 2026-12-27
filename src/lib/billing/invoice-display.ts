@@ -23,6 +23,7 @@ export interface CreditTransactionLike {
 
 export function polarTransactionToInvoiceRow(tx: CreditTransactionLike) {
   const refunded = tx.status === "REFUNDED";
+  const partiallyRefunded = tx.status === "PARTIALLY_REFUNDED";
   return {
     id: tx.id,
     kind: "TOP_UP" as const,
@@ -43,7 +44,7 @@ export function polarTransactionToInvoiceRow(tx: CreditTransactionLike) {
     pdfUrl: null,
     stripeInvoiceId: null,
     stripePaymentIntentId: null,
-    failureMessage: refunded ? "Refunded via Polar" : null,
+    failureMessage: refunded ? "Refunded via Polar" : partiallyRefunded ? "Partially refunded via Polar" : null,
     createdAt: tx.createdAt,
   };
 }

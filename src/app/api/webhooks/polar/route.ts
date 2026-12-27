@@ -2,9 +2,9 @@ import { Prisma } from "@prisma/client";
 import { webhooks } from "@polar-sh/sdk/2026-10";
 import { NextResponse } from "next/server";
 import {
-  processPolarOrderPaid,
-  processPolarOrderRefunded,
+  processPolarWebhookEvent,
   type PolarWebhookDb,
+  type PolarWebhookEventLike,
 } from "@/lib/billing/polar-webhook";
 import { db } from "@/lib/db";
 
@@ -49,34 +49,38 @@ export async function POST(req: Request) {
     );
   }
 
-  const polarDb = db as unknown as PolarWebhookDb;
-
-  if (event.type === "order.paid") {
-    try {
-      const result = await processPolarOrderPaid(polarDb, event.data);
-      if (result.status === "ignored") {
-        console.error(`[polar-webhook] order.paid ${event.data.id} ignored: ${result.reason}`);
-        return NextResponse.json({ received: true, ignored: result.reason }, { status: 200 });
-      }
-      return NextResponse.json({ received: true, duplicate: result.duplicate }, { status: 200 });
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-        return NextResponse.json({ received: true, duplicate: true }, { status: 200 });
-      }
-      console.error("[polar-webhook] Failed to credit workspace balance:", error);
-      return NextResponse.json({ error: "Failed to process order.paid" }, { status: 500 });
-    }
+  const webhookId = headers["webhook-id"];
+  if (!webhookId) {
+    return NextResponse.json({ error: "Missing webhook-id" }, { status: 400 });
   }
 
-  if (event.type === "order.refunded") {
-    try {
-      await processPolarOrderRefunded(polarDb, event.data);
-      return NextResponse.json({ received: true }, { status: 200 });
-    } catch (error) {
-      console.error("[polar-webhook] Failed to process order.refunded:", error);
-      return NextResponse.json({ error: "Failed to process order.refunded" }, { status: 500 });
+  try {
+    const result = await processPolarWebhookEvent(db as unknown as PolarWebhookDb, {
+      id: webhookId,
+      type: event.type,
+      data: event.data,
+    } as unknown as PolarWebhookEventLike);
+    if (result.status === "in_progress") {
+      // Another delivery is processing this event; ask Polar to retry.
+      return NextResponse.json({ error: "Event in progress" }, { status: 503 });
     }
+    return NextResponse.json(
+      {
+        received: true,
+        duplicate: result.status === "duplicate",
+        ...(result.status === "ignored" ? { ignored: true } : {}),
+      },
+      { status: 200 }
+    );
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json({ received: true, duplicate: true }, { status: 200 });
+    }
+    // Includes unknown plan products: 500 so Polar retries after config fix.
+    console.error(`[polar-webhook] Failed to process ${event.type}:`, error);
+    return NextResponse.json(
+      { error: `Failed to process ${event.type}` },
+      { status: 500 }
+    );
   }
-
-  return NextResponse.json({ received: true }, { status: 200 });
 }

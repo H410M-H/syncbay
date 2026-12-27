@@ -66,3 +66,9 @@ card details for Polar subscriptions.
       access until revoked; failed payment -> past_due state.
 - [ ] Production: explicit founder approval, production org/products/
       webhook, smallest-pack live purchase + refund proof first.
+
+Refund handling: `order.refunded` reverses credits proportionally to the
+cumulative refunded amount (partial refunds included), floors the balance
+at zero, and writes a `REFUND` audit row per step. A
+`subscription_update` proration order grants no included credits; the new
+plan's credits start with the next cycle order.
