@@ -77,11 +77,11 @@ export default function HomePage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 max-w-5xl mx-auto">
             {SUBSCRIPTION_PLANS.filter((p) => ["free", "hobby", "pro", "max"].includes(p.key)).map((p) => ({
               name: p.name,
-              price: p.monthlyPriceCents === 0 ? "$0/mo" : `$${p.monthlyPriceCents / 100}/mo`,
-              credits: p.includedCreditsCents === 0 ? "No included credits" : `$${p.includedCreditsCents / 100} credits/mo`,
+              price: !p.monthlyPriceCents ? "$0/mo" : `$${p.monthlyPriceCents / 100}/mo`,
+              credits: !p.includedCreditsCents ? "No included credits" : `$${p.includedCreditsCents / 100} credits/mo`,
               features: [
-                p.maxServices === -1 ? "Unlimited services" : `${p.maxServices} service${p.maxServices > 1 ? "s" : ""}`,
-                p.maxMembers === -1 ? "Unlimited members" : `${p.maxMembers} member${p.maxMembers > 1 ? "s" : ""}`,
+                p.maxServices === null ? "Unlimited services" : `${p.maxServices} service${p.maxServices > 1 ? "s" : ""}`,
+                p.maxMembers === null ? "Unlimited members" : `${p.maxMembers} member${p.maxMembers > 1 ? "s" : ""}`,
                 p.customDomains ? "Custom domains + TLS" : "syncbay.app subdomain",
               ],
               highlight: p.key === "max",

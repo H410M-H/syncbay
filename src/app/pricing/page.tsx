@@ -185,13 +185,17 @@ export default function PricingPage() {
               const isPro = plan.key === "max";
               const isEnterprise = plan.key === "enterprise";
               const priceLabel =
-                plan.monthlyPriceCents === 0
-                  ? "Free"
-                  : plan.monthlyPriceCents === -1
+                plan.monthlyPriceCents === null
                   ? "Custom"
+                  : plan.monthlyPriceCents === 0
+                  ? "Free"
                   : `$${(plan.monthlyPriceCents / 100).toFixed(0)}/mo`;
+              const annualLabel =
+                plan.annualPriceCents !== null && plan.annualPriceCents > 0
+                  ? `or $${(plan.annualPriceCents / 100).toFixed(0)}/yr (2 months free)`
+                  : null;
               const creditsLabel =
-                plan.includedCreditsCents === -1
+                plan.includedCreditsCents === null
                   ? "Custom credits"
                   : `$${(plan.includedCreditsCents / 100).toFixed(0)} credits/mo`;
 
@@ -227,7 +231,7 @@ export default function PricingPage() {
                       {plan.name}
                     </div>
                     <div className="text-3xl font-black text-white font-sans mb-1">{priceLabel}</div>
-                    <div className="text-xs text-zinc-400 font-mono mb-5">{creditsLabel} included</div>
+                    <div className="text-xs text-zinc-400 font-mono mb-5">{creditsLabel} included{annualLabel ? ` · ${annualLabel}` : ""}</div>
 
                     <ul
                       className="space-y-2 text-xs font-sans border-t pt-5"
@@ -236,13 +240,13 @@ export default function PricingPage() {
                       <li className="flex gap-2 items-start">
                         <span style={{ color: isPro ? "#22d3ee" : "#4ade80" }}>✓</span>
                         <span className="text-zinc-300">
-                          {plan.maxServices === -1 ? "Unlimited services" : plan.maxServices === 1 ? "1 service" : `Up to ${plan.maxServices} services`}
+                          {plan.maxServices === null ? "Unlimited services" : plan.maxServices === 1 ? "1 service" : `Up to ${plan.maxServices} services`}
                         </span>
                       </li>
                       <li className="flex gap-2 items-start">
                         <span style={{ color: isPro ? "#22d3ee" : "#4ade80" }}>✓</span>
                         <span className="text-zinc-300">
-                          {plan.maxMembers === -1 ? "Unlimited members" : `${plan.maxMembers} workspace member${plan.maxMembers > 1 ? "s" : ""}`}
+                          {plan.maxMembers === null ? "Unlimited members" : `${plan.maxMembers} workspace member${plan.maxMembers > 1 ? "s" : ""}`}
                         </span>
                       </li>
                       <li className="flex gap-2 items-start">
