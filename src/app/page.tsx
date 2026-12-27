@@ -49,7 +49,7 @@ export default function HomePage() {
           <CliManifestShowcase />
         </div>
 
-        {/* 5. Request Routing through Cloudflare */}
+        {/* 5. Request Routing through Vercel edge */}
         <div id="latency" className="border-b border-white/5 py-24 sm:py-32 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
           <GeoLatencyWidget />
         </div>

@@ -446,7 +446,7 @@ export default async function ServicePreviewPage({
                 Routed Through
               </div>
               <div style={{ fontSize: "14px", fontWeight: 600, color: "#22c55e", marginTop: "4px" }}>
-                Cloudflare → Syncbay runner
+                Vercel edge → Syncbay runner
               </div>
             </div>
 
@@ -464,7 +464,7 @@ export default async function ServicePreviewPage({
                 TLS Termination
               </div>
               <div style={{ fontSize: "14px", fontWeight: 600, color: "#f4f4f5", marginTop: "4px" }}>
-                Cloudflare
+                Vercel edge
               </div>
             </div>
 
@@ -673,7 +673,7 @@ export default async function ServicePreviewPage({
             [syncbay-edge] Request Trace
           </div>
           <div>Client Location: {routing.detectedCity}, {routing.detectedCountry} ({routing.clientIp})</div>
-          <div>Route: Cloudflare → Syncbay edge → runner host</div>
+          <div>Route: Vercel DNS → Syncbay edge proxy → runner host</div>
           <div id="edge-trace-status">Status: {badgeConfig.subtext}</div>
         </div>
       </main>
@@ -688,7 +688,7 @@ export default async function ServicePreviewPage({
           color: "#71717a",
         }}
       >
-        Syncbay — apps on Syncbay runner hosts behind Cloudflare
+        Syncbay — apps on Syncbay runner hosts behind Vercel edge
       </footer>
 
       {/* Client-Side Live Log Streaming & Health Probe Automation Script */}

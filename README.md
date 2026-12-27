@@ -139,7 +139,8 @@ Production deploys migrate automatically. The Vercel build command (`npm run ver
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | interim/optional | Free Upstash account exists as backup; native Cache (Redis REST) is Phase E — see native-services plan |
 | `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN` | interim/optional | Sentry SDK merged (PR #69), DSN wired in Vercel Production+Preview, PII-scrubbed, empty disables; native Errors is Phase C |
 | `NEXT_PUBLIC_POSTHOG_KEY` / `AXIOM_TOKEN` / `INNGEST_EVENT_KEY` / `INNGEST_SIGNING_KEY` | interim/optional | Free backup accounts only; native Pulse/Logs/Workflows are Phases D–F. Values only via Vercel env, never in code/chat |
-| `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ZONE_ID` / `CLOUDFLARE_TUNNEL_ID` | for custom domains and tunnels | Cloudflare API |
+| `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ZONE_ID` / `CLOUDFLARE_TUNNEL_ID` | optional | Cloudflare API for R2 buckets and tunnel/custom-hostname features where configured; DNS and edge routing are on Vercel |
+| `VAR_ENCRYPTION_KEY` | yes (production) | 64-hex AES key for secret env values at rest; set in Vercel Production+Preview 2026-12-27, secret writes fail loudly if missing |
 | `NEXT_PUBLIC_APP_URL` | optional | Public base URL used in links and emails |
 
 ## Roadmap
@@ -152,7 +153,8 @@ See [`ROADMAP.md`](./ROADMAP.md) (current state, phases, modules) and
 - [x] Polar credit billing proven in sandbox (live production pending explicit approval; Stripe dormant)
 - [x] Interim Sentry SDK merged (PR #69, DSN wired); native-services plan + reconstructed roadmap merged (PR #70); PRD v1.6 (#71)
 - [x] AWS free-tier guardrails deployed (PRs #76/#78: budgets, anomaly, CloudTrail, Access Analyzer, DynamoDB cache, alarms, SNS confirmed); root MFA authenticator registered
-- [ ] Phase A: live Polar (approval), Sentry test-error confirmation, security/OIDC cleanup, migration importers
+- [x] Cloudflare-front copy corrected to Vercel DNS/edge truth; guarded Sentry test trigger added (`POST /api/internal/sentry-test`, cron bearer or super-admin session)
+- [ ] Phase A: live Polar (approval), Sentry test-error ingestion confirmed in Sentry UI after merge, security/OIDC cleanup, migration importers
 - [ ] Phases B–G: Syncbay-native Status, Errors, Pulse Analytics, Logs, Cache, Workflows (N0–N6)
 - [ ] Phase H: multi-runner HA, sandbox builds, PKR/local payments, agency mode
 - [ ] Phase I: ClickHouse/multi-region/replay only when volume proves it

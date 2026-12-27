@@ -790,7 +790,7 @@ export default function UsagePage() {
               {totals.EGRESS_GB.toFixed(2)} GB
             </div>
             <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)", marginTop: "4px" }}>
-              Rate: {formatRateDollars("EGRESS_GB")} / GB (Cloudflare edge)
+              Rate: {formatRateDollars("EGRESS_GB")} / GB (edge egress)
             </div>
             <div style={{ marginTop: "12px", paddingTop: "10px", borderTop: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", fontWeight: 600 }}>
               <span style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>Est. Cost:</span>

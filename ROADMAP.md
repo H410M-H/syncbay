@@ -69,7 +69,9 @@ restarted); never change the 3D background (`GlobalSpaceBackground`); no
 ### Phase A — Trust and activation (now)
 - [ ] Live Polar production checkout + refund proof (explicit approval first)
 - [x] Sentry SDK merged as interim error tracking (PR #69; DSN wired in Vercel, redeployed)
-- [ ] Confirm Sentry test-error ingestion (add a guarded test trigger or wait for first real error)
+- [x] Guarded Sentry test trigger added (`POST /api/internal/sentry-test`: CRON_SECRET bearer or SUPER_ADMIN session, returns event id, PII-scrubbed)
+- [ ] Confirm Sentry test-error ingestion in Sentry UI (fire trigger after merge; check event + scrubbing)
+- [x] Cloudflare-front copy corrected: Vercel DNS/edge proxy is the request path; Cloudflare = R2/tunnel only where configured. `VAR_ENCRYPTION_KEY` set in Vercel Production+Preview
 - [ ] Verify Instatus health monitor path; decide `status.syncbay.app` custom domain
 - [ ] Re-check Vercel Function Storage after retention cleanup; escalate if still ~7.4 GB
 - [ ] Tighten RDS security group (remove broad 5432 ingress where possible)
@@ -136,7 +138,8 @@ Detail: [`docs/strategy/native-services.md`](./docs/strategy/native-services.md)
   (#70), PRD v1.6 + README (#71), Dependabot glob fix (#73), AWS free-tier
   audit + guardrails deployed (#76, anomaly-monitor reuse #78), runner
   container hardening (#77), Sentry DSN wired + redeployed, root MFA
-  authenticator registered.
+  authenticator registered, Polar-only/RDS/EC2 copy sweep (#82), Cloudflare-front
+  copy correction + guarded Sentry test trigger (this PR).
 
 ## Tech debt
 - [ ] React Compiler advisories (`react-hooks/set-state-in-effect`, `preserve-manual-memoization`) downgraded to warnings in `eslint.config.mjs`

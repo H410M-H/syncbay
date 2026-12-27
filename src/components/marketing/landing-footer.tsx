@@ -15,7 +15,7 @@ const FOOTER_COLUMNS = [
       { label: "Redis / Valkey", href: "/#services" },
       { label: "Managed MySQL", href: "/#services" },
       { label: "Cloudflare R2 Buckets", href: "/#services" },
-      { label: "Routing via Cloudflare", href: "/#latency" },
+      { label: "Routing via Vercel Edge", href: "/#latency" },
       { label: "Interactive Web Shell", href: "/dashboard" },
       { label: "SQL Query Studio", href: "/dashboard" },
     ],
@@ -77,10 +77,10 @@ const FOOTER_COLUMNS = [
 
 // The path a request takes (src/proxy.ts, src/lib/tunnel/, runner/src/index.ts).
 const REQUEST_PATH = [
-  { code: "cloudflare", name: "DNS & TLS" },
+  { code: "vercel", name: "DNS & TLS" },
   { code: "edge", name: "WAF rules" },
   { code: "canary", name: "Optional split" },
-  { code: "tunnel", name: "Cloudflare Tunnel" },
+  { code: "proxy", name: "Signed proxy" },
   { code: "runner", name: "Health-gated" },
   { code: "app", name: "Your container" },
 ];

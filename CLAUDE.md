@@ -192,7 +192,7 @@ All five gates (prisma generate, typecheck, knip, lint, build) must pass before 
 
 ## Deployment
 - **Control plane (Vercel):** deploy the repository root as a Next.js project in region `iad1`, using Node.js 22.x and `npm run vercel-build`. Production builds run Prisma migrations; preview builds skip them. Set production environment values in Vercel, including `RUNNER_URL` and the matching `RUNNER_SECRET`; the runner remains on its own server. `vercel.json` intentionally has no cron configuration.
-- **AWS:** `.github/workflows/deploy-production.yml` retains a manual-only Amplify deployment for the AWS environment; merges do not trigger it. AWS EventBridge Scheduler continues to own production cron jobs. Migrations run during the manual Amplify build; every schema change must ship as a migration under `prisma/migrations/`.
+- **AWS:** RDS PostgreSQL + EC2 runner + free-tier guardrails (deployed PRs #76/#78). The manual-only Amplify workflow is legacy/history; merges do not trigger it and it is not the production path. Every schema change must ship as a migration under `prisma/migrations/`.
 - Runner deployment status: the existing single-host deployment under `deploy/alibaba-ecs/` is rollback-only during migration; do not present Alibaba ECS as the current target or retire that host before cutover gates pass. The planned AWS ECS-on-EC2 runner uses the example task definition and runbook in `deploy/aws/runner/`; that target is not live. The control plane uses `RUNNER_URL=https://<RUNNER_DOMAIN>`, the same `RUNNER_SECRET`, and `RUNNER_DRIVER=webhook`. The rollback kit's compose/updater details remain in its README.
 - **Deploy order for runner changes the control plane must speak first** (e.g. runner 1.7.0, signed proxy traffic / `MIN_RUNNER_VERSION` 1.7.0): deploy control plane first, then the runner (the auto-updater pulls `main` within ~10 min). Old runners ignore `x-syncbay-proxy-auth`; a 1.7.0 runner behind an old control plane answers 401 unless `RUNNER_PROXY_AUTH=off`.
 
@@ -204,8 +204,4 @@ All five gates (prisma generate, typecheck, knip, lint, build) must pass before 
 
 ### AWS deployment (live)
 
-The app deploys on Vercel. AWS Amplify remains available through the manual-only deployment
-workflow, and AWS EventBridge Scheduler continues to own production cron jobs. See
-`deploy/aws/README.md` for the AWS infrastructure details. The old ECS/Fargate CloudFormation stacks in `deploy/aws/` were never deployed.
-`PLATFORM_REDIS_URL` is unset in production (ElastiCache is VPC-only; code falls back to DB/memory).
-Cloudflare DNS, R2 buckets and Tunnel ingress remain active. The existing single-host runner is still in service as the rollback target; AWS ECS-on-EC2 is planned, not live. See `docs/operations/aws-migration.md` for DNS, runner and cron-ownership gates; AWS EventBridge Scheduler remains the production cron owner.
+The app deploys on Vercel; DNS nameservers and the wildcard are on Vercel, and customer traffic reaches the EC2 runner through the signed Syncbay edge proxy. AWS Amplify/Aurora is superseded history (`deploy/aws/README.md`, `docs/operations/aws-migration.md`); the old ECS/Fargate stacks in `deploy/aws/` were never deployed. `PLATFORM_REDIS_URL` is unset in production (code falls back to DB/memory). Cloudflare is R2 storage and tunnel connectivity only where configured — it is not in front of apps by default. Billing is Polar-only (Stripe dormant).

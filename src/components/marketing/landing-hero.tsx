@@ -249,7 +249,7 @@ export function LandingHero() {
                   className="inline-block w-2.5 h-5 mr-2.5"
                   style={{ background: "#38bdf8", animation: "blink 1s step-end infinite", boxShadow: "0 0 10px #38bdf8" }}
                 />
-                Serving through Cloudflare with TLS on your syncbay.app host...
+                Serving through Vercel edge with TLS on your syncbay.app host...
               </div>
             )}
           </div>
