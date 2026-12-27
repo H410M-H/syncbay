@@ -70,7 +70,8 @@ restarted); never change the 3D background (`GlobalSpaceBackground`); no
 - [ ] Live Polar production checkout + refund proof (explicit approval first)
 - [x] Sentry SDK merged as interim error tracking (PR #69; DSN wired in Vercel, redeployed)
 - [x] Guarded Sentry test trigger added (`POST /api/internal/sentry-test`: CRON_SECRET bearer or SUPER_ADMIN session, returns event id, PII-scrubbed) + super-admin **Send Sentry test event** button (staff console Overview → Diagnostics, same-origin POST, shows event id)
-- [ ] Confirm Sentry test-error ingestion in Sentry UI (click **Send Sentry test event** in staff console after merge; check event id + scrubbing — exact steps in docs/operations/status-and-sentry-phase-a.md)
+- [x] Sentry scrub hardened: `Forwarded`/`X-Forwarded-*`/`X-Real-IP` client-IP headers dropped before send (covered by `test:sentry`)
+- [ ] Confirm Sentry test-error ingestion in Sentry UI (click **Send Sentry test event** in staff console after merge; check event id + scrubbing, incl. no client IP — exact steps in docs/operations/status-and-sentry-phase-a.md)
 - [x] Cloudflare-front copy corrected: Vercel DNS/edge proxy is the request path; Cloudflare = R2/tunnel only where configured. `VAR_ENCRYPTION_KEY` set in Vercel Production+Preview
 - [ ] Verify Instatus health monitor path; decide `status.syncbay.app` custom domain (options + exact monitor target in docs/operations/status-and-sentry-phase-a.md; /status and /api/status now link `syncbay.instatus.com`)
 - [ ] Re-check Vercel Function Storage after retention cleanup; escalate if still ~7.4 GB
