@@ -14,7 +14,8 @@ import { getStaffIdentity } from "@/lib/admin/staff";
 import { ABUSE_CATEGORIES, PRIVILEGED_ROLES, ROLE_RANK, STAFF_ROLES, permissionsOf, type StaffRoleName } from "@/lib/admin/permissions";
 import { restoreService, setUserSuspended, suspendWorkspace, takedownService, unsuspendWorkspace } from "@/lib/admin/enforcement";
 import { billingPeriodStart, workspaceUsageTotals } from "@/lib/usage/metering";
-import { priceUsage } from "@/lib/billing/pricing";
+import { priceUsage, subscriptionAccess } from "@/lib/billing/pricing";
+import { getPolarClient, PolarNotConfiguredError } from "@/lib/billing/polar";
 import { checkRunnerHealth, getRunnerConfigStatus } from "@/lib/orchestrator/runner-config";
 
 const reasonField = z.string().max(1000).optional();
@@ -23,18 +24,50 @@ const LIFECYCLE_STAGES = ["TRIAL", "ACTIVE", "AT_RISK", "CHURNED", "ENTERPRISE"]
 const REPORT_STATUSES = ["OPEN", "IN_REVIEW", "ACTIONED", "DISMISSED"] as const;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Average of the last three fully billed months (usage invoices count against the month they cover). */
-async function billedMrrCents(db: any): Promise<{ mrrCents: number; months: Array<{ month: string; cents: number }> }> {
-  const since = new Date(billingPeriodStart().getTime() - 95 * DAY_MS);
-  const rows = await db.invoice.groupBy({
-    by: ["periodStart"],
-    where: { status: { not: "VOID" }, periodStart: { gte: since, lt: billingPeriodStart() } },
-    _sum: { amountCents: true },
-    orderBy: { periodStart: "desc" },
-  });
-  const months = rows.slice(0, 3).map((r: any) => ({ month: r.periodStart.toISOString().slice(0, 7), cents: r._sum.amountCents ?? 0 }));
-  const mrrCents = months.length ? Math.round(months.reduce((a: number, m: { cents: number }) => a + m.cents, 0) / months.length) : 0;
-  return { mrrCents, months };
+/**
+ * Average of the last three fully billed months. Usage invoices count
+ * against the month they cover; Polar plan/top-up payments (and Polar
+ * refunds, stored as negative REFUND rows) count in the month they were
+ * paid, from credit_transactions — Polar money never lands in invoices,
+ * so the two sources do not double-count.
+ */
+async function billedMrrCents(db: any): Promise<{
+  mrrCents: number;
+  months: Array<{ month: string; cents: number; polarCents: number; invoiceCents: number }>;
+  polarCents: number;
+}> {
+  const periodStart = billingPeriodStart();
+  const since = new Date(periodStart.getTime() - 95 * DAY_MS);
+  const [invoiceRows, polarRows] = await Promise.all([
+    db.invoice.groupBy({
+      by: ["periodStart"],
+      where: { status: { not: "VOID" }, periodStart: { gte: since, lt: periodStart } },
+      _sum: { amountCents: true },
+      orderBy: { periodStart: "desc" },
+    }),
+    db.creditTransaction.findMany({
+      where: { createdAt: { gte: since, lt: periodStart }, kind: { in: ["TOPUP", "PLAN_INCLUDED", "REFUND"] } },
+      select: { createdAt: true, amountCents: true },
+    }),
+  ]);
+  const byMonth = new Map<string, { month: string; cents: number; polarCents: number; invoiceCents: number }>();
+  const bucket = (month: string) => {
+    if (!byMonth.has(month)) byMonth.set(month, { month, cents: 0, polarCents: 0, invoiceCents: 0 });
+    return byMonth.get(month)!;
+  };
+  for (const r of invoiceRows) {
+    const b = bucket(r.periodStart.toISOString().slice(0, 7));
+    b.invoiceCents += r._sum.amountCents ?? 0;
+    b.cents += r._sum.amountCents ?? 0;
+  }
+  for (const r of polarRows) {
+    const b = bucket(r.createdAt.toISOString().slice(0, 7));
+    b.polarCents += r.amountCents;
+    b.cents += r.amountCents;
+  }
+  const months = [...byMonth.values()].sort((a, b) => b.month.localeCompare(a.month)).slice(0, 3);
+  const mrrCents = months.length ? Math.round(months.reduce((a, m) => a + m.cents, 0) / months.length) : 0;
+  return { mrrCents, months, polarCents: months.reduce((a, m) => a + m.polarCents, 0) };
 }
 
 /** Month-to-date usage of every workspace, priced with the same rate card as invoices. */
@@ -49,7 +82,7 @@ async function monthToDateCents(db: any): Promise<number> {
   return priceUsage(totals).totalCents;
 }
 
-/** Search box: email, workspace slug/name, hostname, Stripe customer id or a raw id. */
+/** Search box: email, workspace slug/name, hostname, Polar customer/subscription id or a raw id. */
 function workspaceSearchWhere(q: string | undefined) {
   const term = (q || "").trim();
   if (!term) return {};
@@ -60,6 +93,8 @@ function workspaceSearchWhere(q: string | undefined) {
       { slug: { contains: term.toLowerCase() } },
       { name: { contains: term, mode: "insensitive" as const } },
       { stripeCustomerId: term },
+      { polarCustomerId: term },
+      { polarSubscriptionId: term },
       { members: { some: { user: { email: { contains: term.toLowerCase(), mode: "insensitive" as const } } } } },
       { projects: { some: { environments: { some: { services: { some: { domains: { some: { hostname: host } } } } } } } } },
     ],
@@ -167,7 +202,15 @@ export const adminRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const where: any = { ...workspaceSearchWhere(input?.q) };
       if (input?.filter === "suspended") where.suspendedAt = { not: null };
-      if (input?.filter === "paying") where.invoices = { some: { status: { in: ["PAID", "OPEN", "PAST_DUE"] }, amountCents: { gt: 0 } } };
+      if (input?.filter === "paying") {
+        where.OR = [
+          ...(where.OR ?? []),
+          { subscriptionStatus: { in: ["active", "trialing", "past_due"] } },
+          { manualPlanKey: { not: null } },
+          { creditTransactions: { some: { amountCents: { gt: 0 } } } },
+          { invoices: { some: { status: { in: ["PAID", "OPEN", "PAST_DUE"] }, amountCents: { gt: 0 } } } },
+        ];
+      }
       const rows = await ctx.db.workspace.findMany({
         where,
         orderBy: { createdAt: "desc" },
@@ -184,6 +227,12 @@ export const adminRouter = createTRPCRouter({
           staffTags: true,
           spendingCapCents: true,
           creditBalanceCents: true,
+          subscriptionPlanKey: true,
+          subscriptionStatus: true,
+          subscriptionInterval: true,
+          manualPlanKey: true,
+          polarCustomerId: true,
+          polarSubscriptionId: true,
           _count: { select: { members: true, projects: true } },
           members: { where: { role: "OWNER" }, take: 1, select: { user: { select: { email: true } } } },
         },
@@ -194,6 +243,12 @@ export const adminRouter = createTRPCRouter({
           ...w,
           spendingCapCents: canSeeBilling ? w.spendingCapCents : null,
           creditBalanceCents: canSeeBilling ? w.creditBalanceCents : null,
+          subscriptionPlanKey: canSeeBilling ? w.subscriptionPlanKey : null,
+          subscriptionStatus: canSeeBilling ? w.subscriptionStatus : null,
+          subscriptionInterval: canSeeBilling ? w.subscriptionInterval : null,
+          manualPlanKey: canSeeBilling ? w.manualPlanKey : null,
+          polarCustomerId: canSeeBilling ? w.polarCustomerId : null,
+          polarSubscriptionId: canSeeBilling ? w.polarSubscriptionId : null,
           ownerEmail: w.members[0]?.user?.email ?? null,
           members: undefined,
         })),
@@ -220,6 +275,17 @@ export const adminRouter = createTRPCRouter({
           creditBalanceCents: true,
           spendCapReachedAt: true,
           stripeCustomerId: true,
+          subscriptionPlanKey: true,
+          subscriptionStatus: true,
+          subscriptionInterval: true,
+          subscriptionCancelAtPeriodEnd: true,
+          subscriptionCurrentPeriodEnd: true,
+          polarCustomerId: true,
+          polarSubscriptionId: true,
+          manualPlanKey: true,
+          manualPlanExpiresAt: true,
+          pastDueSince: true,
+          graceEndsAt: true,
           members: { select: { role: true, joinedAt: true, user: { select: { ...PUBLIC_USER_SELECT, createdAt: true, suspendedAt: true } } } },
           projects: {
             where: { deletedAt: null },
@@ -251,7 +317,15 @@ export const adminRouter = createTRPCRouter({
             },
           },
           invoices: { orderBy: { periodStart: "desc" }, take: 6, select: { id: true, periodStart: true, amountCents: true, status: true, pdfUrl: true } },
-          paymentMethods: { select: { brand: true, last4: true, expMonth: true, expYear: true, isDefault: true } },
+          creditTransactions: {
+            orderBy: { createdAt: "desc" },
+            take: 20,
+            select: {
+              id: true, kind: true, polarOrderId: true, polarSubscriptionId: true, packKey: true,
+              planKey: true, billingInterval: true, amountCents: true, creditsAdded: true,
+              refundedCredits: true, status: true, createdAt: true,
+            },
+          },
         },
       });
       if (!w) throw new TRPCError({ code: "NOT_FOUND" });
@@ -274,11 +348,31 @@ export const adminRouter = createTRPCRouter({
       const authors = await ctx.db.user.findMany({ where: { id: { in: [...new Set(notes.map((n: any) => n.authorId))] } }, select: { id: true, email: true, name: true } });
       const byId = new Map(authors.map((a: any) => [a.id, a]));
       const canSeeBilling = permissionsOf(ctx.staff.role).includes("billing.read");
-      const { invoices, paymentMethods, stripeCustomerId, spendingCapCents, creditBalanceCents, spendCapReachedAt, ...profile } = w;
+      const {
+        invoices, creditTransactions, stripeCustomerId, spendingCapCents, creditBalanceCents,
+        spendCapReachedAt, subscriptionPlanKey, subscriptionStatus, subscriptionInterval,
+        subscriptionCancelAtPeriodEnd, subscriptionCurrentPeriodEnd, polarCustomerId,
+        polarSubscriptionId, manualPlanKey, manualPlanExpiresAt, pastDueSince, graceEndsAt,
+        ...profile
+      } = w;
+      const access = subscriptionAccess({
+        subscriptionPlanKey, subscriptionStatus, manualPlanKey, manualPlanExpiresAt, pastDueSince, graceEndsAt,
+      });
       return {
         ...profile,
         // Roles without billing.read (moderators) see no billing data at all.
-        billing: canSeeBilling ? { invoices, paymentMethods, stripeCustomerId, spendingCapCents, creditBalanceCents, spendCapReachedAt } : null,
+        billing: canSeeBilling
+          ? {
+              invoices, creditTransactions, stripeCustomerId, spendingCapCents, creditBalanceCents,
+              spendCapReachedAt, subscriptionPlanKey, subscriptionStatus, subscriptionInterval,
+              subscriptionCancelAtPeriodEnd, subscriptionCurrentPeriodEnd, polarCustomerId,
+              polarSubscriptionId, manualPlanKey, manualPlanExpiresAt, pastDueSince, graceEndsAt,
+              effectivePlanKey: access.effectivePlan.key,
+              retainedPlanKey: access.retainedPlanKey,
+              servicesStopped: access.servicesStopped,
+              downgradeDue: access.downgradeDue,
+            }
+          : null,
         usage: canSeeBilling && usage ? { periodStart: usage.periodStart, totals: usage.totals, estimatedCostCents: usage.estimatedCostCents } : null,
         notes: notes.map((n: any) => ({ ...n, author: byId.get(n.authorId) ?? null })),
         audit,
@@ -475,6 +569,186 @@ export const adminRouter = createTRPCRouter({
       return { status };
     }),
 
+
+  // ─── Staff billing (Polar) ─────────────────────────────────────────────────
+  // Every mutation is reason-gated and audited; refunds also need the typed
+  // workspace slug. Credit reversal for a refund is done by the existing
+  // Polar order.refunded webhook, never duplicated here.
+
+  /** Wires workspace.spend_cap.set: set/clear the monthly spending cap. */
+  setSpendCap: staffProcedure("workspace.spend_cap.set")
+    .input(z.object({ workspaceId: z.string(), spendingCapCents: z.number().int().min(0).max(100_000_000).nullable(), reason: reasonField }))
+    .mutation(async ({ ctx, input }) => {
+      const w = await ctx.db.workspace.findUnique({ where: { id: input.workspaceId }, select: { spendingCapCents: true } });
+      if (!w) throw new TRPCError({ code: "NOT_FOUND" });
+      await ctx.db.workspace.update({
+        where: { id: input.workspaceId },
+        // A changed cap is re-evaluated by the next sweep; clear the reached
+        // marker so a raised/cleared cap does not keep services paused.
+        data: { spendingCapCents: input.spendingCapCents, spendCapReachedAt: null },
+      });
+      await ctx.staff.audit({
+        action: "workspace.spend_cap.set", outcome: "ALLOWED", targetType: "workspace",
+        targetId: input.workspaceId, workspaceId: input.workspaceId,
+        metadata: { fromCents: w.spendingCapCents, toCents: input.spendingCapCents },
+      });
+      return { ok: true, spendingCapCents: input.spendingCapCents };
+    }),
+
+  /** Manual credit adjustment (comp/goodwill/correction), signed cents. */
+  adjustCredits: staffProcedure("billing.credit.adjust")
+    .input(z.object({
+      workspaceId: z.string(),
+      amountCents: z.number().int().min(-1_000_000).max(1_000_000).refine((n) => n !== 0, "Amount must not be zero"),
+      reason: reasonField,
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const result = await ctx.db.$transaction(async (tx: any) => {
+        const w = await tx.workspace.findUnique({ where: { id: input.workspaceId }, select: { creditBalanceCents: true } });
+        if (!w) throw new TRPCError({ code: "NOT_FOUND" });
+        const next = w.creditBalanceCents + input.amountCents;
+        if (next < 0) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: `Adjustment would take the balance below zero (balance ${w.creditBalanceCents} cents).` });
+        }
+        await tx.workspace.update({
+          where: { id: input.workspaceId },
+          data: { creditBalanceCents: next, creditBalance: next },
+        });
+        const txn = await tx.creditTransaction.create({
+          data: {
+            workspaceId: input.workspaceId, userId: ctx.staff.userId, kind: "STAFF_ADJUSTMENT",
+            amountCents: input.amountCents, creditsAdded: input.amountCents, status: "COMPLETED",
+          },
+          select: { id: true },
+        });
+        return { balanceCents: next, transactionId: txn.id, fromCents: w.creditBalanceCents };
+      });
+      await ctx.staff.audit({
+        action: "billing.credit.adjust", outcome: "ALLOWED", targetType: "workspace",
+        targetId: input.workspaceId, workspaceId: input.workspaceId,
+        metadata: { amountCents: input.amountCents, fromCents: result.fromCents, toCents: result.balanceCents, transactionId: result.transactionId },
+      });
+      return { ok: true, creditBalanceCents: result.balanceCents, transactionId: result.transactionId };
+    }),
+
+  /**
+   * Manual plan assign (Enterprise/comp): writes the manual override that
+   * subscriptionAccess honours ahead of any Polar subscription. No credits
+   * are granted and no Polar subscription is created or changed.
+   */
+  assignPlan: staffProcedure("billing.plan.assign")
+    .input(z.object({
+      workspaceId: z.string(),
+      planKey: z.enum(["hobby", "pro", "max", "team", "enterprise"]),
+      expiresAt: z.coerce.date().nullable().optional(),
+      reason: reasonField,
+    }))
+    .mutation(async ({ ctx, input }) => {
+      if (input.expiresAt && input.expiresAt <= new Date()) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Expiry must be in the future." });
+      }
+      const w = await ctx.db.workspace.findUnique({
+        where: { id: input.workspaceId },
+        select: { manualPlanKey: true, manualPlanExpiresAt: true, polarSubscriptionId: true, subscriptionStatus: true },
+      });
+      if (!w) throw new TRPCError({ code: "NOT_FOUND" });
+      await ctx.db.workspace.update({
+        where: { id: input.workspaceId },
+        data: { manualPlanKey: input.planKey, manualPlanExpiresAt: input.expiresAt ?? null },
+      });
+      await ctx.staff.audit({
+        action: "billing.plan.assign", outcome: "ALLOWED", targetType: "workspace",
+        targetId: input.workspaceId, workspaceId: input.workspaceId,
+        metadata: {
+          fromPlanKey: w.manualPlanKey, toPlanKey: input.planKey,
+          expiresAt: input.expiresAt?.toISOString() ?? null,
+          polarSubscriptionId: w.polarSubscriptionId, subscriptionStatus: w.subscriptionStatus,
+        },
+      });
+      return { ok: true, manualPlanKey: input.planKey, manualPlanExpiresAt: input.expiresAt ?? null };
+    }),
+
+  /** Revoke a manual plan override; the Polar subscription (if any) resumes governing limits. */
+  revokePlan: staffProcedure("billing.plan.assign")
+    .input(z.object({ workspaceId: z.string(), reason: reasonField }))
+    .mutation(async ({ ctx, input }) => {
+      const w = await ctx.db.workspace.findUnique({
+        where: { id: input.workspaceId },
+        select: { manualPlanKey: true, manualPlanExpiresAt: true },
+      });
+      if (!w) throw new TRPCError({ code: "NOT_FOUND" });
+      if (!w.manualPlanKey) throw new TRPCError({ code: "CONFLICT", message: "This workspace has no staff-assigned plan to revoke." });
+      await ctx.db.workspace.update({
+        where: { id: input.workspaceId },
+        data: { manualPlanKey: null, manualPlanExpiresAt: null },
+      });
+      await ctx.staff.audit({
+        action: "billing.plan.revoke", outcome: "ALLOWED", targetType: "workspace",
+        targetId: input.workspaceId, workspaceId: input.workspaceId,
+        metadata: { fromPlanKey: w.manualPlanKey, fromExpiresAt: w.manualPlanExpiresAt?.toISOString() ?? null },
+      });
+      return { ok: true };
+    }),
+
+  /**
+   * Refund a Polar order (full or partial, net cents excl. tax as Polar
+   * expects) via the Polar API. Typed slug + reason required. The credit
+   * reversal itself is applied by the order.refunded webhook handler, so
+   * this procedure only issues the refund and audits it.
+   */
+  refundPolarOrder: staffProcedure("billing.refund")
+    .input(z.object({
+      workspaceId: z.string(),
+      creditTransactionId: z.string(),
+      amountCents: z.number().int().min(1).max(1_000_000).optional(),
+      reason: reasonField,
+      confirm: confirmField,
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const [w, txn] = await Promise.all([
+        ctx.db.workspace.findUnique({ where: { id: input.workspaceId }, select: { slug: true } }),
+        ctx.db.creditTransaction.findUnique({
+          where: { id: input.creditTransactionId },
+          select: { id: true, workspaceId: true, kind: true, polarOrderId: true, amountCents: true, status: true },
+        }),
+      ]);
+      if (!w) throw new TRPCError({ code: "NOT_FOUND" });
+      ctx.staff.assertConfirmed(w.slug);
+      if (!txn || txn.workspaceId !== input.workspaceId) throw new TRPCError({ code: "NOT_FOUND", message: "Credit transaction not found for this workspace." });
+      if (!txn.polarOrderId) throw new TRPCError({ code: "BAD_REQUEST", message: "This transaction has no Polar order to refund." });
+      if (txn.status === "REFUNDED") throw new TRPCError({ code: "CONFLICT", message: "This order is already fully refunded." });
+      const amountCents = input.amountCents ?? txn.amountCents;
+      if (amountCents > txn.amountCents) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: `Refund exceeds the order amount (${txn.amountCents} cents).` });
+      }
+      let refund: { id?: string; status?: string };
+      try {
+        refund = await getPolarClient().refunds.create({
+          order_id: txn.polarOrderId,
+          amount: amountCents,
+          reason: "customer_request",
+          comment: ctx.staff.reason ?? undefined,
+        });
+      } catch (err) {
+        await ctx.staff.audit({
+          action: "billing.refund", outcome: "FAILED", targetType: "workspace",
+          targetId: input.workspaceId, workspaceId: input.workspaceId,
+          metadata: { creditTransactionId: txn.id, polarOrderId: txn.polarOrderId, amountCents, error: err instanceof Error ? err.message : String(err) },
+        });
+        if (err instanceof PolarNotConfiguredError) throw new TRPCError({ code: "PRECONDITION_FAILED", message: err.message });
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Polar refund failed. Check the Polar dashboard before retrying." });
+      }
+      await ctx.staff.audit({
+        action: "billing.refund", outcome: "ALLOWED", targetType: "workspace",
+        targetId: input.workspaceId, workspaceId: input.workspaceId,
+        metadata: { creditTransactionId: txn.id, polarOrderId: txn.polarOrderId, amountCents, refundId: refund.id ?? null, refundStatus: refund.status ?? null },
+      });
+      return {
+        ok: true, refundId: refund.id ?? null, status: refund.status ?? null, amountCents,
+        message: "Refund issued via Polar. Granted credits are reversed when the order.refunded webhook arrives.",
+      };
+    }),
+
   // ─── Staff ─────────────────────────────────────────────────────────────────
   staff: staffProcedure("staff.read").query(async ({ ctx }) => {
     const rows = await ctx.db.staffMember.findMany({
@@ -601,6 +875,12 @@ export const adminRouter = createTRPCRouter({
                       slug: true,
                       name: true,
                       lifecycleStage: true,
+                      subscriptionPlanKey: true,
+                      subscriptionStatus: true,
+                      subscriptionInterval: true,
+                      manualPlanKey: true,
+                      polarCustomerId: true,
+                      polarSubscriptionId: true,
                       members: { where: { role: "OWNER" }, take: 1, select: { user: { select: { email: true } } } },
                     },
                   },
@@ -626,6 +906,7 @@ export const adminRouter = createTRPCRouter({
           },
         },
       });
+      const canSeeBilling = permissionsOf(ctx.staff.role).includes("billing.read");
       return {
         items: rows.slice(0, 50).map((s: any) => ({
           id: s.id,
@@ -638,6 +919,12 @@ export const adminRouter = createTRPCRouter({
           workspaceId: s.environment?.project?.workspaceId ?? null,
           workspaceSlug: s.environment?.project?.workspace?.slug ?? null,
           workspaceName: s.environment?.project?.workspace?.name ?? null,
+          // Billing identity only for billing roles; moderators/support get nulls.
+          planKey: canSeeBilling ? (s.environment?.project?.workspace?.manualPlanKey ?? s.environment?.project?.workspace?.subscriptionPlanKey ?? null) : null,
+          subscriptionStatus: canSeeBilling ? (s.environment?.project?.workspace?.subscriptionStatus ?? null) : null,
+          subscriptionInterval: canSeeBilling ? (s.environment?.project?.workspace?.subscriptionInterval ?? null) : null,
+          polarCustomerId: canSeeBilling ? (s.environment?.project?.workspace?.polarCustomerId ?? null) : null,
+          polarSubscriptionId: canSeeBilling ? (s.environment?.project?.workspace?.polarSubscriptionId ?? null) : null,
           environmentName: s.environment?.name ?? null,
           domains: s.domains,
           liveDeployment: s.deployments[0] ?? null,

@@ -32,6 +32,11 @@ const MATRIX = {
   "moderation.report.assign": { SUPER_ADMIN: "allow", ADMIN: "allow", MODERATOR: "allow" },
   "moderation.report.resolve": { SUPER_ADMIN: "reason", ADMIN: "reason", MODERATOR: "reason" },
   "billing.read": { SUPER_ADMIN: "allow", ADMIN: "allow", SUPPORT: "allow", BILLING: "allow", VIEWER: "allow" },
+  // Polar staff billing (PR5): money-moving actions need a reason; refunds
+  // additionally need the typed workspace slug ("confirm").
+  "billing.credit.adjust": { SUPER_ADMIN: "reason", ADMIN: "reason", BILLING: "reason" },
+  "billing.plan.assign": { SUPER_ADMIN: "reason", ADMIN: "reason", BILLING: "reason" },
+  "billing.refund": { SUPER_ADMIN: "confirm", ADMIN: "confirm", BILLING: "confirm" },
   "staff.read": { SUPER_ADMIN: "allow", ADMIN: "allow" },
   "staff.grant": { SUPER_ADMIN: "reason", ADMIN: "reason" },
   "staff.grant_admin": { SUPER_ADMIN: "confirm" },
@@ -58,7 +63,13 @@ export function permissionsOf(role: StaffRoleName | null | undefined): Permissio
   return PERMISSIONS.filter((p) => can(role, p));
 }
 
-/** Roles that only a SUPER_ADMIN may grant or revoke. */
+/**
+ * Roles that only a SUPER_ADMIN may grant or revoke. A SUPER_ADMIN holds
+ * every permission in this matrix and may grant/revoke any staff role
+ * (including ADMIN and SUPER_ADMIN, typed-email confirmation required),
+ * except their own access, a SUPER_ADMIN_EMAILS-pinned account, and the
+ * last remaining super admin — enforced in the admin router.
+ */
 export const PRIVILEGED_ROLES: StaffRoleName[] = ["SUPER_ADMIN", "ADMIN"];
 
 /** Rank used for "you cannot grant a role above your own". */
