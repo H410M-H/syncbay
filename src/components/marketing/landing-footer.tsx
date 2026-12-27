@@ -170,7 +170,7 @@ export function LandingFooter() {
             <div
               className="p-6 sm:p-8 rounded-3xl"
               style={{
-                background: "rgba(18, 18, 36, 0.14)", backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)",
+                background: "rgba(18, 18, 36, 0.14)", WebkitBackdropFilter: "blur(16px)",
                 border: "1px solid rgba(6, 182, 212, 0.25)",
                 backdropFilter: "blur(16px)",
               }}
