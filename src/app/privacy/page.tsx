@@ -45,16 +45,14 @@ const SECTIONS: LegalSection[] = [
           </li>
           <li>
             <strong>Billing &amp; Transaction Records:</strong> Subscription plan and
-            status, credit pack purchase history, Polar order and customer IDs, Stripe
-            customer, subscription and invoice IDs, card brand and last four digits for
-            cards saved with Stripe, workspace credit balances, spending caps, and metered
+            status, credit pack purchase history, Polar order and customer IDs,
+            workspace credit balances, spending caps, and metered
             resource usage (CPU, memory, egress).{" "}
             <strong>
               We do not collect or store your full payment card number or bank details
             </strong>
-            —payment credentials are processed directly by Stripe (subscriptions, saved
-            cards, and usage invoices) and by Polar (Polar Software, Inc.) as Merchant of
-            Record for prepaid credit packs.
+            —payment credentials are processed directly by Polar (Polar Software, Inc.)
+            as Merchant of Record for subscriptions, prepaid credit packs and usage charges.
           </li>
           <li>
             <strong>Operational &amp; Security Logs:</strong> IP addresses, request headers
@@ -109,14 +107,6 @@ const SECTIONS: LegalSection[] = [
             .
           </li>
           <li>
-            <strong>Stripe, Inc.:</strong> Subscription billing, saved payment cards,
-            monthly usage invoices, and payment processing. See{" "}
-            <a href="https://stripe.com/privacy" target="_blank" rel="noreferrer">
-              Stripe&apos;s Privacy Policy
-            </a>
-            .
-          </li>
-          <li>
             <strong>Google LLC:</strong> OAuth sign-in when you choose to continue with
             Google. We receive your name, email address, and Google account identifier.
             See{" "}
@@ -126,14 +116,13 @@ const SECTIONS: LegalSection[] = [
             .
           </li>
           <li>
-            <strong>Vercel Inc.:</strong> Hosting for the Syncbay control plane (dashboard and API).
+            <strong>Vercel Inc.:</strong> Hosting for the Syncbay control plane (dashboard and API) and DNS.
           </li>
           <li>
-            <strong>Amazon Web Services:</strong> Managed infrastructure for platform data, scheduled jobs and runner hosts, including Aurora Serverless v2, EventBridge Scheduler and AWS Lambda.
+            <strong>Amazon Web Services:</strong> Managed infrastructure for platform data (Amazon RDS PostgreSQL), scheduled platform jobs and EC2 runner hosts.
           </li>
           <li>
-            <strong>Cloudflare, Inc.:</strong> DNS, TLS termination, WAF, Cloudflare
-            Tunnels, and Cloudflare R2 object storage.
+            <strong>Cloudflare, Inc.:</strong> R2 object storage and tunnel connectivity where configured.
           </li>
           <li>
             <strong>GitHub, Inc.:</strong> OAuth authentication, repository cloning, and
@@ -175,8 +164,8 @@ const SECTIONS: LegalSection[] = [
       <>
         <p>
           The Syncbay control plane is hosted on Vercel in the United States (US East).
-          Platform data, scheduled jobs, and runner hosts run on Amazon Web Services, and
-          traffic to your services passes through Cloudflare&apos;s global network. If you
+          Platform data (Amazon RDS PostgreSQL), scheduled jobs, and EC2 runner hosts run
+          on Amazon Web Services. If you
           are in the EU/EEA, UK, or another region with data-transfer rules, your data may
           be transferred to and processed in these locations in accordance with applicable
           law and our providers&apos; transfer safeguards.
@@ -268,8 +257,8 @@ export default function PrivacyPage() {
       activePath="/privacy"
       eyebrow="Legal · Privacy"
       title="Privacy Policy"
-      summary="How Syncbay collects, processes, and safeguards your account, deployment, and billing metadata, including how Stripe and Polar handle payment information."
-      lastUpdated="December 26, 2026"
+      summary="How Syncbay collects, processes, and safeguards your account, deployment, and billing metadata, including how Polar handles payment information."
+      lastUpdated="December 27, 2026"
       sections={SECTIONS}
     />
   );

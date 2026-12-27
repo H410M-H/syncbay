@@ -28,11 +28,10 @@ export const metadata: Metadata = {
 /** Mirrors the subprocessor list in the privacy policy (/privacy#subprocessors). */
 const SUBPROCESSORS = [
   { name: "Polar Software, Inc. (polar.sh)", role: "Merchant of Record for checkout, payment processing, tax compliance, receipts and refunds." },
-  { name: "Stripe, Inc.", role: "Subscription billing, saved payment cards, monthly usage invoices and payment processing." },
   { name: "Google LLC", role: "OAuth sign-in when you choose to continue with Google." },
-  { name: "Vercel Inc.", role: "Hosting for the Syncbay control plane (dashboard and API)." },
-  { name: "Amazon Web Services", role: "Platform data (Aurora Serverless v2), scheduled jobs (EventBridge Scheduler and Lambda) and runner hosts." },
-  { name: "Cloudflare, Inc.", role: "DNS, TLS termination, WAF, Cloudflare Tunnels and R2 object storage." },
+  { name: "Vercel Inc.", role: "Hosting for the Syncbay control plane (dashboard and API) and DNS." },
+  { name: "Amazon Web Services", role: "Platform data (Amazon RDS PostgreSQL), scheduled platform jobs and EC2 runner hosts." },
+  { name: "Cloudflare, Inc.", role: "R2 object storage and tunnel connectivity where configured." },
   { name: "GitHub, Inc.", role: "OAuth authentication, repository cloning and push/PR webhook integration when you connect GitHub." },
   { name: "Resend", role: "Transactional email delivery for invitations, account verification and platform alerts." },
 ];
@@ -135,8 +134,7 @@ export default function TrustPage() {
           </div>
           <p className="mt-10 text-sm font-medium leading-relaxed text-slate-400">
             Data location, in brief: the control plane is hosted on Vercel in the United States
-            (US East); platform data, scheduled jobs and runner hosts run on AWS; traffic to your
-            services passes through Cloudflare. The full statement is in the{" "}
+            (US East); platform data (Amazon RDS PostgreSQL), scheduled jobs and EC2 runner hosts run on AWS. The full statement is in the{" "}
             <Link href="/privacy" className="font-bold text-cyan-400 underline">privacy policy</Link>.
             Release history is on the <Link href="/changelog" className="font-bold text-cyan-400 underline">changelog</Link>.
           </p>

@@ -14,7 +14,7 @@ interface RoutingStep {
 
 // How a request reaches a Syncbay service (src/proxy.ts, src/lib/tunnel/, runner/src/index.ts).
 const ROUTING_STEPS: RoutingStep[] = [
-  { id: "DNS", name: "Cloudflare DNS & TLS", detail: "Your syncbay.app host or a verified custom domain" },
+  { id: "DNS", name: "Vercel DNS & TLS", detail: "Your syncbay.app host or a verified custom domain" },
   { id: "WAF", name: "Syncbay edge rules", detail: "IP, country and path rules; rate limits" },
   { id: "Canary", name: "Optional canary split", detail: "Weighted, pinned by cookie" },
   { id: "Tunnel", name: "Cloudflare Tunnel", detail: "To the runner host; your app port need not be public" },
@@ -35,13 +35,13 @@ export function GeoLatencyWidget() {
             color: "#38bdf8",
           }}
         >
-          🌐 Cloudflare in Front
+          🌐 Edge Routing
         </div>
         <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight mb-3">
           How a Request Reaches Your App
         </h2>
         <p className="text-sm font-medium" style={{ color: "#94a3b8" }}>
-          The control plane (Vercel dashboard/API, Aurora Serverless v2 data on AWS and EventBridge-to-Lambda jobs) manages deployments and routing records. Customer traffic reaches services through Cloudflare and a Cloudflare Tunnel to the runner host; only healthy versions receive traffic. Runner capacity is separate from the control plane and is currently concentrated in one region.
+          The control plane (Vercel dashboard/API/DNS, Amazon RDS PostgreSQL data on AWS) manages deployments and routing records. Customer traffic reaches services through the Syncbay edge proxy to the runner host; only healthy versions receive traffic. Runner capacity is separate from the control plane and is currently concentrated in one region.
         </p>
       </div>
 

@@ -12,7 +12,7 @@ const sections = [
     items: [
       ["overview", "Overview", "The Syncbay platform model and core concepts"],
       ["quickstart", "Quickstart", "Deploy your first service from GitHub"],
-      ["architecture", "Architecture", "Control plane, runner hosts and Cloudflare"],
+      ["architecture", "Architecture", "Control plane, runner hosts and edge routing"],
     ],
   },
   {
@@ -87,11 +87,11 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
   architecture: {
     eyebrow: "Start here / Concepts",
     title: "How Syncbay is organized",
-    intro: "The control plane (dashboard, API and billing) runs on Vercel, with platform data in Aurora Serverless v2 on AWS; EventBridge Scheduler invokes platform jobs through Lambda every minute (deploys, health, crons) and every 15 minutes (sleep, usage, caps, invoices, retention). Builds, apps and managed databases run on runner hosts — Linux servers running the Syncbay runner daemon. Customer traffic reaches them through Cloudflare and Syncbay's edge proxy.",
+    intro: "The control plane (dashboard, API and billing) runs on Vercel, with platform data in Amazon RDS PostgreSQL on AWS and DNS on Vercel; scheduled platform jobs run every minute (deploys, health, crons) and every 15 minutes (sleep, usage, caps, invoices, retention). Builds, apps and managed databases run on runner hosts — Linux servers (Syncbay-managed EC2 or your own) running the Syncbay runner daemon. Customer traffic reaches them through Syncbay's edge proxy.",
     cards: [
       ["Control plane", "Stores projects, deployments, logs and billing, and sends signed jobs to runners.", "Control-plane-to-runner requests are HMAC-signed with a timestamp and single-use nonce."],
       ["Runner host", "Clones, builds and runs services in Docker containers, and provisions databases next to them.", "Builds run one or two at a time depending on host size; further deploys queue."],
-      ["Edge", "Cloudflare DNS and TLS in front; Syncbay's edge proxy applies WAF rules, rate limits and canary splits before forwarding to the runner.", "Only versions that passed their health check receive traffic."],
+      ["Edge", "Vercel DNS/TLS for syncbay.app hosts; Syncbay's edge proxy applies WAF rules, rate limits and canary splits before forwarding to the runner.", "Only versions that passed their health check receive traffic."],
       ["Isolation", "Each service's containers run on their own Docker network; its databases join only that network.", "Syncbay session cookies are stripped from traffic forwarded to your app."],
       ["Durable deploys", "Deployments are recorded as jobs before they run, so a control-plane restart does not lose them; a recovery sweep settles stuck deployments.", "A deployment that cannot reach a configured runner is refused up front, not failed halfway."],
     ],
@@ -171,7 +171,7 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
   edge: {
     eyebrow: "Platform / Edge",
     title: "Domains & routing",
-    intro: "Every service gets a <service>-<env>.syncbay.app host. Custom domains (Pro plan and higher) are verified through DNS and served through Cloudflare; Syncbay's edge proxy applies WAF rules, rate limits and canary splits before forwarding to the runner.",
+    intro: "Every service gets a <service>-<env>.syncbay.app host. Custom domains (Pro plan and higher) are verified through DNS and served with TLS; Syncbay's edge proxy applies WAF rules, rate limits and canary splits before forwarding to the runner.",
     code: "# records Syncbay asks you to create for app.example.com\nTXT    _syncbay-challenge.app.example.com   syncbay-verification=<token shown in dashboard>\nCNAME  app.example.com                      cname.syncbay.app",
     cards: [
       ["Custom domains", "Create the TXT and CNAME records Syncbay shows you, then verify. The domain moves PENDING → VERIFYING → ACTIVE once both records resolve (apex domains with CNAME flattening are matched by A records).", "A verified domain serves the same live version as the service's own host. DNS errors are shown per record so you can see which one is missing."],
@@ -278,7 +278,7 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
     cards: [
       ["Secrets", "Environment values stay off command lines and out of logs; tokens and URL credentials are redacted from every log line, and secret values are masked in the console and web shell.", "Secret values are never shown again in full after saving."],
       ["Isolation", "Each service's containers run on their own Docker network and its databases join only that network. Repository symlinks are never followed by the runner, and runner credentials are never passed to apps.", "Query Studio reads run in a read-only transaction, with a read-only database role where available."],
-      ["Edge & sessions", "Cloudflare in front, WAF rules and rate limits per service; Syncbay session cookies are stripped from traffic forwarded to your app, so your app never sees a visitor's Syncbay session.", "API tokens are stored hashed, shown once, scoped per workspace, and stop working when revoked or when the account/workspace is suspended."],
+      ["Edge & sessions", "Syncbay edge proxy in front, WAF rules and rate limits per service; Syncbay session cookies are stripped from traffic forwarded to your app, so your app never sees a visitor's Syncbay session.", "API tokens are stored hashed, shown once, scoped per workspace, and stop working when revoked or when the account/workspace is suspended."],
       ["Runner channel", "Control-plane-to-runner requests are HMAC-signed with a timestamp and single-use nonce, so captured requests cannot be replayed.", "Deploys are refused up front when no runner is configured, rather than running somewhere unexpected."],
       ["Abuse", "Report abusive content or services at /report-abuse.", "Reports are reviewed in the staff console; abusive services can be taken down and workspaces suspended."],
     ],
@@ -286,13 +286,13 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
   billing: {
     eyebrow: "Operate / Billing",
     title: "Usage & billing",
-    intro: "Billing is a subscription plan with included credits, plus usage from one rate card (see /pricing) above those credits. Usage is recorded per service for every completed hour and invoiced monthly in USD through Stripe; prepaid credits are applied first. There is no per-seat charge.",
+    intro: "Billing is a subscription plan with included credits, plus usage from one rate card (see /pricing) above those credits. Usage is recorded per service for every completed hour and billed in USD through Polar, our Merchant of Record; prepaid credits are applied first. There is no per-seat charge.",
     cards: [
-      ["Plans & limits", "Free $0 (1 service, 1 member), Hobby $5, Pro $15, Max $50, Team $100 — paid plans include the same amount in monthly credits. Custom domains need Pro or higher; service/member limits are enforced when you create them.", "Paid limits apply while the Stripe subscription is active, trialing or past due; otherwise the workspace falls back to Free limits."],
+      ["Plans & limits", "Free $0 (1 service, 1 member), Hobby $5, Pro $15, Max $50, Team $100 — paid plans include the same amount in monthly credits. Custom domains need Pro or higher; service/member limits are enforced when you create them.", "Paid limits apply while your paid plan is active; otherwise the workspace falls back to Free limits."],
       ["Metered today", "Compute (active vCPU seconds), memory (GiB-hours) and network egress (GB), priced from the rate card on /pricing. Disk, database-storage and bucket-storage rates are published but not metered yet.", "Each invoice line is rounded to whole cents; the same pricing powers invoices, caps and the usage page, so estimates match the bill."],
-      ["Credits & top-ups", "Plan credits land in the workspace credit balance each period; you can also top up prepaid credits ($5–$10,000 per purchase). Credits are granted only once Stripe confirms payment, exactly once per payment.", "Monthly usage invoices apply your credit balance first and charge the remainder to the default card."],
+      ["Credits & top-ups", "Plan credits land in the workspace credit balance each period; you can also top up prepaid credits ($5–$10,000 per purchase). Credits are granted only once Polar confirms payment, exactly once per payment.", "Monthly usage applies your credit balance first; any remainder is billed through Polar."],
       ["Spending cap", "Set a monthly cap per workspace. Owners and admins get an email at 80% of the cap; at 100% running services pause and sleeping services do not wake until the cap is raised.", "A $0 cap allows no paid usage at all. Cap changes are audit-logged."],
-      ["Cards & invoices", "Cards are added through Stripe (SetupIntent); Syncbay stores only the brand, last four digits and expiry — never the card number. Invoices are finalized in Stripe with a hosted invoice/receipt link.", "A card is only needed when you subscribe, add credits or pay an invoice."],
+      ["Checkout & invoices", "Checkout, payment processing, tax and receipts are handled by Polar (polar.sh) as Merchant of Record; Syncbay never sees or stores your full card number.", "Payment is only needed when you subscribe or add credits."],
     ],
   },
   troubleshooting: {

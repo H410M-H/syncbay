@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     template: "%s — Syncbay",
   },
   description:
-    "Deploy GitHub applications with Syncbay: a Vercel-hosted control plane with Aurora data on AWS, plus builds and app runtimes on attached Linux runners. Ship health-checked releases, managed databases, object storage and a web shell.",
+    "Deploy GitHub applications with Syncbay: a Vercel-hosted control plane with platform data in Amazon RDS PostgreSQL on AWS, plus builds and app runtimes on attached Linux runners. Ship health-checked releases, managed databases, object storage and a web shell.",
   keywords: [
     "PaaS",
     "Hybrid PaaS",
@@ -46,9 +46,9 @@ export const metadata: Metadata = {
     "Next.js Hosting",
     "Bring Your Own Server",
     "Vercel",
-    "Amazon Aurora Serverless v2",
-    "Amazon EventBridge Scheduler",
-    "AWS Lambda",
+    "Amazon RDS PostgreSQL",
+    "Amazon EC2",
+    "Polar Billing",
   ],
   authors: [{ name: "MSNS-DEV", url: "https://github.com/MSNS-DEV" }],
   creator: "MSNS-DEV",
@@ -78,14 +78,14 @@ export const metadata: Metadata = {
     url: "https://www.syncbay.app",
     title: "Syncbay — Hybrid PaaS for GitHub Deployments",
     description:
-      "A Vercel-hosted control plane with Aurora data on AWS for deploying GitHub apps to attached Linux runners, with Cloudflare-managed ingress, databases, storage and health-checked releases.",
+      "A Vercel-hosted control plane with Amazon RDS PostgreSQL data on AWS for deploying GitHub apps to attached Linux runners, with databases, R2 storage and health-checked releases.",
     siteName: "Syncbay",
   },
   twitter: {
     card: "summary_large_image",
     title: "Syncbay — Hybrid PaaS for GitHub Deployments",
     description:
-      "Deploy GitHub apps to attached Linux runners. Vercel-hosted control plane, Aurora database on AWS, EventBridge jobs and Cloudflare ingress.",
+      "Deploy GitHub apps to attached Linux runners. Vercel-hosted control plane, Amazon RDS PostgreSQL database on AWS and Linux runner hosts.",
   },
   robots: {
     index: true,
@@ -144,7 +144,7 @@ const jsonLd = {
       "name": "Syncbay",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Linux (runner hosts), web dashboard",
-      "description": "Syncbay is a hybrid PaaS by MSNS-DEV. Its control plane runs on Vercel, with Aurora Serverless v2 data and EventBridge Scheduler to Lambda on AWS; builds and customer applications run on attached Linux runners, with Cloudflare DNS, tunnels and R2 storage.",
+      "description": "Syncbay is a hybrid PaaS by MSNS-DEV. Its control plane and DNS run on Vercel, with platform data in Amazon RDS PostgreSQL on AWS; builds and customer applications run on attached Linux runners (Syncbay-managed EC2 or your own server), with Cloudflare R2 storage. Billing is through Polar as Merchant of Record.",
       "image": "https://www.syncbay.app/og-image.png",
       "screenshot": "https://www.syncbay.app/og-image.png",
       "publisher": { "@id": "https://www.syncbay.app/#organization" },
@@ -156,7 +156,7 @@ const jsonLd = {
         "Managed PostgreSQL (pgvector), Redis/Valkey and MySQL",
         "Cloudflare R2 buckets and persistent volumes",
         "In-browser web shell and read-only-by-default Query Studio",
-        "Custom domains with TLS via Cloudflare, WAF rules, rate limits and canary releases",
+        "Custom domains with TLS, WAF rules, rate limits and canary releases",
         "Usage-based billing with spending caps"
       ]
     }
