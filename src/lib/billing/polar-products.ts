@@ -1,3 +1,5 @@
+import { isPolarEnvironmentConfigured } from "./polar-env";
+
 export type CreditPackKey = "starter_10" | "builder_25" | "scale_100";
 
 export interface CreditPackConfig {
@@ -76,6 +78,7 @@ export function isCreditPackKey(value: unknown): value is CreditPackKey {
 /** Checkout must not accept payment before paid-order webhooks can be verified. */
 function isPackAvailable(pack: CreditPackConfig): boolean {
   return Boolean(
+    isPolarEnvironmentConfigured() &&
     process.env.POLAR_ACCESS_TOKEN?.trim() &&
     process.env.POLAR_WEBHOOK_SECRET?.trim() &&
     process.env[pack.envVar]?.trim()

@@ -54,6 +54,7 @@
     "test:domain-alias": "node node_modules/tsx/dist/cli.mjs tests/verify-domain-alias.ts",
     "test:public-status": "node node_modules/tsx/dist/cli.mjs tests/verify-public-status.ts",
     "test:polar-webhook": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-webhook.ts",
+    "setup:polar-products": "node node_modules/tsx/dist/cli.mjs scripts/setup-polar-products.ts",
     "test:polar-invoices": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-invoice-display.ts",
     "test:github-webhook": "node node_modules/tsx/dist/cli.mjs tests/verify-github-webhook.ts",
     "test:sentry": "node node_modules/tsx/dist/cli.mjs tests/verify-sentry-scrub.ts",

@@ -1,21 +1,29 @@
 /**
  * Server-side plan-limit enforcement. Pricing-page limits are not display-only:
  * service/member/custom-domain creation all check the workspace's effective
- * plan (Free unless a paid Stripe subscription is active/trialing/past_due).
+ * plan (Free unless a paid subscription is active/trialing or a manual
+ * plan applies; past_due stops services immediately — see pricing.ts).
  */
 import { TRPCError } from "@trpc/server";
 import type { PrismaClient } from "@prisma/client";
-import { effectivePlan, limitReached, type SubscriptionPlan } from "./pricing";
+import { limitReached, subscriptionAccess, type SubscriptionPlan } from "./pricing";
 
 type Db = PrismaClient;
 
 export async function workspacePlan(db: Db, workspaceId: string): Promise<SubscriptionPlan> {
   const ws = await db.workspace.findUnique({
     where: { id: workspaceId },
-    select: { subscriptionPlanKey: true, subscriptionStatus: true },
+select: {
+      subscriptionPlanKey: true,
+      subscriptionStatus: true,
+      manualPlanKey: true,
+      manualPlanExpiresAt: true,
+      pastDueSince: true,
+      graceEndsAt: true,
+    },
   });
   if (!ws) throw new TRPCError({ code: "NOT_FOUND", message: "Workspace not found" });
-  return effectivePlan(ws.subscriptionPlanKey, ws.subscriptionStatus);
+  return subscriptionAccess(ws).effectivePlan;
 }
 
 function upgrade(plan: SubscriptionPlan, what: string): TRPCError {
@@ -27,7 +35,7 @@ function upgrade(plan: SubscriptionPlan, what: string): TRPCError {
 
 export async function assertServiceLimit(db: Db, workspaceId: string): Promise<void> {
   const plan = await workspacePlan(db, workspaceId);
-  if (plan.maxServices === -1) return;
+  if (plan.maxServices === null) return;
   const count = await db.service.count({
     where: { deletedAt: null, environment: { project: { deletedAt: null, workspaceId } } },
   });
@@ -36,7 +44,7 @@ export async function assertServiceLimit(db: Db, workspaceId: string): Promise<v
 
 export async function assertMemberLimit(db: Db, workspaceId: string, includePendingInvites = false): Promise<void> {
   const plan = await workspacePlan(db, workspaceId);
-  if (plan.maxMembers === -1) return;
+  if (plan.maxMembers === null) return;
   const [members, invites] = await Promise.all([
     db.workspaceMember.count({ where: { workspaceId } }),
     includePendingInvites

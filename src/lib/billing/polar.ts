@@ -1,4 +1,5 @@
 import { createPolar, type Polar } from "@polar-sh/sdk/2026-10";
+import { parsePolarEnvironment, type PolarEnvironment } from "./polar-env";
 
 const globalForPolar = globalThis as unknown as { polarClient?: Polar };
 
@@ -9,8 +10,15 @@ export class PolarNotConfiguredError extends Error {
   }
 }
 
-export function getPolarEnvironment(): "sandbox" | "production" {
-  return process.env.POLAR_ENV === "sandbox" ? "sandbox" : "production";
+/** Exactly "sandbox" | "production"; anything else fails closed. */
+export function getPolarEnvironment(): PolarEnvironment {
+  const environment = parsePolarEnvironment(process.env.POLAR_ENV);
+  if (!environment) {
+    throw new PolarNotConfiguredError(
+      "POLAR_ENV must be set to exactly \"sandbox\" or \"production\"."
+    );
+  }
+  return environment;
 }
 
 function createPolarClient(): Polar {

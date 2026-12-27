@@ -31,7 +31,7 @@ import {
   cancelSubscription,
   mapStripeSubscriptionStatus,
 } from "@/lib/billing/subscription-engine";
-import { effectivePlan } from "@/lib/billing/pricing";
+import { subscriptionAccess } from "@/lib/billing/pricing";
 import { mergeInvoiceDisplayRows } from "@/lib/billing/invoice-display";
 import {
   CREDIT_PACKS,
@@ -166,9 +166,12 @@ export const billingRouter = createTRPCRouter({
         take: input?.limit ?? 20,
         select: {
           id: true,
+          kind: true,
           polarOrderId: true,
           polarCheckoutId: true,
           packKey: true,
+          planKey: true,
+          billingInterval: true,
           amountCents: true,
           creditsAdded: true,
           status: true,
@@ -178,7 +181,8 @@ export const billingRouter = createTRPCRouter({
 
       return {
         workspaceId: workspace.id,
-        creditBalance: workspace.creditBalance,
+        // creditBalanceCents is canonical; creditBalance kept as a legacy alias.
+        creditBalance: workspace.creditBalanceCents,
         creditBalanceCents: workspace.creditBalanceCents,
         transactions,
       };
@@ -396,16 +400,29 @@ export const billingRouter = createTRPCRouter({
         subscriptionPlanKey: true,
         subscriptionStatus: true,
         subscriptionCurrentPeriodEnd: true,
+        subscriptionInterval: true,
+        subscriptionCancelAtPeriodEnd: true,
+        polarSubscriptionId: true,
         stripeSubscriptionId: true,
+        manualPlanKey: true,
+        manualPlanExpiresAt: true,
+        pastDueSince: true,
+        graceEndsAt: true,
       },
     });
     if (!ws) throw new TRPCError({ code: "NOT_FOUND" });
+    const access = subscriptionAccess(ws);
     return {
-      planKey: effectivePlan(ws.subscriptionPlanKey, ws.subscriptionStatus).key,
-      plan: effectivePlan(ws.subscriptionPlanKey, ws.subscriptionStatus),
+      planKey: access.effectivePlan.key,
+      plan: access.effectivePlan,
+      retainedPlanKey: access.retainedPlanKey,
+      servicesStopped: access.servicesStopped,
+      graceEndsAt: access.graceEndsAt,
       status: ws.subscriptionStatus ?? null,
+      interval: ws.subscriptionInterval ?? null,
+      cancelAtPeriodEnd: ws.subscriptionCancelAtPeriodEnd,
       currentPeriodEnd: ws.subscriptionCurrentPeriodEnd ?? null,
-      hasSubscription: !!ws.stripeSubscriptionId,
+      hasSubscription: !!ws.polarSubscriptionId || !!ws.stripeSubscriptionId,
     };
   }),
 

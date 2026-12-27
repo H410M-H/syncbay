@@ -74,14 +74,14 @@ async function main() {
   // Grant once
   const first = await processPolarOrderPaid(fakeDb, order);
   assert.deepEqual(first, { status: "credited", duplicate: false, credits: 1000 });
-  assert.equal(workspace.creditBalance, 1000);
+  assert.equal(workspace.creditBalance, 0, "legacy mirror untouched; cents canonical");
   assert.equal(workspace.creditBalanceCents, 1000);
   assert.equal(workspace.polarCustomerId, "cust-test-1");
 
   // Duplicate delivery: idempotent, no double grant
   const dup = await processPolarOrderPaid(fakeDb, order);
   assert.deepEqual(dup, { status: "duplicate", duplicate: true });
-  assert.equal(workspace.creditBalance, 1000);
+  assert.equal(workspace.creditBalance, 0, "legacy mirror untouched; cents canonical");
   assert.equal(txs.size, 1);
 
   // Missing workspace / unknown pack ignored without granting
@@ -96,13 +96,13 @@ async function main() {
     })).status,
     "ignored" // pack_key/product mismatch
   );
-  assert.equal(workspace.creditBalance, 1000);
+  assert.equal(workspace.creditBalance, 0, "legacy mirror untouched; cents canonical");
 
   // Refund reverses once; second refund ignored
   assert.equal((await processPolarOrderRefunded(fakeDb, order)).status, "refunded");
-  assert.equal(workspace.creditBalance, 0);
+  assert.equal(workspace.creditBalanceCents, 0);
   assert.equal((await processPolarOrderRefunded(fakeDb, order)).status, "ignored");
-  assert.equal(workspace.creditBalance, 0);
+  assert.equal(workspace.creditBalanceCents, 0);
 
   // --- signature validation (standard-webhooks scheme Polar uses) ---
   const secret = "whsec_" + Buffer.from("test-signing-secret-0123456789").toString("base64");
