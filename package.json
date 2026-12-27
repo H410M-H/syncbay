@@ -60,7 +60,8 @@
     "test:security": "node node_modules/tsx/dist/cli.mjs tests/verify-security-quick-wins.ts",
     "test:truth": "node node_modules/tsx/dist/cli.mjs tests/verify-truth-p0.ts",
     "test:secrets": "node node_modules/tsx/dist/cli.mjs tests/verify-secrets-fail-closed.ts",
-    "test:contract": "node node_modules/tsx/dist/cli.mjs tests/verify-developer-contract.ts"
+    "test:contract": "node node_modules/tsx/dist/cli.mjs tests/verify-developer-contract.ts",
+    "test:migration": "node node_modules/tsx/dist/cli.mjs tests/verify-migration-importers.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"
