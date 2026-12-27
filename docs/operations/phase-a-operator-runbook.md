@@ -394,3 +394,16 @@ is verified end-to-end.
    current Instatus plan supports a custom domain — see
    [`status-and-sentry-phase-a.md`](./status-and-sentry-phase-a.md) §3.
    Not live until DNS + TLS are verified; `/status` code is unchanged.
+
+
+## Live Polar checklist (PR6)
+
+Plan subscriptions (monthly/annual), portal, staff billing and daily
+dunning are code-complete; going live is founder-gated. Follow the
+checklist in [`polar-plan-subscriptions.md`](./polar-plan-subscriptions.md)
+(sandbox proofs first, production smallest-pack purchase + refund before
+any plan sale, IDs/secrets only in Vercel/SSM secure entry) and the
+free-tier scheduling/alarms setup in
+[`aws-free-tier.md`](./aws-free-tier.md) (EventBridge Scheduler + Lambda
+for `/api/cron/dunning`, SSM SecureString for `CRON_SECRET`, Budgets/SNS
+alarms). No step in either document authorises spending by itself.

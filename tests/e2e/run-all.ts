@@ -29,7 +29,6 @@ import "./tier5-next-modules.test";
 import "./tier6-devops-pricing-rbac.test";
 import "./tier-enterprise.test";
 import "./tier7-all-modules-seo-geo-crons-rd.test";
-import "./tier8-card-payments-billing.test";
 import "./tier9-brand-logo-and-seo.test";
 
 // Import Hybrid Compute & Edge Routing test suites (R1–R5, Features 1–18)

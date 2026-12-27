@@ -34,8 +34,10 @@ const SECTIONS: LegalSection[] = [
     body: (
       <>
         <p>
-          Syncbay sells monthly subscription plans (Hobby, Pro, Max, Team, and
-          Enterprise) and one-time prepaid compute credit packs, all billed through Polar,
+          Syncbay sells subscription plans (Hobby, Pro, Max, Team, and
+          Enterprise) billed monthly or annually — annual is ten times the monthly
+          price, two months free, with the full year of included credits granted up
+          front — and one-time prepaid compute credit packs, all billed through Polar,
           purchased from inside your authenticated Syncbay workspace dashboard:
         </p>
         <ul>
@@ -54,8 +56,11 @@ const SECTIONS: LegalSection[] = [
         <p>
           Credit packs are one-time purchases: buying a pack never starts a recurring
           charge. Subscriptions are different: they{" "}
-          <strong>renew automatically each month until cancelled</strong>, and monthly
-          usage not covered by credits is billed through Polar. The rest of this policy explains refunds
+          <strong>renew automatically each billing period (monthly or annual) until
+          cancelled</strong>, and usage not covered by credits is payable through
+          Polar. Saved cards, invoices, plan changes and cancellation live in Manage
+          billing, the Polar customer portal linked from Dashboard → Usage &amp;
+          Billing; Syncbay never stores your card details. The rest of this policy explains refunds
           and cancellation for both.
         </p>
       </>
@@ -68,13 +73,20 @@ const SECTIONS: LegalSection[] = [
       <>
         <p>
           You may cancel a paid subscription at any time in Dashboard → Usage &amp;
-          Billing. Cancellation takes effect at the end of the current billing period:
+          Billing or in Manage billing (the Polar customer portal). Cancellation
+          takes effect at the end of the current billing period:
           you keep your plan&apos;s limits and included credits until then, and you will
           not be charged again unless you resubscribe. We do not refund the current
           period on cancellation except where required by applicable consumer law.
           Cancelling a subscription does not delete your services or data, and deleting
           services or projects does not cancel your subscription. Usage already incurred
-          remains payable after cancellation.
+          remains payable after cancellation. If a renewal payment fails, services are
+          stopped immediately and paid limits no longer apply; we retain your plan for
+          a 10-day grace period with daily email notices to workspace owners and
+          administrators, and updating your payment method in Manage billing within
+          grace restores the same plan. After grace, the workspace is downgraded to
+          the Free plan and services remain paused until you resubscribe or resume
+          what Free allows.
         </p>
       </>
     ),

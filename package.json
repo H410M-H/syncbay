@@ -26,7 +26,7 @@
     "test:observe": "node node_modules/tsx/dist/cli.mjs tests/verify-observability.ts",
     "test:deploy": "node node_modules/tsx/dist/cli.mjs tests/verify-deploy-lifecycle.ts",
     "test:polar-config": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-config.ts",
-    "test:billing": "node node_modules/tsx/dist/cli.mjs tests/verify-billing.ts",
+    "test:billing": "node node_modules/tsx/dist/cli.mjs tests/verify-billing-limits.ts",
     "test:r2": "node node_modules/tsx/dist/cli.mjs tests/verify-r2.ts",
     "test:devops": "node node_modules/tsx/dist/cli.mjs tests/verify-devops.ts",
     "test:query": "node node_modules/tsx/dist/cli.mjs tests/verify-query-studio.ts",
@@ -66,7 +66,8 @@
     "test:contract": "node node_modules/tsx/dist/cli.mjs tests/verify-developer-contract.ts",
     "test:pricing-calculator": "node node_modules/tsx/dist/cli.mjs tests/verify-pricing-calculator.ts",
     "test:migration": "node node_modules/tsx/dist/cli.mjs tests/verify-migration-importers.ts",
-    "test:polar-staff-billing": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-staff-billing.ts"
+    "test:polar-staff-billing": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-staff-billing.ts",
+    "test:polar-dunning": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-dunning.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"

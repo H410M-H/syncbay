@@ -6,9 +6,7 @@ specified in [`docs/strategy/native-services.md`](./docs/strategy/native-service
 
 **Guardrails (standing):** free Vercel/AWS tiers only, no paid resource or
 upgrade without explicit founder approval; merging/production/AWS changes need
-explicit approval for that exact action; billing is **Polar only** (Stripe code
-exists but is unconfigured, its card UI hidden, and is not pursued unless
-restarted); never change the 3D background (`GlobalSpaceBackground`); no
+explicit approval for that exact action; billing is **Polar only** (Stripe code removed; legacy Stripe id columns remain dormant in the schema); never change the 3D background (`GlobalSpaceBackground`); no
 "cheapest / percent-cheaper" claim without evidence.
 
 ## Current state (2026-12-27)
@@ -58,7 +56,7 @@ restarted); never change the 3D background (`GlobalSpaceBackground`); no
 | Deploy core | GitHub push/PR previews, Docker/Nixpacks/native builds, zero-downtime, rollback, stack templates | Build speed, sandbox builds, multi-runner placement |
 | Runner fabric | Webhook driver, signed requests, health monitor + auto-heal, managed Postgres/Redis/MySQL, volumes, web terminal | Queue/pull HA, runner fleet + capacity reporting, SSH build |
 | Domains/edge | Wildcard + custom domains, proxy routing, WAF, canary | Custom-domain TLS without Cloudflare SaaS, tunnel connector |
-| Billing | Polar credits (sandbox proven), usage metering, spending caps, invoices | Live Polar (approval), PKR/local payments, dunning/refunds |
+| Billing | Polar credits + plan subscriptions (monthly/annual, portal, staff billing, dunning; sandbox proven), usage metering, spending caps, invoices | Live Polar (approval), PKR/local payments |
 | Staff/ops | Staff console, audit, moderation, abuse reports | Staff passkeys, abuse signals, CSV exports, margin registry |
 | **Native services** | Interim external accounts (above); building blocks in repo (analytics, telemetry, cache, jobs, health, `/status`, flags) | Phases N0–N7 below |
 | Templates | Stack templates + template manifest in wizard | One public starter repo per landing template, deploy buttons |
@@ -147,4 +145,4 @@ Detail: [`docs/strategy/native-services.md`](./docs/strategy/native-services.md)
 ## Tech debt
 - [ ] React Compiler advisories (`react-hooks/set-state-in-effect`, `preserve-manual-memoization`) downgraded to warnings in `eslint.config.mjs`
 - [ ] Remaining lint warnings (mostly `no-explicit-any`, unused vars)
-- [ ] Stripe code paths dormant while Polar-only; keep card UI hidden while unconfigured
+- [x] Stripe code removed (card UI, payment engine, webhooks); Polar plan UI/staff/dunning shipped (PRs #99-#101); live Polar still founder-gated

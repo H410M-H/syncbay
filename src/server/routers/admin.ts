@@ -92,7 +92,6 @@ function workspaceSearchWhere(q: string | undefined) {
       { id: term },
       { slug: { contains: term.toLowerCase() } },
       { name: { contains: term, mode: "insensitive" as const } },
-      { stripeCustomerId: term },
       { polarCustomerId: term },
       { polarSubscriptionId: term },
       { members: { some: { user: { email: { contains: term.toLowerCase(), mode: "insensitive" as const } } } } },
@@ -274,7 +273,6 @@ export const adminRouter = createTRPCRouter({
           spendingCapCents: true,
           creditBalanceCents: true,
           spendCapReachedAt: true,
-          stripeCustomerId: true,
           subscriptionPlanKey: true,
           subscriptionStatus: true,
           subscriptionInterval: true,
@@ -349,7 +347,7 @@ export const adminRouter = createTRPCRouter({
       const byId = new Map(authors.map((a: any) => [a.id, a]));
       const canSeeBilling = permissionsOf(ctx.staff.role).includes("billing.read");
       const {
-        invoices, creditTransactions, stripeCustomerId, spendingCapCents, creditBalanceCents,
+        invoices, creditTransactions, spendingCapCents, creditBalanceCents,
         spendCapReachedAt, subscriptionPlanKey, subscriptionStatus, subscriptionInterval,
         subscriptionCancelAtPeriodEnd, subscriptionCurrentPeriodEnd, polarCustomerId,
         polarSubscriptionId, manualPlanKey, manualPlanExpiresAt, pastDueSince, graceEndsAt,
@@ -363,7 +361,7 @@ export const adminRouter = createTRPCRouter({
         // Roles without billing.read (moderators) see no billing data at all.
         billing: canSeeBilling
           ? {
-              invoices, creditTransactions, stripeCustomerId, spendingCapCents, creditBalanceCents,
+              invoices, creditTransactions, spendingCapCents, creditBalanceCents,
               spendCapReachedAt, subscriptionPlanKey, subscriptionStatus, subscriptionInterval,
               subscriptionCancelAtPeriodEnd, subscriptionCurrentPeriodEnd, polarCustomerId,
               polarSubscriptionId, manualPlanKey, manualPlanExpiresAt, pastDueSince, graceEndsAt,

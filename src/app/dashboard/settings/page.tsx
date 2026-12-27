@@ -669,9 +669,7 @@ export default function SettingsPage() {
               <span style={{ fontSize: "1.25rem" }}>💳</span>
               <div>
                 <span style={{ fontWeight: 600, fontSize: "0.875rem" }}>
-                  {billingSummary?.defaultCard
-                    ? `${billingSummary.defaultCard.brand.toUpperCase()} ending in •••• ${billingSummary.defaultCard.last4}`
-                    : "No payment card on file"}
+                  Saved cards live in Manage billing (Polar portal)
                 </span>
                 <span style={{ color: "var(--text-muted)", fontSize: "0.8125rem", marginLeft: "8px" }}>
                   · Cloud Balance: ${((billingSummary?.creditBalanceCents ?? 0) / 100).toFixed(2)}
@@ -679,7 +677,7 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
-          <Link href="/dashboard/usage" className="btn btn-secondary btn-sm">Manage Cards, Invoices &amp; Top-Up →</Link>
+          <Link href="/dashboard/usage" className="btn btn-secondary btn-sm">Manage Billing, Invoices &amp; Top-Up →</Link>
         </div>
       </div>
 

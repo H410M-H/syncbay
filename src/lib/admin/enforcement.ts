@@ -89,3 +89,16 @@ export async function setUserSuspended(userId: string, suspended: boolean, reaso
   // Staff access ends with the suspension.
   if (suspended) await client.staffMember.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
 }
+
+/**
+ * Pause every service in a workspace without suspending it (past-due
+ * dunning). Idempotent: already-paused services are stopped again through
+ * the same path, which is a no-op for a sleeping deployment.
+ */
+export async function pauseWorkspaceServices(workspaceId: string, client: Client = db): Promise<EnforcementResult> {
+  const services = await client.service.findMany({
+    where: { deletedAt: null, isPaused: false, environment: { project: { workspaceId } } },
+    select: { id: true },
+  });
+  return pauseServices(client, services.map((svc: { id: string }) => svc.id));
+}

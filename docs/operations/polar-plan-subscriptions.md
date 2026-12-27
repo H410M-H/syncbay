@@ -1,6 +1,12 @@
 # Polar plan subscriptions
 
-Polar is the subscription rail (Stripe subscription code is dormant).
+Polar is the only payment rail. Stripe code (card UI, payment engine,
+webhooks, subscription engine) has been removed; legacy Stripe id
+columns remain in the schema, dormant and unread except by the legacy
+usage-billing adjustment flag, so no migration was needed. The Stripe
+npm packages remain in package.json/package-lock (knip-ignored, imported
+nowhere) until a lockfile regeneration removes them — deleting them from
+package.json alone breaks `npm ci`.
 Plans: Free $0 · Hobby $5/mo · Pro $15/mo · Max $50/mo · Team $100/mo ·
 Enterprise custom (manual, never Polar checkout). Annual = 10x monthly
 (two months free). Included credits equal the price paid (1 credit = 1 cent),
@@ -45,13 +51,29 @@ metadata is never trusted to name a plan. Deliveries are deduplicated by
 webhook-id in `polar_webhook_events`; credit grants are idempotent per
 subscription period in `credit_transactions.idempotencyKey`.
 
-## Failed payments (past_due)
+## Failed payments (past_due) and dunning
 
 Services stop immediately when a subscription goes `past_due`; paid limits
 no longer apply. The paid plan is retained for a 10-day grace
-(`pastDueSince` + 10 days = `graceEndsAt`) with daily notification, so paying
-within grace restores the same plan. After grace the workspace downgrades
-to Free. Cancel-at-period-end keeps the plan until `subscription.revoked`.
+(`pastDueSince` + 10 days = `graceEndsAt`), so paying within grace restores
+the same plan. The dashboard shows a past-due banner with the grace
+deadline and a Manage billing button. Cancel-at-period-end keeps the plan
+until `subscription.revoked`.
+
+Daily dunning (`src/lib/billing/dunning.ts`, `GET /api/cron/dunning`,
+also run from the sweep cron): re-pauses services in past-due workspaces,
+emails owners/admins once per UTC day during grace via the existing
+billing-alert email (`pastDueLastNotifiedAt` marker), and after grace
+downgrades the workspace to Free with a final notice (services stay
+paused). Manual-plan and staff-owned workspaces are skipped. Scheduling:
+EventBridge Scheduler + Lambda, see `aws-free-tier.md`.
+
+Usage invoicing: monthly usage invoices apply credits first; any
+remainder stays OPEN (no card-on-file auto-charge). The legacy
+usage-billing adjustment option flag (`USAGE_BILLING_LEGACY_ADJUSTMENT=1`,
+off by default) records the post-credit remainder for Stripe-era
+workspaces as an adjustment instead of a receivable while old customers
+migrate to Polar.
 
 ## API (billing router)
 
@@ -69,8 +91,15 @@ to Free. Cancel-at-period-end keeps the plan until `subscription.revoked`.
 - `cancelSubscription` / `resumeSubscription` — Polar
   `subscriptions.update(id, { cancel_at_period_end })`; access is kept until
   `subscription.revoked`.
-- Stripe subscription checkout is disabled (`createSubscriptionCheckout`
-  fails closed); remaining Stripe card/top-up code is dormant legacy.
+- Dashboard/pricing UI: monthly/annual toggle, Polar checkout buttons,
+  Manage billing portal entry, cancel/resume, past-due grace banner, and
+  `?plan=&interval=` deep links from pricing into the dashboard.
+- Staff console: `billing.credit.adjust`, `billing.plan.assign`
+  (manual Enterprise/comp assign + revoke) and `billing.refund`
+  (Polar API refund; credit reversal via `order.refunded` webhook)
+  permissions, spend-cap wiring, Polar ids + credit transactions in
+  customer 360, and revenue including Polar plan/top-up/refund rows.
+  Every staff billing action is reason-gated and audited.
 - Staff-owned workspaces (OWNER is an active SUPER_ADMIN/ADMIN StaffMember)
   are unlimited for services/members/custom domains by default
   (`plan-limits.ts`), regardless of the recorded subscription.
@@ -80,14 +109,35 @@ to Free. Cancel-at-period-end keeps the plan until `subscription.revoked`.
 Saved cards live only in the Polar customer portal. Syncbay never stores
 card details for Polar subscriptions.
 
-## Checklist before enabling
+## Live Polar checklist (founder-gated; no step runs itself)
 
-- [ ] Sandbox: run setup script, set all 8 plan IDs + 3 pack IDs in Preview.
-- [ ] Sandbox checkout for one monthly and one annual plan (via createPlanCheckout); credits granted
-      once; redelivery does not double-grant; cancel-at-period-end keeps
-      access until revoked; failed payment -> past_due state.
-- [ ] Production: explicit founder approval, production org/products/
-      webhook, smallest-pack live purchase + refund proof first.
+Sandbox first, production only with explicit founder approval recorded.
+Never paste product IDs, tokens or webhook secrets into chat, PRs or
+screenshots — set them in Vercel/SSM secure entry only.
+
+- [ ] Sandbox: run setup script, set all 8 plan IDs + 3 pack IDs in Preview
+      (`POLAR_ENV=sandbox`, sandbox token + webhook secret).
+- [ ] Sandbox monthly plan checkout: credits granted once, redelivery does
+      not double-grant, portal opens (Manage billing), cancel-at-period-end
+      keeps access until revoked, resume works.
+- [ ] Sandbox annual plan checkout via `?plan=&interval=annual` deep link:
+      full-year credits granted once.
+- [ ] Sandbox failed payment -> `past_due`: banner + grace deadline shown,
+      services stopped, dunning cron notifies once/day, paying in portal
+      restores the plan; let a second workspace pass grace and confirm
+      downgrade to Free.
+- [ ] Sandbox staff actions: credit adjust, manual Enterprise assign/revoke,
+      spend cap, and a Polar refund from the staff console (credits reverse
+      on the webhook, audit rows present).
+- [ ] Production: founder approval; production org, 8 plan + 3 pack
+      products, webhook endpoint + events (above), `POLAR_ENV=production`
+      and IDs set in Vercel Production only.
+- [ ] Production smallest-pack live purchase + refund proof first, then one
+      monthly plan purchase + cancel; verify credits, portal, revenue split
+      in the staff console, and Budgets/SNS alarms (aws-free-tier.md).
+- [ ] Daily dunning schedule live (EventBridge Scheduler -> Lambda ->
+      `/api/cron/dunning`, secret in SSM SecureString) and a manual invoke
+      verified.
 
 Refund handling: `order.refunded` reverses credits proportionally to the
 cumulative refunded amount (partial refunds included), floors the balance
