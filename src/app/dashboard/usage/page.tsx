@@ -351,8 +351,8 @@ export default function UsagePage() {
               Current: <strong>{subscription?.plan?.name ?? "Free"}</strong>
               {subscription?.status ? ` (${subscription.status})` : ""}
               {subscription?.currentPeriodEnd ? ` · renews/ends ${new Date(subscription.currentPeriodEnd).toLocaleDateString()}` : ""}
-              {" "}· Limits: {subscription?.plan?.maxServices === -1 ? "unlimited" : subscription?.plan?.maxServices ?? 1} services,{" "}
-              {subscription?.plan?.maxMembers === -1 ? "unlimited" : subscription?.plan?.maxMembers ?? 1} members,{" "}
+              {" "}· Limits: {subscription?.plan?.maxServices === null ? "unlimited" : subscription?.plan?.maxServices ?? 1} services,{" "}
+              {subscription?.plan?.maxMembers === null ? "unlimited" : subscription?.plan?.maxMembers ?? 1} members,{" "}
               custom domains {subscription?.plan?.customDomains ? "included" : "not included"}.
             </p>
           </div>
@@ -371,11 +371,11 @@ export default function UsagePage() {
               <div key={plan.key} style={{ padding: "16px", borderRadius: "var(--radius-md)", border: isCurrent ? "1.5px solid var(--brand-primary)" : "1px solid var(--border-subtle)", background: "rgba(15,15,31,0.14)" }}>
                 <div style={{ fontWeight: 700 }}>{plan.name}{plan.badge ? ` · ${plan.badge}` : ""}</div>
                 <div style={{ fontSize: "1.4rem", fontWeight: 800, margin: "6px 0" }}>
-                  {plan.monthlyPriceCents === 0 ? "Free" : plan.monthlyPriceCents === -1 ? "Custom" : `$${plan.monthlyPriceCents / 100}/mo`}
+                  {plan.monthlyPriceCents === null ? "Custom" : plan.monthlyPriceCents === 0 ? "Free" : `$${plan.monthlyPriceCents / 100}/mo`}
                 </div>
                 <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", lineHeight: 1.6 }}>
-                  {plan.includedCreditsCents === -1 ? "Unlimited credits" : `$${plan.includedCreditsCents / 100} credits/mo`}<br />
-                  {plan.maxServices === -1 ? "Unlimited services" : `${plan.maxServices} services`} · {plan.maxMembers === -1 ? "unlimited members" : `${plan.maxMembers} member${plan.maxMembers > 1 ? "s" : ""}`}<br />
+                  {plan.includedCreditsCents === null ? "Custom credits" : `$${plan.includedCreditsCents / 100} credits/mo`}{plan.annualPriceCents ? ` · $${plan.annualPriceCents / 100}/yr` : ""}<br />
+                  {plan.maxServices === null ? "Unlimited services" : `${plan.maxServices} services`} · {plan.maxMembers === null ? "unlimited members" : `${plan.maxMembers} member${plan.maxMembers > 1 ? "s" : ""}`}<br />
                   Custom domains: {plan.customDomains ? "yes" : "no"} · {plan.supportLevel}
                 </div>
                 {plan.key === "enterprise" ? (

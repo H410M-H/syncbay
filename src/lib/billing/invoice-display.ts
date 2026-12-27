@@ -11,8 +11,10 @@ export interface InvoiceLike {
 }
 export interface CreditTransactionLike {
   id: string;
-  polarOrderId: string;
-  packKey: string;
+  kind?: string | null;
+  polarOrderId: string | null;
+  packKey: string | null;
+  planKey?: string | null;
   amountCents: number;
   creditsAdded: number;
   status: string;
@@ -25,7 +27,10 @@ export function polarTransactionToInvoiceRow(tx: CreditTransactionLike) {
     id: tx.id,
     kind: "TOP_UP" as const,
     source: "POLAR" as const,
-    description: `Polar credit top-up — ${tx.creditsAdded.toLocaleString()} credits (${tx.packKey})`,
+    description:
+      tx.kind === "PLAN_INCLUDED"
+        ? `Plan included credits — ${tx.creditsAdded.toLocaleString()} credits (${tx.planKey ?? "plan"})`
+        : `Polar credit top-up — ${tx.creditsAdded.toLocaleString()} credits (${tx.packKey ?? "pack"})`,
     polarOrderId: tx.polarOrderId,
     creditsAdded: tx.creditsAdded,
     amountCents: tx.amountCents,

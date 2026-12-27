@@ -45,7 +45,7 @@ async function claimEvent(db: Db, event: Stripe.Event): Promise<"claimed" | "dup
 
 /**
  * Grants a plan's included monthly credits once per subscription period.
- * Idempotent: the CreditTransaction unique key encodes subscription + period
+ * Idempotent: the CreditTransaction idempotencyKey encodes subscription + period
  * end, so checkout/updated redeliveries cannot double-grant. 1 credit = 1 cent.
  */
 export async function grantIncludedCredits(
@@ -56,26 +56,29 @@ export async function grantIncludedCredits(
   periodEnd: Date | null
 ): Promise<boolean> {
   const plan = getSubscriptionPlan(planKey);
-  if (plan.includedCreditsCents <= 0 || !periodEnd) return false;
+  if (!plan.includedCreditsCents || plan.includedCreditsCents <= 0 || !periodEnd) return false;
   const key = `stripe-subscription:${stripeSubscriptionId}:${periodEnd.toISOString()}`;
   try {
     await db.$transaction(async (tx) => {
       await tx.creditTransaction.create({
         data: {
           workspaceId,
-          polarOrderId: key,
-          packKey: `plan_${plan.key}`,
-          amountCents: plan.monthlyPriceCents,
+          kind: "PLAN_INCLUDED",
+          idempotencyKey: key,
+          polarOrderId: null,
+          packKey: null,
+          planKey: plan.key,
+          billingInterval: "monthly",
+          periodEnd,
+          amountCents: plan.monthlyPriceCents ?? plan.includedCreditsCents,
           creditsAdded: plan.includedCreditsCents,
           status: "COMPLETED",
         },
       });
       await tx.workspace.update({
         where: { id: workspaceId },
-        data: {
-          creditBalance: { increment: plan.includedCreditsCents },
-          creditBalanceCents: { increment: plan.includedCreditsCents },
-        },
+        // creditBalanceCents is canonical; creditBalance is a legacy mirror.
+        data: { creditBalanceCents: { increment: plan.includedCreditsCents } },
       });
     });
     return true;

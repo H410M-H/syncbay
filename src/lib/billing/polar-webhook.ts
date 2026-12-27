@@ -76,6 +76,8 @@ export async function processPolarOrderPaid(
       data: {
         workspaceId,
         userId,
+        kind: "TOPUP",
+        idempotencyKey: `polar-order:${order.id}`,
         polarOrderId: order.id,
         polarCheckoutId: order.checkout_id ?? null,
         packKey: pack.key,
@@ -87,7 +89,7 @@ export async function processPolarOrderPaid(
     await tx.workspace.update({
       where: { id: workspaceId },
       data: {
-        creditBalance: { increment: pack.totalCredits },
+        // creditBalanceCents is canonical; creditBalance is a legacy mirror.
         creditBalanceCents: { increment: pack.totalCredits },
         ...(order.customer_id && !workspace.polarCustomerId
           ? { polarCustomerId: order.customer_id }
@@ -116,10 +118,7 @@ export async function processPolarOrderRefunded(
     });
     await tx.workspace.update({
       where: { id: existing.workspaceId },
-      data: {
-        creditBalance: { decrement: existing.creditsAdded },
-        creditBalanceCents: { decrement: existing.creditsAdded },
-      },
+      data: { creditBalanceCents: { decrement: existing.creditsAdded } },
     });
     return { status: "refunded" } as const;
   });
