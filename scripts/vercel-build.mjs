@@ -11,6 +11,7 @@
  * Connection strings are never printed.
  */
 import { spawnSync } from "node:child_process";
+import { rmSync } from "node:fs";
 
 const PRISMA = ["node_modules/prisma/build/index.js"];
 const NEXT = ["node_modules/next/dist/bin/next", "build"];
@@ -105,6 +106,16 @@ if (decision.fatal) {
 }
 if (decision.ok) migrate();
 else console.log(`\n[vercel-build] Skipping database migrations: ${decision.why}`);
+
+step("clear restored webpack cache");
+// Vercel restores .next/cache from a previous deployment. That restored
+// cache is poisoned for this app: cache-restored builds fail collecting
+// page data for /api/trpc/[trpc] ("(0 , g.patchFetch) is not a function")
+// while identical commits succeed with the cache skipped. Delete it so
+// every Vercel build compiles clean (next.config.ts also disables the
+// webpack filesystem cache in production). node_modules caching, which
+// only speeds up install, is untouched.
+rmSync(".next/cache", { recursive: true, force: true });
 
 step("next build");
 process.exit(run(NEXT).code);

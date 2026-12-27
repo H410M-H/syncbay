@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { scrubSentryEvent, sentryOptions } from "../src/lib/sentry-scrub";
 const event = scrubSentryEvent({
   message: "failed for user@example.com Bearer abc.def Forwarded: for=203.0.113.7;proto=https x-vercel-proxied-for: 203.0.113.7 server_name=iad1-instance-9",
@@ -28,4 +29,16 @@ assert.equal(sentryOptions(undefined).enabled, false);
 assert.equal(sentryOptions("https://example.invalid/1").sendDefaultPii, false);
 assert.equal(sentryOptions("https://example.invalid/1").tracesSampleRate, 0);
 assert.equal(typeof sentryOptions("https://example.invalid/1").beforeSend, "function");
+// Regression guard for the Vercel patchFetch build failure: Sentry
+// build-time auto-instrumentation stays off (error capture runs via
+// onRequestError + manual captureException, traces are sampled at 0),
+// production webpack filesystem cache stays off, and the Vercel build
+// clears any restored .next/cache before compiling.
+const nextConfig = readFileSync(new URL("../next.config.ts", import.meta.url), "utf8");
+for (const flag of ["autoInstrumentServerFunctions", "autoInstrumentMiddleware", "autoInstrumentAppDirectory"]) {
+  assert(nextConfig.includes(`${flag}: false`), `${flag} must stay false`);
+}
+assert(nextConfig.includes("config.cache = false"), "production webpack cache must stay disabled");
+const vercelBuild = readFileSync(new URL("../scripts/vercel-build.mjs", import.meta.url), "utf8");
+assert(vercelBuild.includes('rmSync(".next/cache"'), "vercel-build must clear restored .next/cache");
 console.log("sentry scrub ok");
