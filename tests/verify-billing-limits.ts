@@ -1,7 +1,7 @@
 /** Pure billing-limit regressions: no DB, network, or payment provider calls. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { effectivePlan, getSubscriptionPlan, limitReached, planIncludedCreditsCents, planPriceCents, subscriptionAccess } from "../src/lib/billing/pricing";
+import { effectivePlan, getSubscriptionPlan, limitReached, isBillingInterval, isPaidPlanKey, planIncludedCreditsCents, planPriceCents, subscriptionAccess } from "../src/lib/billing/pricing";
 import { withCheckoutSessionId } from "../src/lib/billing/subscription-engine";
 
 // Default / unknown plan is Free, never Hobby.
@@ -35,6 +35,8 @@ assert.equal(enterprise.annualPriceCents, null);
 assert.equal(enterprise.includedCreditsCents, null);
 assert.equal(enterprise.maxServices, null);
 assert.equal(effectivePlan("enterprise", null).key, "enterprise");
+assert.ok(isPaidPlanKey("pro") && !isPaidPlanKey("enterprise") && !isPaidPlanKey("free"));
+assert.ok(isBillingInterval("annual") && isBillingInterval("monthly") && !isBillingInterval("yearly"));
 // past_due grace: retained plan, stopped services, downgrade due after 10 days.
 const pastDueSince = new Date("2026-12-01T00:00:00Z");
 const inGrace = subscriptionAccess(
