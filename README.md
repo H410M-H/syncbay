@@ -137,7 +137,7 @@ Production deploys migrate automatically. The Vercel build command (`npm run ver
 | `RUNNER_DRIVER` | optional | `webhook`, `ssh`, `queue`, `local` or `mock` |
 | `RUNNER_URL` / `RUNNER_SECRET` | for remote compute | Runner daemon endpoint and HMAC secret |
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | interim/optional | Free Upstash account exists as backup; native Cache (Redis REST) is Phase E — see native-services plan |
-| `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN` | interim/optional | Sentry SDK merged (PR #69), DSN wired in Vercel Production+Preview, PII-scrubbed (incl. `Forwarded`/`X-Forwarded-For` client IPs), empty disables; native Errors is Phase C |
+| `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN` | interim/optional | Sentry SDK merged (PR #69), DSN wired in Vercel Production+Preview, PII-scrubbed (incl. `Forwarded`/`X-Forwarded-For`/`X-Vercel-Proxied-For` client IPs, `X-Vercel-Ip-*` geo, `ip`/`geo`/`server_name`), empty disables; native Errors is Phase C |
 | `NEXT_PUBLIC_POSTHOG_KEY` / `AXIOM_TOKEN` / `INNGEST_EVENT_KEY` / `INNGEST_SIGNING_KEY` | interim/optional | Free backup accounts only; native Pulse/Logs/Workflows are Phases D–F. Values only via Vercel env, never in code/chat |
 | `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ZONE_ID` / `CLOUDFLARE_TUNNEL_ID` | optional | Cloudflare API for R2 buckets and tunnel/custom-hostname features where configured; DNS and edge routing are on Vercel |
 | `VAR_ENCRYPTION_KEY` | yes (production) | 64-hex AES key for secret env values at rest; set in Vercel Production+Preview 2026-12-27, secret writes fail loudly if missing |

@@ -56,7 +56,9 @@ the DSN.
 3. Record the HTTP status, `eventId`, and the time you fired it.
 4. In Sentry, open the `syncbay` project, environment `production`, and
    search `syncbay_test:sentry-ingestion` (or paste the event id). Confirm
-   the event arrived at that time and contains no user/email/cookie data.
+   the event arrived at that time and contains no user/email/cookie data,
+   no client IP (`Forwarded`/`X-Forwarded-For`/`X-Vercel-Proxied-For`),
+   no `X-Vercel-Ip-*` geo headers or `geo`, and no `server_name`.
    Then resolve/ignore that issue so it does not pollute triage.
 5. Optionally repeat once against a Preview deployment to prove the Preview
    DSN separately; note which environment each event id came from.

@@ -379,7 +379,7 @@ quadrantChart
 | Recovery from control-plane restarts | no lost deploys | Met (job rows and cron recovery) |
 | Accessibility | WCAG 2.2 AA on the dashboard | Not audited |
 | Native ingest (v1.6) | Quota + hard cap default ON, 50/80/100% warnings, **never silent-drop** (paused state visible + emailed) | Required from N0; interim vendors may drop at cap — native must not |
-| Native privacy (v1.6) | PII/secret scrub at ingest, cookieless analytics default, export + delete per tenant | Sentry interim SDK already scrubs (PR #69, incl. `Forwarded`/`X-Forwarded-For` client IPs); no payment data in analytics/logs ever |
+| Native privacy (v1.6) | PII/secret scrub at ingest, cookieless analytics default, export + delete per tenant | Sentry interim SDK already scrubs (PR #69, incl. `Forwarded`/`X-Forwarded-For`/`X-Vercel-Proxied-For` client IPs, `X-Vercel-Ip-*` geo, `ip`/`geo`/`server_name`); no payment data in analytics/logs ever |
 | Cost guardrail (v1.6) | Free Vercel/AWS tiers only; no paid resource without explicit approval | Standing rule; `SyncbayFreeGuardrails` deployed 2026-12-27 (budgets $1/$5/$20, anomaly, CloudTrail, Access Analyzer, DynamoDB cache, alarms); RDS storage is first cost driver — tight retention defaults |
 
 ## 12. Roadmap
