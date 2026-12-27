@@ -18,7 +18,7 @@ let status = buildPublicStatus(base, now);
 assert.equal(status.overall, "operational");
 assert.equal(byId(status, "managed-databases").state, "not_monitored");
 assert.equal(byId(status, "scheduled-jobs").state, "not_monitored");
-assert.equal(byId(status, "cloudflare-edge").state, "not_monitored");
+assert.equal(byId(status, "vercel-edge").state, "not_monitored");
 // Interim external status page is exposed honestly, as a link only.
 assert.equal(EXTERNAL_STATUS_URL, "https://syncbay.instatus.com");
 assert.equal(status.externalStatusUrl, EXTERNAL_STATUS_URL);

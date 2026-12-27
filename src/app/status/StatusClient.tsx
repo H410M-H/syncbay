@@ -170,16 +170,16 @@ export function StatusPageClient() {
                       </div>
                       <p className="text-sm text-slate-400 mt-1 leading-relaxed">
                         {component.detail}
-                        {component.id === "cloudflare-edge" && (
+                        {component.id === "vercel-edge" && (
                           <>
                             {" "}
                             <a
-                              href="https://www.cloudflarestatus.com"
+                              href="https://www.vercel-status.com"
                               target="_blank"
                               rel="noreferrer"
                               className="underline hover:text-white"
                             >
-                              cloudflarestatus.com
+                              vercel-status.com
                             </a>
                           </>
                         )}

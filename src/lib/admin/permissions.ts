@@ -16,8 +16,6 @@ const MATRIX = {
   "admin.access": { SUPER_ADMIN: "allow", ADMIN: "allow", SUPPORT: "allow", MODERATOR: "allow", BILLING: "allow", VIEWER: "allow" },
   "ops.read": { SUPER_ADMIN: "allow", ADMIN: "allow", SUPPORT: "allow", MODERATOR: "allow", BILLING: "allow", VIEWER: "allow" },
   "ops.revenue.read": { SUPER_ADMIN: "allow", ADMIN: "allow", BILLING: "allow", VIEWER: "allow" },
-  // Staff-triggered Sentry ingestion test event; reason required and audited.
-  "ops.sentry_test": { SUPER_ADMIN: "reason", ADMIN: "reason" },
   "workspace.read": { SUPER_ADMIN: "allow", ADMIN: "allow", SUPPORT: "allow", MODERATOR: "allow", BILLING: "allow", VIEWER: "allow" },
   "workspace.note.write": { SUPER_ADMIN: "allow", ADMIN: "allow", SUPPORT: "allow", MODERATOR: "allow", BILLING: "allow" },
   "workspace.tags.write": { SUPER_ADMIN: "allow", ADMIN: "allow", SUPPORT: "allow", BILLING: "allow" },

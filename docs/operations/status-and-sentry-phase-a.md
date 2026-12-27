@@ -1,7 +1,8 @@
 # Phase A — Sentry ingestion proof + Instatus / status verification
 
 Status as of this runbook: **neither item is verified yet.** The Sentry SDK is
-merged (PR #69) and the DSN is wired in Vercel Production + Preview (PR #80),
+merged (PR #69), the DSN is wired in Vercel Production + Preview (PR #80), and a
+guarded test trigger landed in PR #83,
 but no test event has been confirmed in Sentry. The Instatus page is live at
 `syncbay.instatus.com`, but its health monitor target has not been verified,
 and `status.syncbay.app` is undecided. This runbook is the exact operator
@@ -10,49 +11,48 @@ in "Completion criteria" — not on the basis of this document.
 
 What the code now provides:
 
-- `admin.sentryTestEvent` — a staff-only tRPC mutation that captures one
-  tagged test exception, only when explicitly invoked (below). There is
-  deliberately **no public error-trigger endpoint**.
+- `POST /api/internal/sentry-test` (PR #83) — captures one tagged test
+  exception, only for a SUPER_ADMIN session or `CRON_SECRET` bearer token.
+  There is deliberately **no public error-trigger endpoint**.
 - `GET /api/status` includes `externalStatusUrl`
   (`https://syncbay.instatus.com`), and `/status` links to that external page,
   including in its load-error state.
 
 ## 1. Sentry ingestion check
 
-### Who can trigger it
+### The guarded trigger (PR #83)
 
-`staffProcedure("ops.sentry_test")`: SUPER_ADMIN and ADMIN only, a written
-reason (≥ 8 characters) is required, non-staff get NOT_FOUND, other staff
-roles get FORBIDDEN, and every invocation writes a staff audit row
-(`ops.sentry_test`, with the returned event id). The event is tagged
-`syncbay_test=sentry-ingestion`, `source=admin.sentryTestEvent`, message
-"Syncbay Sentry ingestion test (staff-triggered)", and passes through the
-same scrubbing (`src/lib/sentry-scrub.ts`, `sendDefaultPii: false`) as real
-errors. The handler flushes (`Sentry.flush(2000)`) before responding so a
-serverless freeze cannot lose it, and returns
-`{ eventId, dsnConfigured, flushed, triggeredAt }` — never the DSN.
+`POST /api/internal/sentry-test` — authorized only by a `CRON_SECRET` bearer
+token or a SUPER_ADMIN session; unauthenticated calls get 401 and capture
+nothing, and there is deliberately no public error-trigger endpoint. If
+`SENTRY_DSN` is unset in that environment it returns 503 and captures
+nothing. Otherwise it captures one exception, message "Syncbay Sentry test
+error (guarded trigger, safe to resolve)", tag
+`syncbay_test=sentry-ingestion`, through the normal scrubbed pipeline
+(`src/lib/sentry-scrub.ts`, `sendDefaultPii: false`), flushes
+(`Sentry.flush(5000)`), and returns `{ ok: true, eventId, note }` — never
+the DSN.
 
 ### Operator steps (production)
 
-1. Sign in to `https://www.syncbay.app` as a SUPER_ADMIN/ADMIN staff account.
+1. Sign in to `https://www.syncbay.app` as a SUPER_ADMIN staff account.
 2. In that tab's browser console, run exactly one invocation:
 
    ```js
-   await fetch("/api/trpc/admin.sentryTestEvent", {
+   await fetch("/api/internal/sentry-test", {
      method: "POST",
-     headers: { "content-type": "application/json" },
      credentials: "same-origin",
-     body: JSON.stringify({ json: { reason: "Phase A Sentry ingestion proof" } }),
-   }).then((r) => r.json());
+   }).then(async (r) => ({ status: r.status, body: await r.json() }));
    ```
 
-3. Record `eventId`, `dsnConfigured`, `flushed`, `triggeredAt` from the
-   response (`result.data.json`).
+   (Alternative, from an operator terminal that already holds the secret:
+   `curl -X POST https://www.syncbay.app/api/internal/sentry-test -H "Authorization: Bearer $CRON_SECRET"` —
+   never paste the secret value into chat, docs, or a commit.)
+3. Record the HTTP status, `eventId`, and the time you fired it.
 4. In Sentry, open the `syncbay` project, environment `production`, and
    search `syncbay_test:sentry-ingestion` (or paste the event id). Confirm
-   the event arrived, its timestamp matches `triggeredAt`, and it contains no
-   user/email/cookie data. Then resolve/ignore that issue so it does not
-   pollute triage.
+   the event arrived at that time and contains no user/email/cookie data.
+   Then resolve/ignore that issue so it does not pollute triage.
 5. Optionally repeat once against a Preview deployment to prove the Preview
    DSN separately; note which environment each event id came from.
 
@@ -60,14 +60,13 @@ serverless freeze cannot lose it, and returns
 
 | Result | Meaning | Next step |
 | --- | --- | --- |
-| `eventId` set, `flushed: true`, event found in Sentry | Ingestion proven for that environment | Record evidence, tick ROADMAP |
-| `eventId: null`, `dsnConfigured: false` | No `SENTRY_DSN`/`NEXT_PUBLIC_SENTRY_DSN` in that environment, SDK disabled | Set the env var in Vercel (names only here; value via Vercel UI), redeploy, retry |
-| `eventId: null`, `dsnConfigured: true` | Event dropped before send | Check the deployment's function logs around `triggeredAt`; retry once |
-| `eventId` set but nothing in Sentry after ~5 min | Likely wrong project/environment filter, or DSN points at another project | Re-check Sentry project + environment filters first, then the Vercel env values in the Vercel UI (never paste them into chat/docs) |
-| `flushed: false` | Flush timed out; delivery unproven even if an id was returned | Retry; only the Sentry-side sighting counts as proof |
+| 200 + `eventId`, event found in Sentry | Ingestion proven for that environment | Record evidence, tick ROADMAP |
+| 401 | Not a SUPER_ADMIN session / wrong bearer token | Sign in as SUPER_ADMIN (or check the operator-held secret); nothing was captured |
+| 503 | `SENTRY_DSN` unset in that environment, Sentry disabled | Set it in Vercel (value via Vercel UI only), redeploy, retry |
+| 200 + `eventId` but nothing in Sentry after ~5 min | Likely wrong project/environment filter, or DSN points at another project | Re-check Sentry project + environment filters first, then the Vercel env values in the Vercel UI (never paste them into chat/docs) |
 
-Do not create a public `/api/sentry-test`-style route to make this easier:
-anyone could then flood the Sentry quota and fabricate error signal.
+Do not add a public error-trigger route to make this easier: anyone could
+then flood the Sentry quota and fabricate error signal.
 
 ## 2. Instatus monitor verification
 

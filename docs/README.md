@@ -12,7 +12,7 @@ state, phases, modules); [`../PROJECT.md`](../PROJECT.md) is the architecture;
 
 ## Operations
 - [`vercel-env-checklist.md`](./vercel-env-checklist.md) — production env names + exact non-secret values (names only, never values)
-- [`operations/status-and-sentry-phase-a.md`](./operations/status-and-sentry-phase-a.md) — Phase A: Sentry ingestion proof (staff trigger) + Instatus/status verification runbook
+- [`operations/status-and-sentry-phase-a.md`](./operations/status-and-sentry-phase-a.md) — Phase A: Sentry ingestion proof (guarded trigger) + Instatus/status verification runbook
 - [`operations/polar-sandbox-billing.md`](./operations/polar-sandbox-billing.md) — Polar sandbox proof + live-readiness gate
 - [`operations/polar-credits.md`](./operations/polar-credits.md) — credit-pack checkout configuration
 - [`operations/build-performance.md`](./operations/build-performance.md) — build speed
@@ -30,4 +30,5 @@ state, phases, modules); [`../PROJECT.md`](../PROJECT.md) is the architecture;
 Free Vercel/AWS only (no paid resource without explicit approval) · Polar only
 for billing (Stripe dormant/hidden) · never change the 3D background · no
 cheapest claim without evidence · secrets only via Vercel/AWS secure env entry,
-never in docs, chat or commits · update docs/ROADMAP/PRD/README after each work ends.
+never in docs, chat or commits · update docs/ROADMAP/PRD/README after each work ends ·
+request path is Vercel DNS/edge proxy → EC2 runner; Cloudflare = R2/tunnel only where configured.
