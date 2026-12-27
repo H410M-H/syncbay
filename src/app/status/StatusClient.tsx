@@ -74,7 +74,7 @@ export function StatusPageClient() {
   const bannerStyle = banner ? STATE_STYLE[banner.state] : null;
 
   return (
-    <main className="min-h-screen text-gray-100" style={{ background: "#050510" }}>
+    <main className="min-h-screen text-gray-100" style={{ background: "transparent" }}>
       <LandingNav />
 
       <div className="max-w-3xl mx-auto px-4 py-14">
@@ -97,7 +97,7 @@ export function StatusPageClient() {
           {!data && !loadError && (
             <div
               className="rounded-xl px-6 py-5 text-slate-400 animate-pulse"
-              style={{ background: "rgba(18,18,36,0.7)", border: "1px solid rgba(6,182,212,0.25)" }}
+              style={{ background: "rgba(18, 18, 36, 0.14)", border: "1px solid rgba(6,182,212,0.25)" }}
             >
               Loading status…
             </div>
@@ -139,7 +139,7 @@ export function StatusPageClient() {
 
               <div
                 className="rounded-xl overflow-hidden"
-                style={{ background: "rgba(18,18,36,0.7)", border: "1px solid rgba(6,182,212,0.25)" }}
+                style={{ background: "rgba(18, 18, 36, 0.14)", border: "1px solid rgba(6,182,212,0.25)" }}
               >
                 {data.components.map((component, i) => {
                   const style = STATE_STYLE[component.state];
@@ -184,7 +184,7 @@ export function StatusPageClient() {
 
           <section
             className="rounded-xl px-6 py-5"
-            style={{ background: "rgba(18,18,36,0.7)", border: "1px solid rgba(6,182,212,0.25)" }}
+            style={{ background: "rgba(18, 18, 36, 0.14)", border: "1px solid rgba(6,182,212,0.25)" }}
           >
             <h2 className="font-semibold text-lg mb-2">What this page does and doesn&apos;t show</h2>
             <p className="text-sm text-slate-400 leading-relaxed">

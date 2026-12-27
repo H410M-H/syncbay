@@ -98,7 +98,7 @@ export function CliManifestShowcase() {
         <div
           className="rounded-3xl p-6 sm:p-10 font-mono relative overflow-hidden"
           style={{
-            background: "rgba(8, 8, 18, 0.95)",
+            background: "rgba(8, 8, 18, 0.14)",
             border: "1px solid rgba(6, 182, 212, 0.35)",
             boxShadow: "0 30px 80px -20px rgba(0,0,0,0.9), 0 0 40px rgba(6,182,212,0.15)",
           }}
@@ -169,7 +169,7 @@ export function CliManifestShowcase() {
           <div
             className="p-5 rounded-2xl overflow-x-auto text-xs sm:text-sm leading-relaxed"
             style={{
-              background: "rgba(4, 4, 10, 0.8)",
+              background: "rgba(4, 4, 10, 0.14)",
               border: "1px solid rgba(255, 255, 255, 0.05)",
               color: "#e2e8f0",
             }}

@@ -42,7 +42,7 @@ export function LandingFaq() {
               key={faq.question}
               className="rounded-2xl transition-all duration-200 overflow-hidden"
               style={{
-                background: isOpen ? "rgba(18, 18, 36, 0.85)" : "rgba(12, 12, 24, 0.6)",
+                background: isOpen ? "rgba(18, 18, 36, 0.14)" : "rgba(12, 12, 24, 0.14)",
                 border: isOpen ? "1px solid rgba(6, 182, 212, 0.4)" : "1px solid rgba(255, 255, 255, 0.06)",
                 boxShadow: isOpen ? "0 10px 30px rgba(6, 182, 212, 0.15)" : "none",
               }}
