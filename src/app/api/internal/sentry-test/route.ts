@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { authOptions } from "@/lib/auth";
 import { isAuthorizedCronRequest } from "@/lib/crons/cron-auth";
 import { getStaffIdentity } from "@/lib/admin/staff";
+import { flushSentry } from "@/lib/sentry-flush";
 
 export const dynamic = "force-dynamic";
 
@@ -35,9 +36,18 @@ export async function POST(req: Request) {
     new Error("Syncbay Sentry test error (guarded trigger, safe to resolve)"),
     { tags: { syncbay_test: "sentry-ingestion" } },
   );
-  await Sentry.flush(5000);
+  // flush() resolves false when events are still queued at the timeout;
+  // the function may freeze after responding and drop them. Never claim
+  // success for an unflushed event — 502 so the caller can retry.
+  const flushed = await flushSentry();
+  if (!flushed) {
+    return NextResponse.json(
+      { ok: false, eventId, flushed, error: "Sentry flush timed out; event may not be delivered, retry" },
+      { status: 502, headers: { "Cache-Control": "no-store" } },
+    );
+  }
   return NextResponse.json(
-    { ok: true, eventId, note: "Confirm this event id in the Sentry UI; PII scrubbing applies." },
+    { ok: true, eventId, flushed, note: "Confirm this event id in the Sentry UI; PII scrubbing applies." },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

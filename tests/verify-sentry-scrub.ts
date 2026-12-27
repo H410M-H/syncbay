@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { scrubSentryEvent, sentryOptions } from "../src/lib/sentry-scrub";
+import { flushSentry } from "../src/lib/sentry-flush";
 const event = scrubSentryEvent({
   message: "failed for user@example.com Bearer abc.def Forwarded: for=203.0.113.7;proto=https x-vercel-proxied-for: 203.0.113.7 server_name=iad1-instance-9",
   server_name: "iad1-instance-9",
@@ -41,4 +42,16 @@ for (const flag of ["autoInstrumentServerFunctions", "autoInstrumentMiddleware",
 assert(nextConfig.includes("config.cache = false"), "production webpack cache must stay disabled");
 const vercelBuild = readFileSync(new URL("../scripts/vercel-build.mjs", import.meta.url), "utf8");
 assert(vercelBuild.includes('rmSync(".next/cache"'), "vercel-build must clear restored .next/cache");
+// Flush must retry on timeout and report failure honestly (dropped-event fix).
+void (async () => {
+  let calls = 0;
+  assert.equal(await flushSentry(1, 2, async () => ++calls > 1), true);
+  assert.equal(calls, 2);
+  assert.equal(await flushSentry(1, 2, async () => false), false);
+  assert.equal(await flushSentry(1, 1, async () => { throw new Error("transport"); }), false);
+})();
+const route = readFileSync(new URL("../src/app/api/internal/sentry-test/route.ts", import.meta.url), "utf8");
+assert(route.includes("flushSentry()") && route.includes("502"), "sentry-test must 502 on unflushed event");
+const instrumentation = readFileSync(new URL("../src/instrumentation.ts", import.meta.url), "utf8");
+assert(instrumentation.includes("after(") && instrumentation.includes("flushSentry"), "onRequestError must flush in after()");
 console.log("sentry scrub ok");

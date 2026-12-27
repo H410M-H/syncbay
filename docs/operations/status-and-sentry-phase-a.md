@@ -29,9 +29,13 @@ nothing, and there is deliberately no public error-trigger endpoint. If
 nothing. Otherwise it captures one exception, message "Syncbay Sentry test
 error (guarded trigger, safe to resolve)", tag
 `syncbay_test=sentry-ingestion`, through the normal scrubbed pipeline
-(`src/lib/sentry-scrub.ts`, `sendDefaultPii: false`), flushes
-(`Sentry.flush(5000)`), and returns `{ ok: true, eventId, note }` — never
-the DSN.
+(`src/lib/sentry-scrub.ts`, `sendDefaultPii: false`), flushes with retry
+(`flushSentry`, `src/lib/sentry-flush.ts`), and returns
+`{ ok: true, eventId, flushed: true, note }` — never the DSN. If the
+flush times out it returns **502** (`flushed: false`) instead of claiming
+success for an event the frozen function may drop; retry the trigger.
+Real request errors (`onRequestError`) likewise flush inside Next
+`after()` so delivery completes before the instance freezes.
 
 ### Operator steps (production)
 
@@ -69,6 +73,7 @@ the DSN.
 | --- | --- | --- |
 | 200 + `eventId`, event found in Sentry | Ingestion proven for that environment | Record evidence, tick ROADMAP |
 | 401 | Not a SUPER_ADMIN session / wrong bearer token | Sign in as SUPER_ADMIN (or check the operator-held secret); nothing was captured |
+| 502 + `flushed: false` | Event captured but flush timed out; delivery unproven | Retry the trigger; check Sentry status/quota if it repeats |
 | 503 | `SENTRY_DSN` unset in that environment, Sentry disabled | Set it in Vercel (value via Vercel UI only), redeploy, retry |
 | 200 + `eventId` but nothing in Sentry after ~5 min | Likely wrong project/environment filter, or DSN points at another project | Re-check Sentry project + environment filters first, then the Vercel env values in the Vercel UI (never paste them into chat/docs) |
 
