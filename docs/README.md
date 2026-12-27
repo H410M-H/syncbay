@@ -15,7 +15,8 @@ state, phases, modules); [`../PROJECT.md`](../PROJECT.md) is the architecture;
 - [`operations/polar-sandbox-billing.md`](./operations/polar-sandbox-billing.md) — Polar sandbox proof + live-readiness gate
 - [`operations/polar-credits.md`](./operations/polar-credits.md) — credit-pack checkout configuration
 - [`operations/build-performance.md`](./operations/build-performance.md) — build speed
-- [`operations/aws-implementation.md`](./operations/aws-implementation.md) — AWS free-tier CDK stack (merged, not deployed; approval to deploy)
+- [`operations/aws-free-tier-audit.md`](./operations/aws-free-tier-audit.md) — AWS free-tier audit; `SyncbayFreeGuardrails` deployed 2026-12-27 (PRs #76/#78)
+- [`operations/aws-implementation.md`](./operations/aws-implementation.md) — AWS free-tier CDK stack (`SyncbayFreeTier` merged, not deployed; reconcile first)
 - [`operations/runner-ha-plan.md`](./operations/runner-ha-plan.md) — multi-runner HA plan (Phase H)
 - [`operations/aws-migration.md`](./operations/aws-migration.md) — **history** (Dec 14–18 Amplify/Aurora era, superseded)
 
@@ -28,4 +29,4 @@ state, phases, modules); [`../PROJECT.md`](../PROJECT.md) is the architecture;
 Free Vercel/AWS only (no paid resource without explicit approval) · Polar only
 for billing (Stripe dormant/hidden) · never change the 3D background · no
 cheapest claim without evidence · secrets only via Vercel/AWS secure env entry,
-never in docs, chat or commits.
+never in docs, chat or commits · update docs/ROADMAP/PRD/README after each work ends.

@@ -13,7 +13,7 @@ bills automatically, so every adoption below carries a guardrail.
 | RDS PostgreSQL db.t4g.micro, 20 GB | Control-plane DB | Free tier if eligible, then paid; 1-day backups |
 | Secrets Manager | RDS master password | ~$0.40/secret/mo — the one known non-free line |
 | S3, ECR, SQS+DLQ, CloudWatch log groups | Artifacts, runner image, jobs, logs | Manual resources exist; allowances apply |
-| IAM (muse-admin, agent-admin), GitHub OIDC provider | Access | Free; root has **no MFA** (removed 2026-12-27 at H470H's confirmation) |
+| IAM (muse-admin, agent-admin), GitHub OIDC provider | Access | Free; root MFA = authenticator app registered 2026-12-27 (passkey removed earlier that day) |
 | Amplify Gen3 ×3 | Legacy apps | Monthly allowance full; upgrade = paid, not approved |
 
 **Critical audit finding:** `SyncbayFreeTier` CDK stack has **never been
@@ -21,7 +21,7 @@ deployed**, and deploying it as-is will collide with manually created
 resources (ECR `syncbay-runner`, GitHub OIDC provider, log groups, Lambda
 name). It must be reconciled/imported first — do not `cdk deploy --all`.
 
-## Safe to add now (in this PR: `SyncbayFreeGuardrails`)
+## Added 2026-12-27 (`SyncbayFreeGuardrails`, deployed CREATE_COMPLETE, PRs #76/#78)
 
 | Service | Allowance | Guardrail in code |
 |---|---|---|
