@@ -1,10 +1,12 @@
 /**
- * Syncbay — Billing tRPC router (Stripe).
+ * Syncbay — Billing tRPC router (Polar subscriptions + credit packs).
  *
- * No procedure accepts card data. Every input schema is strict, so a request
- * carrying unexpected keys (e.g. a card number or CVC) is rejected outright
- * instead of being silently stripped. Cards are added through a SetupIntent
- * confirmed by Stripe Elements in the browser.
+ * Polar is the subscription rail: plan checkout, the customer portal (saved
+ * cards live only there) and cancel/resume all go through Polar. Stripe
+ * subscription procedures are disabled; remaining Stripe card/top-up
+ * procedures are dormant legacy pending quarantine/removal. No procedure
+ * accepts card data. Every input schema is strict, so a request carrying
+ * unexpected keys (e.g. a card number or CVC) is rejected outright.
  */
 
 import { z } from "zod";
@@ -27,10 +29,10 @@ import {
 import { StripeNotConfiguredError, getPublicStripeConfig, getStripe, requireStripe } from "@/lib/billing/stripe-client";
 import { PolarNotConfiguredError, getPolarClient } from "@/lib/billing/polar";
 import {
-  createSubscriptionCheckout,
-  cancelSubscription,
-  mapStripeSubscriptionStatus,
-} from "@/lib/billing/subscription-engine";
+  getPolarProductIdForPlan,
+  getPublicPolarPlanProducts,
+} from "@/lib/billing/polar-plan-products";
+import { isStaffOwnedWorkspace, STAFF_UNLIMITED_PLAN } from "@/lib/billing/plan-limits";
 import { subscriptionAccess } from "@/lib/billing/pricing";
 import { mergeInvoiceDisplayRows } from "@/lib/billing/invoice-display";
 import {
@@ -91,6 +93,38 @@ const workspaceInput = z.object({ workspaceId: z.string().min(1) }).strict();
 
 const packKeySchema = z.enum(["starter_10", "builder_25", "scale_100"]);
 
+function appUrl(): string {
+  return (
+    process.env.NEXT_PUBLIC_APP_URL ??
+    process.env.NEXTAUTH_URL ??
+    "http://localhost:3000"
+  ).replace(/\/$/, "");
+}
+
+/** End-user IP for Polar presentment currency/tax; undefined when unusable. */
+function clientIp(headers: Headers): string | undefined {
+  const raw =
+    headers.get("cf-connecting-ip") ??
+    headers.get("x-forwarded-for")?.split(",")[0] ??
+    headers.get("x-real-ip") ??
+    undefined;
+  const ip = raw?.trim();
+  if (!ip || ip.length > 45 || !/^[0-9a-fA-F.:]+$/.test(ip)) return undefined;
+  return ip;
+}
+
+function polarTrpcError(err: unknown, context: string): TRPCError {
+  if (err instanceof TRPCError) return err;
+  if (err instanceof PolarNotConfiguredError) {
+    return new TRPCError({ code: "PRECONDITION_FAILED", message: err.message });
+  }
+  console.error(`[billing.${context}] Polar error:`, err);
+  return new TRPCError({
+    code: "INTERNAL_SERVER_ERROR",
+    message: "Unable to reach Polar billing. Please try again.",
+  });
+}
+
 async function resolveWorkspaceForUser(
   db: PrismaClient,
   userId: string,
@@ -131,6 +165,50 @@ async function resolveWorkspaceForUser(
   }
 
   return membership.workspace;
+}
+
+async function setPolarCancelAtPeriodEnd(
+  db: PrismaClient,
+  workspaceId: string,
+  cancelAtPeriodEnd: boolean
+) {
+  const ws = await db.workspace.findUnique({
+    where: { id: workspaceId },
+    select: {
+      polarSubscriptionId: true,
+      stripeSubscriptionId: true,
+      subscriptionCancelAtPeriodEnd: true,
+    },
+  });
+  if (!ws?.polarSubscriptionId) {
+    throw new TRPCError({
+      code: "NOT_FOUND",
+      message: ws?.stripeSubscriptionId
+        ? "Stripe subscriptions are disabled; there is no Polar subscription to manage for this workspace."
+        : "No Polar subscription found for this workspace.",
+    });
+  }
+  if (ws.subscriptionCancelAtPeriodEnd !== cancelAtPeriodEnd) {
+    try {
+      await getPolarClient().subscriptions.update(ws.polarSubscriptionId, {
+        cancel_at_period_end: cancelAtPeriodEnd,
+      });
+    } catch (err) {
+      throw polarTrpcError(err, cancelAtPeriodEnd ? "cancelSubscription" : "resumeSubscription");
+    }
+    // Optimistic local mirror; subscription.canceled/uncanceled webhooks confirm.
+    await db.workspace.update({
+      where: { id: workspaceId },
+      data: { subscriptionCancelAtPeriodEnd: cancelAtPeriodEnd },
+    });
+  }
+  return {
+    canceled: cancelAtPeriodEnd,
+    cancelAtPeriodEnd,
+    message: cancelAtPeriodEnd
+      ? "Subscription will cancel at the end of the current billing period."
+      : "Subscription resumed and will renew at the end of the current billing period.",
+  };
 }
 
 export const billingRouter = createTRPCRouter({
@@ -219,18 +297,14 @@ export const billingRouter = createTRPCRouter({
         });
       }
 
-      const appUrl = (
-        process.env.NEXT_PUBLIC_APP_URL ??
-        process.env.NEXTAUTH_URL ??
-        "http://localhost:3000"
-      ).replace(/\/$/, "");
-
       try {
         const polar = getPolarClient();
         const checkout = await polar.checkouts.create({
           products: [productId],
+          external_customer_id: workspace.id,
           customer_email: ctx.session.user.email ?? undefined,
-          success_url: `${appUrl}/dashboard/billing?checkout=success&checkout_id={CHECKOUT_ID}`,
+          customer_ip_address: clientIp(ctx.headers),
+          success_url: `${appUrl()}/dashboard/billing?checkout=success&checkout_id={CHECKOUT_ID}`,
           metadata: {
             syncbay_user_id: ctx.session.user.id,
             syncbay_org_id: workspace.id,
@@ -389,7 +463,7 @@ export const billingRouter = createTRPCRouter({
     return mergeInvoiceDisplayRows(invoices, transactions);
   }),
 
-  // ── Subscription plans (monthly billing via Stripe Checkout) ──────────────
+  // ── Subscription plans (Polar checkout / portal) ─────────────────────────
 
   /** Returns the workspace's current subscription plan and status. */
   getSubscription: protectedProcedure.input(workspaceInput).query(async ({ ctx, input }) => {
@@ -403,6 +477,7 @@ export const billingRouter = createTRPCRouter({
         subscriptionInterval: true,
         subscriptionCancelAtPeriodEnd: true,
         polarSubscriptionId: true,
+        polarCustomerId: true,
         stripeSubscriptionId: true,
         manualPlanKey: true,
         manualPlanExpiresAt: true,
@@ -412,67 +487,185 @@ export const billingRouter = createTRPCRouter({
     });
     if (!ws) throw new TRPCError({ code: "NOT_FOUND" });
     const access = subscriptionAccess(ws);
+    const staffOwnedUnlimited = await isStaffOwnedWorkspace(ctx.db, input.workspaceId);
     return {
-      planKey: access.effectivePlan.key,
-      plan: access.effectivePlan,
+      planKey: staffOwnedUnlimited ? STAFF_UNLIMITED_PLAN.key : access.effectivePlan.key,
+      plan: staffOwnedUnlimited ? STAFF_UNLIMITED_PLAN : access.effectivePlan,
       retainedPlanKey: access.retainedPlanKey,
-      servicesStopped: access.servicesStopped,
+      servicesStopped: staffOwnedUnlimited ? false : access.servicesStopped,
       graceEndsAt: access.graceEndsAt,
+      pastDueSince: ws.pastDueSince ?? null,
       status: ws.subscriptionStatus ?? null,
       interval: ws.subscriptionInterval ?? null,
       cancelAtPeriodEnd: ws.subscriptionCancelAtPeriodEnd,
       currentPeriodEnd: ws.subscriptionCurrentPeriodEnd ?? null,
       hasSubscription: !!ws.polarSubscriptionId || !!ws.stripeSubscriptionId,
+      hasPolarSubscription: !!ws.polarSubscriptionId,
+      // Portal needs a Polar customer; one exists after a Polar checkout
+      // webhook records polarCustomerId (external id = workspaceId).
+      portalAvailable: !!ws.polarCustomerId,
+      staffOwnedUnlimited,
+      // Public catalogue: prices/availability only, never product IDs.
+      planProducts: getPublicPolarPlanProducts(),
     };
   }),
 
-  /** Creates a Stripe Checkout session for a monthly subscription plan. */
-  createSubscriptionCheckout: protectedProcedure
+  /**
+   * Creates a Polar checkout for a paid plan (monthly/annual). OWNER/ADMIN
+   * only. Duplicate guard: a workspace with a live Polar subscription (or an
+   * unexpired staff-assigned manual plan) cannot start a second one — plan
+   * changes/cancellation go through Manage billing (Polar portal) or
+   * cancel/resume below. external_customer_id is the workspaceId, so Polar
+   * webhooks and the customer portal resolve to this workspace.
+   */
+  createPlanCheckout: protectedProcedure
     .input(
-      z.object({
-        workspaceId: z.string().min(1),
-        planKey: z.enum(["hobby", "pro", "max", "team"]),
-      }).strict()
+      z
+        .object({
+          workspaceId: z.string().min(1),
+          plan: z.enum(["hobby", "pro", "max", "team"]),
+          interval: z.enum(["monthly", "annual"]),
+        })
+        .strict()
     )
     .mutation(async ({ ctx, input }) => {
       await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
-      const stripe = requireStripe();
-
-      const appUrl = (
-        process.env.NEXT_PUBLIC_APP_URL ??
-        process.env.NEXTAUTH_URL ??
-        "http://localhost:3000"
-      ).replace(/\/$/, "");
-
-      return guard(async () => {
-        const { ensureStripeCustomer } = await import("@/lib/billing/payment-engine");
-        const customerId = await ensureStripeCustomer(ctx.db, stripe, input.workspaceId);
-        const result = await createSubscriptionCheckout({
-          workspaceId: input.workspaceId,
-          planKey: input.planKey,
-          stripeCustomerId: customerId,
-          successUrl: `${appUrl}/dashboard/billing?subscription=success`,
-          cancelUrl: `${appUrl}/pricing`,
-        });
-        return { url: result.url };
-      });
-    }),
-
-  /** Cancels a subscription at period end. */
-  cancelSubscription: protectedProcedure.input(workspaceInput).mutation(async ({ ctx, input }) => {
-    await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
-    return guard(async () => {
       const ws = await ctx.db.workspace.findUnique({
         where: { id: input.workspaceId },
-        select: { stripeSubscriptionId: true },
+        select: {
+          polarSubscriptionId: true,
+          subscriptionStatus: true,
+          subscriptionPlanKey: true,
+          manualPlanKey: true,
+          manualPlanExpiresAt: true,
+        },
       });
-      if (!ws?.stripeSubscriptionId) {
-        throw new BillingError("No active subscription found", "NOT_FOUND");
+      if (!ws) throw new TRPCError({ code: "NOT_FOUND", message: "Workspace not found" });
+      if (
+        ws.polarSubscriptionId &&
+        (ws.subscriptionStatus === "active" ||
+          ws.subscriptionStatus === "trialing" ||
+          ws.subscriptionStatus === "past_due")
+      ) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message:
+            ws.subscriptionStatus === "past_due"
+              ? "This workspace has a past-due Polar subscription. Update payment in Manage billing to restore it instead of subscribing again."
+              : "This workspace already has a Polar subscription. Use Manage billing to change or cancel it instead of subscribing again.",
+        });
       }
-      await cancelSubscription(ws.stripeSubscriptionId);
-      return { canceled: true, message: "Subscription will cancel at the end of the current billing period." };
-    });
+      if (
+        ws.manualPlanKey &&
+        ws.manualPlanKey !== "free" &&
+        (!ws.manualPlanExpiresAt || ws.manualPlanExpiresAt > new Date())
+      ) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "This workspace has a staff-assigned plan. Contact support to change it instead of subscribing again.",
+        });
+      }
+      let productId: string;
+      try {
+        productId = getPolarProductIdForPlan(input.plan, input.interval);
+      } catch (err) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: err instanceof Error ? err.message : "This plan is temporarily unavailable.",
+        });
+      }
+      try {
+        const checkout = await getPolarClient().checkouts.create({
+          products: [productId],
+          external_customer_id: input.workspaceId,
+          customer_email: ctx.session.user.email ?? undefined,
+          customer_ip_address: clientIp(ctx.headers),
+          success_url: `${appUrl()}/dashboard/usage?checkout=success&plan=${input.plan}&interval=${input.interval}&checkout_id={CHECKOUT_ID}`,
+          return_url: `${appUrl()}/pricing?plan=${input.plan}&interval=${input.interval}`,
+          metadata: {
+            syncbay_user_id: ctx.session.user.id,
+            syncbay_org_id: input.workspaceId,
+            syncbay_workspace_id: input.workspaceId,
+            plan_key: input.plan,
+            billing_interval: input.interval,
+          },
+        });
+        return { url: checkout.url, checkoutUrl: checkout.url };
+      } catch (err) {
+        throw polarTrpcError(err, "createPlanCheckout");
+      }
+    }),
+
+  /**
+   * Polar customer portal session (Manage billing): saved cards, invoices,
+   * plan changes and cancellation live in Polar, never in Syncbay.
+   */
+  createCustomerPortalSession: protectedProcedure
+    .input(workspaceInput)
+    .mutation(async ({ ctx, input }) => {
+      await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
+      const ws = await ctx.db.workspace.findUnique({
+        where: { id: input.workspaceId },
+        select: { polarCustomerId: true, polarSubscriptionId: true },
+      });
+      if (!ws) throw new TRPCError({ code: "NOT_FOUND", message: "Workspace not found" });
+      if (!ws.polarCustomerId && !ws.polarSubscriptionId) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "No Polar billing account for this workspace yet. Subscribe to a plan first.",
+        });
+      }
+      try {
+        const session = await getPolarClient().customerSessions.create(
+          ws.polarCustomerId
+            ? {
+                customer_id: ws.polarCustomerId,
+                return_url: `${appUrl()}/dashboard/usage`,
+              }
+            : {
+                external_customer_id: input.workspaceId,
+                return_url: `${appUrl()}/dashboard/usage`,
+              }
+        );
+        return { url: session.customer_portal_url };
+      } catch (err) {
+        throw polarTrpcError(err, "createCustomerPortalSession");
+      }
+    }),
+
+  /** Cancels the Polar subscription at period end (plan kept until revoked). */
+  cancelSubscription: protectedProcedure.input(workspaceInput).mutation(async ({ ctx, input }) => {
+    await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
+    return setPolarCancelAtPeriodEnd(ctx.db, input.workspaceId, true);
   }),
+
+  /** Resumes a Polar subscription scheduled to cancel at period end. */
+  resumeSubscription: protectedProcedure.input(workspaceInput).mutation(async ({ ctx, input }) => {
+    await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
+    return setPolarCancelAtPeriodEnd(ctx.db, input.workspaceId, false);
+  }),
+
+  /**
+   * Disabled: Stripe subscriptions are not sold. Kept as a procedure so old
+   * clients fail with a clear message instead of a missing-procedure error;
+   * use createPlanCheckout (Polar).
+   */
+  createSubscriptionCheckout: protectedProcedure
+    .input(
+      z
+        .object({
+          workspaceId: z.string().min(1),
+          planKey: z.enum(["hobby", "pro", "max", "team"]),
+        })
+        .strict()
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertBillingAccess(ctx.db, ctx.session.user.id, input.workspaceId);
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: "Stripe subscriptions are disabled. Subscribe through Polar plan checkout instead.",
+      });
+    }),
 
   /** Billing overview (balance, default card, recent invoices). Members only. */
   getBillingSummary: protectedProcedure.input(workspaceInput).query(async ({ ctx, input }) => {

@@ -6,14 +6,53 @@
  */
 import { TRPCError } from "@trpc/server";
 import type { PrismaClient } from "@prisma/client";
-import { limitReached, subscriptionAccess, type SubscriptionPlan } from "./pricing";
+import { getSubscriptionPlan, limitReached, subscriptionAccess, type SubscriptionPlan } from "./pricing";
 
 type Db = PrismaClient;
 
+/**
+ * Staff-owned workspaces (an OWNER who is an active SUPER_ADMIN/ADMIN
+ * StaffMember) are unlimited by default: services, members and custom
+ * domains are not plan-limited, whatever the recorded subscription says.
+ * This is the founder/staff workspace default, not a purchasable plan.
+ */
+export const STAFF_UNLIMITED_PLAN: SubscriptionPlan = {
+  ...getSubscriptionPlan("enterprise"),
+  name: "Staff (unlimited)",
+  maxServices: null,
+  maxMembers: null,
+  customDomains: true,
+  supportLevel: "Staff",
+};
+
+export async function isStaffOwnedWorkspace(db: Db, workspaceId: string): Promise<boolean> {
+  const owners = await db.workspaceMember.findMany({
+    where: { workspaceId, role: "OWNER" },
+        select: {
+      user: {
+            select: {
+          suspendedAt: true,
+          staffMember: {     select: { role: true, revokedAt: true } },
+        },
+      },
+    },
+  });
+  return owners.some((owner) => {
+    const staff = owner.user.staffMember;
+    return Boolean(
+      !owner.user.suspendedAt &&
+        staff &&
+        !staff.revokedAt &&
+        (staff.role === "SUPER_ADMIN" || staff.role === "ADMIN")
+    );
+  });
+}
+
 export async function workspacePlan(db: Db, workspaceId: string): Promise<SubscriptionPlan> {
+  if (await isStaffOwnedWorkspace(db, workspaceId)) return STAFF_UNLIMITED_PLAN;
   const ws = await db.workspace.findUnique({
     where: { id: workspaceId },
-select: {
+    select: {
       subscriptionPlanKey: true,
       subscriptionStatus: true,
       manualPlanKey: true,
