@@ -166,11 +166,25 @@ model Workspace {
   spendingCapCents   Int?
   stripeCustomerId   String?   @unique // Team D: lets Stripe webhooks map customer → workspace
   polarCustomerId    String?   @unique // Polar.sh customer mapping for prepaid compute credit top-ups
-  // Subscription plan (monthly billing via Stripe Checkout)
-  subscriptionPlanKey          String?   // "hobby" | "pro" | "team" | "enterprise"
+  // Subscription plan (Polar subscriptions; Stripe fields are dormant legacy)
+  subscriptionPlanKey          String?   // "hobby" | "pro" | "max" | "team" | "enterprise"
   stripeSubscriptionId         String?   @unique
-  subscriptionStatus           String?   // "active" | "trialing" | "past_due" | "canceled" | "incomplete"
+  polarSubscriptionId          String?   @unique
+  subscriptionStatus           String?   // "active" | "trialing" | "past_due" | "canceled" | "incomplete" | "unpaid" | "paused"
+  subscriptionInterval         String?   // "monthly" | "annual"
+  subscriptionCancelAtPeriodEnd Boolean  @default(false)
   subscriptionCurrentPeriodEnd DateTime?
+  // Failed payment: services stop immediately on past_due; the paid plan is
+  // retained for recovery until graceEndsAt (pastDueSince + 10 days), then
+  // the workspace downgrades to Free. pastDueLastNotifiedAt drives the
+  // daily reminder during grace (cron lands with the notification PR).
+  pastDueSince          DateTime?
+  graceEndsAt           DateTime?
+  pastDueLastNotifiedAt DateTime?
+  // Staff-granted plan override (staff console PR writes these).
+  manualPlanKey       String?
+  manualPlanExpiresAt DateTime?
+  // Legacy mirror only — creditBalanceCents is the canonical balance.
   creditBalance      Int       @default(0)
   creditBalanceCents Int       @default(0)
   // Team B — spending-cap notification state (once per calendar month)
@@ -975,12 +989,23 @@ model CreditTransaction {
   id              String   @id @default(cuid())
   workspaceId     String
   userId          String?
-  polarOrderId    String   @unique
+  // TOPUP (Polar credit pack) | PLAN_INCLUDED (subscription credits) |
+  // REFUND (audit row reversing part/all of a grant; creditsAdded negative)
+  kind            String   @default("TOPUP")
+  // Unique grant/reversal key, e.g. "polar-order:<id>",
+  // "polar-plan:<subscriptionId>:<periodEnd>", "polar-refund:<orderId>:<n>".
+  idempotencyKey  String?  @unique
+  polarOrderId    String?  @unique
   polarCheckoutId String?
-  packKey         String   // "starter_10" | "builder_25" | "scale_100"
+  polarSubscriptionId String?
+  packKey         String?  // TOPUP only: "starter_10" | "builder_25" | "scale_100"
+  planKey         String?  // PLAN_INCLUDED only: "hobby" | "pro" | "max" | "team"
+  billingInterval String?  // PLAN_INCLUDED only: "monthly" | "annual"
+  periodEnd       DateTime? // PLAN_INCLUDED: period the grant belongs to
   amountCents     Int
-  creditsAdded    Int
-  status          String   @default("COMPLETED") // COMPLETED | REFUNDED
+  creditsAdded    Int      // negative on REFUND audit rows
+  refundedCredits Int      @default(0) // cumulative credits reversed on a grant
+  status          String   @default("COMPLETED") // COMPLETED | PARTIALLY_REFUNDED | REFUNDED
   createdAt       DateTime @default(now())
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -988,5 +1013,21 @@ model CreditTransaction {
 
   @@index([workspaceId, createdAt(sort: Desc)])
   @@index([userId])
+  @@index([polarSubscriptionId])
   @@map("credit_transactions")
+}
+
+/// Processed Polar webhook deliveries, keyed by the Standard Webhooks
+/// webhook-id header. A PROCESSED redelivery is acknowledged without side
+/// effects; a failed attempt releases its claim so Polar's retry reprocesses.
+model PolarWebhookEvent {
+  id          String    @id
+  type        String
+  status      String    @default("PROCESSING") // PROCESSING | PROCESSED
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([type])
+  @@index([status, receivedAt])
+  @@map("polar_webhook_events")
 }
