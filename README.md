@@ -12,7 +12,7 @@
 </div>
 
 
-> Push a repo, get a live `https://<service>.syncbay.app`. Syncbay is a hybrid-compute PaaS — the control plane runs on Vercel (PR #35; AWS hosts the database, EventBridge cron and runners, with the Amplify deployment kept manual-only as fallback until cutover), and builds and runtimes run on any Linux host you attach.
+> Push a repo, get a live `https://<service>.syncbay.app`. Syncbay is a hybrid-compute PaaS — the control plane runs on Vercel, the database is AWS RDS PostgreSQL (free tier), builds and runtimes run on an EC2 runner — or any Linux host you attach. Billing is Polar credits. Analytics, errors, logs, cache, workflows and status are being built as **Syncbay-native services** ([plan](./docs/strategy/native-services.md)); free external accounts (Instatus, Sentry, PostHog, Upstash, Axiom, Inngest) are interim backup only, and Umami belongs to AegisPay.
 
 ## Architecture
 
@@ -35,12 +35,12 @@ flowchart LR
 
 | Layer | Technology |
 | --- | --- |
-| Control plane | Next.js 15.5.31 App Router, React 19, TypeScript strict — hosted on Vercel (iad1); Amplify workflow manual-only fallback |
+| Control plane | Next.js 15.5.31 App Router, React 19, TypeScript strict — hosted on Vercel (Hobby) |
 | API | tRPC 11 + React Query 5 + superjson; REST `/api/v1` with OpenAPI |
 | Auth | NextAuth v4: Google, GitHub (repo scope), email/password |
-| Data | Prisma 5, Aurora Serverless v2 PostgreSQL (aurora-postgresql 16.8, 0.5–4 ACU) |
-| Cron | EventBridge Scheduler → Lambda `syncbay-cron` (nodejs22.x) → `/api/cron/tick` (1 min) + `/api/cron/sweep` (15 min) |
-| Observability | CloudWatch Omni (ap-southeast-2): Space `67de6be1`, Omni dashboard + alerts; Lambda ADOT tracing |
+| Data | Prisma 5, AWS RDS PostgreSQL (free-tier db.t4g.micro, us-east-1) |
+| Cron | `/api/cron/tick` + `/api/cron/sweep` (external scheduler; EventBridge in free-tier CDK plan) |
+| Observability | Native services in progress (Pulse/Errors/Logs/Status); interim Instatus + Sentry (free) |
 | Runner | Node 20 daemon (`runner/`): Docker, Nixpacks or native processes |
 | Ingress | Cloudflare Tunnels, Next.js proxy, edge service registry |
 | Email | Resend + React Email |
@@ -64,7 +64,7 @@ RUNNER_SECRET=dev-secret SYNCBAY_API_URL=http://localhost:3000 npm start   # :80
 # in the control plane .env.local:  RUNNER_URL=http://localhost:8080  RUNNER_SECRET=dev-secret
 ```
 
-If `RUNNER_URL` is unset, deployments run in-process through `LocalRunnerDriver`. In serverless environments (Vercel/Amplify) they fall back to the simulated executor.
+If `RUNNER_URL` is unset, deployments run in-process through `LocalRunnerDriver`. In serverless environments (Vercel) they fall back to the simulated executor.
 
 ### Quality gates
 
@@ -110,43 +110,23 @@ Production deploys migrate automatically. The Vercel build command (`npm run ver
 | `RESEND_API_KEY` / `EMAIL_FROM` | optional | Transactional email (logged to the console when unset) |
 | `RUNNER_DRIVER` | optional | `webhook`, `ssh`, `queue`, `local` or `mock` |
 | `RUNNER_URL` / `RUNNER_SECRET` | for remote compute | Runner daemon endpoint and HMAC secret |
-| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | removed in production | Replaced by AWS ElastiCache Serverless (VPC-only; code falls back to DB/memory automatically) |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | interim/optional | Free Upstash account exists as backup; native Cache (Redis REST) is Phase E — see native-services plan |
 | `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ZONE_ID` / `CLOUDFLARE_TUNNEL_ID` | for custom domains and tunnels | Cloudflare API |
 | `NEXT_PUBLIC_APP_URL` | optional | Public base URL used in links and emails |
 
 ## Roadmap
 
-See [`ROADMAP.md`](./ROADMAP.md).
+See [`ROADMAP.md`](./ROADMAP.md) (current state, phases, modules) and
+[`docs/`](./docs/README.md) (index). Headlines:
 
-- [x] Core deploy loop: GitHub → build → deploy → domain → logs
-- [x] Hybrid runner drivers and standalone runner daemon
-- [x] PR preview environments with scale-to-zero
-- [x] Cloudflare tunnel and custom-domain ingress
-- [x] v1.0 baseline: knip gate, runner build, lint at 0 errors
-- [x] Persistent two-tier edge registry and `proxy.ts`
-- [x] Hardened runner fabric and tunnel reload
-- [x] Managed Postgres/Redis and web terminal
-- [x] GitHub Actions CI and env validation
-- [x] v1.1: durable deploys, persistent logs/metrics/usage, scale-to-zero, Stripe + R2, DB-backed WAF/cron/canary, real Query Studio
-- [x] v1.2: runner preflight, project actions, live analytics and traffic counters
-- [x] v1.3: always-on services, one owner per hostname, zero-downtime deploys, app-port detection, private database networking
-- [x] v1.4: staff console (`/admin`): staff roles, append-only staff audit, customer 360, moderation queue and public abuse reports; session cookies no longer reach customer apps
-- [x] v1.5: health monitor, runner auto-updater, stack templates, Data view, security hardening
-- [x] v1.6: runner HA (2 ECS instances), Caddy TLS proxy, health monitor email alerts, build builder/stack shown
-- [x] v1.7: env encryption at rest (AES-256-GCM), per-service Docker networks, database R2 backups
-- [x] v1.8: ECS runner migration (2 DAEMON tasks on EC2), CodeBuild pipeline, CDK stack
-- [x] v1.9: Caddy TLS proxy live at runner.syncbay.app (Let's Encrypt)
-- [x] v2.0: NLB + Global Accelerator created; CDK stack deployed
-- [x] v2.1: security headers, CSP, www as primary, Google OAuth live
-- [x] v2.2: health probe fix (50 retries, 5 s timeout, tries `/` on any failure), staff console Customers tab
+- [x] Core PaaS: deploy loop, hybrid runners, PR previews, managed DBs, staff console, health monitor, templates
+- [x] Vercel control plane + RDS + EC2 runner live; GitHub/Google sign-in; wildcard domains
+- [x] Polar credit billing proven in sandbox (live production pending explicit approval; Stripe dormant)
+- [ ] Phase A: live Polar, interim Sentry SDK, security/OIDC cleanup, migration importers
+- [ ] Phases B–G: Syncbay-native Status, Errors, Pulse Analytics, Logs, Cache, Workflows (N0–N6)
+- [ ] Phase H: multi-runner HA, sandbox builds, PKR/local payments, agency mode
+- [ ] Phase I: ClickHouse/multi-region/replay only when volume proves it
 
-Product requirements: [`docs/prd/Syncbay_PRD_v1_4.md`](./docs/prd/Syncbay_PRD_v1_4.md) ([PDF](./docs/prd/Syncbay_PRD_v1_4.pdf)).
-
-### AWS deployment
-
-AWS hosts the database, cron and runner infrastructure (Aurora, ElastiCache,
-EventBridge Scheduler + Lambda cron, ECS runners); the control plane moves to
-Vercel in PR #35, with the Amplify deployment manual-only as fallback until
-cutover. See [`deploy/aws/README.md`](deploy/aws/README.md) for the live AWS
-infrastructure and [`docs/operations/aws-migration.md`](docs/operations/aws-migration.md)
-for migration history and remaining open items (Vercel cutover, runner migration).
+Product requirements: [`docs/prd/Syncbay_PRD_v1_5.md`](./docs/prd/Syncbay_PRD_v1_5.md).
+AWS free-tier plan: [`docs/operations/aws-implementation.md`](./docs/operations/aws-implementation.md)
+(merged, not deployed). Dec 14–18 Amplify/Aurora docs are migration history.

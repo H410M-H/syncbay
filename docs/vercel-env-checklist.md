@@ -80,3 +80,19 @@ ticks every 60 s authenticated with `RUNNER_SECRET` (accepted by cron auth along
 reads also trigger the sweep opportunistically. Stuck deployments no longer depend on
 it: deployment status/list reads run the stuck timeout opportunistically
 (throttled), but the cron is still required for resume/health/wake work.
+
+
+## Interim external services (free, backup until native modules land)
+
+Names only — set values in Vercel/secure entry, never in docs or chat.
+Native replacements: `docs/strategy/native-services.md`.
+
+| Service | Env names | Native replacement |
+|---|---|---|
+| Sentry (Syncbay errors, interim) | `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN` | Errors (N1) |
+| PostHog (Syncbay analytics, interim) | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` | Pulse (N2) |
+| Upstash Redis (interim) | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Cache (N4) |
+| Axiom logs (interim) | `AXIOM_TOKEN`, `AXIOM_DATASET`, `AXIOM_ORG_ID` | Logs (N3) |
+| Inngest (interim) | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY` | Workflows (N5) |
+| Instatus | external status page `syncbay.instatus.com` (no app env) | Status (N1) |
+| Umami | **AegisPay only** — do not add to Syncbay | Pulse (N2) for Syncbay |

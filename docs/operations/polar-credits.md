@@ -16,10 +16,11 @@ for `order.paid`, and enter its signing secret as `POLAR_WEBHOOK_SECRET` in the
 project's Production environment yourself. Keep `POLAR_ACCESS_TOKEN` server-only.
 Never put credentials in Git, screenshots, chat, or NEXT_PUBLIC variables.
 
-In the Amplify Gen3 production environment, add the three product IDs
-and webhook secret (`aws amplifygen3 var set`, `--secret` for the webhook secret), then
-redeploy with `aws amplifygen3 deploy` to apply the values — they are inlined at build time.
-For previews use sandbox credentials and product IDs, not live payment data.
+In the Vercel `syncbay` project, add the three product IDs, access token and
+webhook secret as Production environment variables (dashboard/secure entry only),
+then redeploy. For previews use sandbox credentials and product IDs, not live
+payment data. Live production enablement needs explicit founder approval and a
+real purchase + refund proof — see `polar-sandbox-billing.md`.
 
 Checkout is disabled per pack until its product ID, access token and webhook
 secret are nonempty. This is a configuration preflight, not proof of provider

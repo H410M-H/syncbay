@@ -1,5 +1,8 @@
 # AWS migration: history and open items
 
+
+> **HISTORY — superseded 2026-12-25.** Current architecture is Vercel control plane + RDS + EC2 runner; see [`../../ROADMAP.md`](../../ROADMAP.md). Do not follow the Amplify/Aurora steps below as current instructions.
+
 **Status: live as of 2026-12-14.** The control plane runs on AWS Amplify Gen3 (us-east-1).
 See [`deploy/aws/README.md`](../../deploy/aws/README.md) for the live infrastructure reference.
 
