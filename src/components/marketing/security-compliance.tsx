@@ -6,10 +6,10 @@ import { TiltCard } from "@/components/ui/tilt-card";
 const SECURITY_PILLARS = [
   {
     icon: "🌐",
-    title: "Cloudflare in Front, Tunnel Behind",
+    title: "Vercel Edge in Front, Runner Behind",
     description:
-      "Traffic reaches your service through Cloudflare, with TLS on your syncbay.app host and on DNS-verified custom domains. The runner host is reached over a Cloudflare Tunnel, so your app's own port does not need to be public.",
-    badge: "Cloudflare",
+      "Traffic reaches your service through Vercel DNS and the Syncbay edge proxy, with TLS on your syncbay.app host. The runner is reached over a signed proxy connection, so your app's own port does not need to be public. Cloudflare provides R2 storage and tunnel connectivity only where configured.",
+    badge: "Vercel Edge",
     color: "#38BDF8",
     glowColor: "rgba(56, 189, 248, 0.3)",
   },

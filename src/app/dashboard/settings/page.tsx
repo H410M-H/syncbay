@@ -693,7 +693,7 @@ export default function SettingsPage() {
           <span className="badge badge-active" style={{ fontSize: "0.7rem" }}>MSNS-DEV</span>
         </div>
         <p style={{ fontSize: "0.875rem", color: "var(--text-secondary)", marginBottom: "16px" }}>
-          Syncbay is built in Pakistan by <strong>MSNS-DEV</strong>. The control plane runs on AWS; your apps and managed databases run on Syncbay runner hosts behind Cloudflare.
+          Syncbay is built in Pakistan by <strong>MSNS-DEV</strong>. The control plane runs on Vercel with platform data on AWS RDS; your apps run on Syncbay runner hosts behind the Syncbay edge proxy.
         </p>
         <div className="grid-2" style={{ gap: "12px", marginBottom: "16px" }}>
           <div style={{ padding: "12px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
@@ -704,7 +704,7 @@ export default function SettingsPage() {
           <div style={{ padding: "12px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
             <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", textTransform: "uppercase", marginBottom: "4px" }}>Where Your Apps Run</div>
             <div style={{ fontWeight: 700, fontSize: "0.875rem" }}>Syncbay runner hosts</div>
-            <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>Behind Cloudflare · support@syncbay.app</div>
+            <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>Behind Vercel edge · support@syncbay.app</div>
           </div>
         </div>
         <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>

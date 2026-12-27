@@ -5,7 +5,7 @@ is built today: the moving parts, how a request travels through them, the securi
 and the contracts between modules. `CLAUDE.md` is the shorter agent guide; `ROADMAP.md`
 tracks what is still open.
 
-> **Hosting (2026-12-27):** Control plane on Vercel (Hobby, `www.syncbay.app`, wildcard attached). Database: AWS RDS PostgreSQL free-tier `db.t4g.micro` (us-east-1). Runner: one EC2 `t3.micro` daemon + Caddy at `runner.syncbay.app`, `RUNNER_DRIVER=webhook`, no local fallback. DNS nameservers are Vercel's; R2 buckets via Cloudflare API. Billing: Polar credits (sandbox proven, live pending approval; Stripe dormant). Native services (Pulse/Errors/Logs/Cache/Workflows/Status) per [`docs/strategy/native-services.md`](./docs/strategy/native-services.md); interim free Instatus/Sentry/PostHog/Upstash/Axiom/Inngest, Umami = AegisPay. AWS guardrails deployed 2026-12-27 (PRs #76/#78); Sentry DSN wired in Vercel. Amplify/Aurora/ElastiCache/ECS/NLB era is superseded history (`docs/operations/aws-migration.md`). Current state + phases: [`ROADMAP.md`](./ROADMAP.md).
+> **Hosting (2026-12-27):** Control plane on Vercel (Hobby, `www.syncbay.app`, wildcard attached). Database: AWS RDS PostgreSQL free-tier `db.t4g.micro` (us-east-1). Runner: one EC2 `t3.micro` daemon + Caddy at `runner.syncbay.app`, `RUNNER_DRIVER=webhook`, no local fallback. DNS nameservers are Vercel's; R2 buckets via Cloudflare API. Billing: Polar credits (sandbox proven, live pending approval; Stripe dormant). Native services (Pulse/Errors/Logs/Cache/Workflows/Status) per [`docs/strategy/native-services.md`](./docs/strategy/native-services.md); interim free Instatus/Sentry/PostHog/Upstash/Axiom/Inngest, Umami = AegisPay. AWS guardrails deployed 2026-12-27 (PRs #76/#78); Sentry DSN wired in Vercel with guarded test trigger `POST /api/internal/sentry-test`; `VAR_ENCRYPTION_KEY` set Production+Preview. Amplify/Aurora/ElastiCache/ECS/NLB era is superseded history (`docs/operations/aws-migration.md`). Current state + phases: [`ROADMAP.md`](./ROADMAP.md).
 
 ## 1. System overview
 
@@ -38,9 +38,10 @@ tracks what is still open.
   customer services, provisions Postgres/Redis containers and serves web-terminal shells. The current
   host remains the rollback target; AWS ECS on dedicated EC2 capacity is the migration target (see
   `deploy/aws/runner/README.md`).
-- **Edge**: Cloudflare in front. Traffic for a service host either reaches the Next.js proxy
-  (`src/proxy.ts`, served by Vercel) which rewrites to the runner, or goes
-  straight down the tunnel to the service port.
+- **Edge**: Vercel DNS + Next.js proxy (`src/proxy.ts`, served by Vercel) in front;
+  traffic is rewritten over the signed proxy to the runner. Cloudflare is R2
+  storage and tunnel/custom-hostname connectivity only where configured —
+  it is not in front of apps by default.
 
 ## 2. Deploy flow
 

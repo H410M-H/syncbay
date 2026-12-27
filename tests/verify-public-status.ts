@@ -18,7 +18,7 @@ let status = buildPublicStatus(base, now);
 assert.equal(status.overall, "operational");
 assert.equal(byId(status, "managed-databases").state, "not_monitored");
 assert.equal(byId(status, "scheduled-jobs").state, "not_monitored");
-assert.equal(byId(status, "cloudflare-edge").state, "not_monitored");
+assert.equal(byId(status, "vercel-edge").state, "not_monitored");
 
 // No probe data is unknown, never a fabricated perfect score.
 status = buildPublicStatus({ ...base, appProbeAgeMinutes: null, failingApps: null }, now);

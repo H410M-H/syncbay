@@ -60,7 +60,7 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
   overview: {
     eyebrow: "Start here / Platform",
     title: "A hybrid PaaS for shipping from GitHub",
-    intro: "A workspace contains projects; projects contain environments and services; every release of a service is a deployment with its own build, logs and status. The control plane (dashboard and API) runs on Vercel, with platform data on AWS; your apps run on attached Linux runner hosts and receive traffic through Cloudflare.",
+    intro: "A workspace contains projects; projects contain environments and services; every release of a service is a deployment with its own build, logs and status. The control plane (dashboard and API) runs on Vercel, with platform data on AWS; your apps run on attached Linux runner hosts and receive traffic through the Syncbay edge proxy on Vercel. Cloudflare is used for R2 storage and tunnel connectivity only where configured.",
     cards: [
       ["Projects", "A project groups environments, services, domains, databases and buckets.", "Names are unique per workspace."],
       ["Services", "A service is a deployable app built from a GitHub repository.", "Each service has its own variables, port, health check and deployment history."],

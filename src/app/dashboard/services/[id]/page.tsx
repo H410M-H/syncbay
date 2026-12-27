@@ -327,7 +327,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
             <div>
               <h2 style={{ fontSize: "1.25rem", margin: 0 }}>Domains & Edge Ingress</h2>
               <p style={{ color: "var(--text-muted)", fontSize: "0.85rem", margin: "4px 0 0 0" }}>
-                Traffic multiplexed through Cloudflare Tunnels & Global Edge Ingress with auto-managed SSL/TLS.
+                Traffic routed through Vercel DNS and the signed Syncbay edge proxy to the runner host.
               </p>
             </div>
           </div>
@@ -382,7 +382,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
                       <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                         <span style={{ fontWeight: 600, fontSize: "0.95rem" }}>{dom.hostname}</span>
                         <span className={`badge ${dom.status === "ACTIVE" ? "badge-active" : dom.status === "FAILED" ? "badge-danger" : "badge-queued"}`} style={{ fontSize: "0.65rem" }}>
-                          {dom.status === "ACTIVE" ? "ACTIVE · Cloudflare Managed SSL" : dom.status === "FAILED" ? "FAILED" : "PENDING DNS VERIFICATION"}
+                          {dom.status === "ACTIVE" ? "ACTIVE · DNS verified" : dom.status === "FAILED" ? "FAILED" : "PENDING DNS VERIFICATION"}
                         </span>
                       </div>
                       <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: "4px" }}>

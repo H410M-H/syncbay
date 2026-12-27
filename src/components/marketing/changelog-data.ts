@@ -20,6 +20,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "Billing and infrastructure copy corrected",
     changes: [
       "Public copy corrected to match what is live: billing is Polar-only (Merchant of Record); Stripe is not used. Platform data runs on Amazon RDS PostgreSQL, the Syncbay-managed runner is an EC2 host, and DNS/control plane are on Vercel. Earlier Aurora/Stripe references in this changelog are superseded history.",
+      "Routing copy corrected: requests reach apps through Vercel DNS and the Syncbay edge proxy to the runner host. Cloudflare provides R2 storage and tunnel connectivity only where configured.",
       "Security hardening merged: API-token scope ceilings and expiry, runner resource caps, and fail-closed secret encryption.",
     ],
   },

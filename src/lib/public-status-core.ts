@@ -26,7 +26,7 @@ export interface PublicStatusComponent {
     | "ingress"
     | "managed-databases"
     | "scheduled-jobs"
-    | "cloudflare-edge";
+    | "vercel-edge";
   label: string;
   state: ComponentState;
   detail: string;
@@ -122,10 +122,10 @@ export function buildPublicStatus(signals: StatusSignals, checkedAt: Date): Publ
       detail: "Platform cron and sweep jobs are not independently monitored yet.",
     },
     {
-      id: "cloudflare-edge",
-      label: "Cloudflare DNS & edge",
+      id: "vercel-edge",
+      label: "Vercel DNS & edge",
       state: "not_monitored",
-      detail: "See Cloudflare's own status page for DNS and edge incidents.",
+      detail: "See Vercel's own status page for DNS and edge incidents. Cloudflare is used for R2 storage and tunnels only where configured.",
     },
   ];
 

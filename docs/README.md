@@ -29,4 +29,5 @@ state, phases, modules); [`../PROJECT.md`](../PROJECT.md) is the architecture;
 Free Vercel/AWS only (no paid resource without explicit approval) · Polar only
 for billing (Stripe dormant/hidden) · never change the 3D background · no
 cheapest claim without evidence · secrets only via Vercel/AWS secure env entry,
-never in docs, chat or commits · update docs/ROADMAP/PRD/README after each work ends.
+never in docs, chat or commits · update docs/ROADMAP/PRD/README after each work ends ·
+request path is Vercel DNS/edge proxy → EC2 runner; Cloudflare = R2/tunnel only where configured.

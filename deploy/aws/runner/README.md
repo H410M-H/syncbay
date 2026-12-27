@@ -1,6 +1,6 @@
 # Syncbay runner on AWS ECS (EC2 capacity)
 
-This is the target runbook for moving the runner/data plane from the current single-host deployment to AWS. **It is a migration plan, not a claim that the ECS runner is live.** The control plane is already on AWS Amplify Gen 3; the runner still requires Docker-capable Linux hosts and Cloudflare Tunnel ingress.
+This is the target runbook for moving the runner/data plane from the current single-host deployment to AWS. **It is a migration plan, not a claim that the ECS runner is live.** The control plane is on Vercel (Amplify era superseded 2026-12-25); the live runner is one EC2 host + Caddy reached via the signed Syncbay edge proxy. This ECS plan is not live.
 
 ## Why ECS on EC2
 

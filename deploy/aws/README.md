@@ -1,6 +1,8 @@
-# Syncbay on AWS — live infrastructure
+# Syncbay on AWS — HISTORY (superseded 2026-12-25)
 
-**Status: production (as of 2026-12-14).** The control plane runs fully on AWS.
+> **HISTORY — do not follow as current instructions.** Current architecture: Vercel control plane + DNS/edge proxy, AWS RDS PostgreSQL, EC2 runner + Caddy, Polar billing. Cloudflare = R2/tunnel only where configured. See [`../../ROADMAP.md`](../../ROADMAP.md). The Amplify/Aurora content below is the Dec 14–18 era, retained for reference; Aurora was lost with the closed SyncbayInc account.
+
+**Status at the time: production (as of 2026-12-14).** The control plane then ran fully on AWS.
 The old ECS/Fargate **control-plane** CloudFormation plan in this directory was never deployed; it is separate from the planned ECS/EC2 runner migration in [`runner/README.md`](./runner/README.md). See [§ Legacy plan](#legacy-plan-not-deployed) for the unused control-plane template.
 
 ## Architecture

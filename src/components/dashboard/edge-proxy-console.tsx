@@ -74,7 +74,7 @@ export function EdgeProxyConsole() {
           <div>
             <h4 className="text-sm font-bold text-white">Global Edge Network POPs (6 Datacenters)</h4>
             <p className="text-zinc-500 text-xs">
-              Cloudflare Containers edge fabric with TLS 1.3 termination and HTTP/3 QUIC
+              Syncbay edge proxy on Vercel with TLS termination to the runner host
             </p>
           </div>
           <button

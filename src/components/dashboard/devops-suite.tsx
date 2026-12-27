@@ -596,7 +596,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
               </div>
               <p style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "12px" }}>
                 Rules are enforced by the Syncbay edge proxy on every request to this service (cached up to 15 s). Volumetric
-                L3/L4 DDoS protection is provided by Cloudflare in front of the tunnel, not by these rules.
+                Network-level DDoS protection comes from the hosting edge in front of Syncbay, not by these rules.
               </p>
 
               <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "0.8125rem" }}>
