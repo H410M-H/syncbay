@@ -863,7 +863,6 @@ export function parsePlatformExport(
   const warnings: string[] = [];
   const databases: MigrationDatabase[] = [];
   let services: MigrationService[] = [];
-  let name: string | undefined;
   let resolvedSource: MigrationSource = source ?? "json";
 
   // Flat env list: [{ key, value }, ...]
@@ -882,7 +881,7 @@ export function parsePlatformExport(
   }
 
   if (!source) resolvedSource = detectPlatformSource(doc);
-  name = asString(doc.name) ?? (isRecord(doc.project) ? asString(doc.project.name) : undefined);
+  const name = asString(doc.name) ?? (isRecord(doc.project) ? asString(doc.project.name) : undefined);
 
   // Project-wrapped shapes (Railway GraphQL-ish): { project: { services: ... } }
   const container: Record<string, unknown> =
