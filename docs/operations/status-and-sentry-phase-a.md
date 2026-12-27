@@ -35,8 +35,13 @@ the DSN.
 
 ### Operator steps (production)
 
-1. Sign in to `https://www.syncbay.app` as a SUPER_ADMIN staff account.
-2. In that tab's browser console, run exactly one invocation:
+1. Sign in to `https://www.syncbay.app` as a SUPER_ADMIN staff account, open
+   the staff console (`/admin`) Overview → Diagnostics, and click
+   **Send Sentry test event** (PR #85). It fires the guarded endpoint
+   same-origin and shows the returned event id. That is the whole trigger;
+   steps 3-5 below still apply.
+2. Equivalent fallback, in that tab's browser console, run exactly one
+   invocation:
 
    ```js
    await fetch("/api/internal/sentry-test", {
