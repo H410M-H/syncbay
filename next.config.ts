@@ -41,7 +41,18 @@ const nextConfig: NextConfig = {
   },
   serverExternalPackages: ["@prisma/client", "prisma"],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  webpack(config: any, { nextRuntime }: { nextRuntime?: string }) {
+  webpack(config: any, { nextRuntime, dev }: { nextRuntime?: string; dev?: boolean }) {
+    if (!dev) {
+      // No incremental webpack filesystem cache in production builds.
+      // Vercel restores .next/cache between deployments, and a restored
+      // cache reproducibly produced route bundles missing Next's
+      // patchFetch export: every cache-restored production build failed
+      // at "Collecting page data" for /api/trpc/[trpc] with
+      // "TypeError: (0 , g.patchFetch) is not a function", while the
+      // same commits built READY with the cache skipped. A clean
+      // compile is slower but deterministic.
+      config.cache = false;
+    }
     if (nextRuntime === "edge") {
       // ioredis and @prisma/client are Node.js-only packages that cannot be bundled
       // for the Edge runtime. Stub them so the build succeeds; runtime env-var guards
@@ -105,4 +116,17 @@ export default withSentryConfig(nextConfig, {
   silent: true,
   sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN },
   telemetry: false,
+  webpack: {
+    // No build-time auto-instrumentation wrapping of server functions,
+    // middleware or app-directory components. It is part of the
+    // Sentry/Next webpack interaction behind the patchFetch build
+    // failure above, and it buys nothing here: tracesSampleRate is 0.
+    // Error capture is unchanged — Sentry.init + beforeSend scrubbing
+    // (src/lib/sentry-scrub.ts), onRequestError in
+    // src/instrumentation.ts, and manual captureException (e.g. the
+    // guarded /api/internal/sentry-test endpoint) all still run.
+    autoInstrumentServerFunctions: false,
+    autoInstrumentMiddleware: false,
+    autoInstrumentAppDirectory: false,
+  },
 });
