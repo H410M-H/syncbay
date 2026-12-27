@@ -14,7 +14,7 @@ export default function ReportAbusePage() {
   return (
     <>
       <LandingNav />
-      <main style={{ display: "flex", justifyContent: "center", padding: "48px 16px" }}>
+      <main id="main-content" style={{ display: "flex", justifyContent: "center", padding: "48px 16px" }}>
       <div style={{ width: "100%", maxWidth: "640px" }}>
         <Link href="/" style={{ color: "var(--text-secondary)", fontSize: "0.875rem", textDecoration: "none" }}>
           ← Syncbay

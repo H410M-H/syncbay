@@ -14,6 +14,7 @@ import { SocialProof } from "@/components/marketing/social-proof";
 import { LandingFaq } from "@/components/marketing/landing-faq";
 import { LandingFooter } from "@/components/marketing/landing-footer";
 import { LandingNav } from "@/components/marketing/landing-nav";
+import { DeployDemo } from "@/components/marketing/deploy-demo";
 import { SUBSCRIPTION_PLANS } from "@/lib/billing/pricing";
 
 export default function HomePage() {
@@ -26,7 +27,7 @@ export default function HomePage() {
       <LandingNav />
 
       {/* Main Sections with Generous Spacing and Proper Padding */}
-      <main className="relative z-10">
+      <main id="main-content" className="relative z-10">
         {/* 1. 3D Realistic Hero */}
         <div className="border-b border-white/5">
           <LandingHero />
@@ -154,6 +155,11 @@ export default function HomePage() {
           <SocialProof />
         </div>
 
+        {/* 10b. Simulated deploy walkthrough (labelled simulation) */}
+        <div className="border-b border-white/5">
+          <DeployDemo />
+        </div>
+
         {/* 11. Frequently Asked Questions */}
         <div className="border-b border-white/5" style={{ background: "linear-gradient(180deg, rgba(8, 8, 20, 0.14) 0%, rgba(5, 5, 16, 0.14) 100%)" }}>
           <LandingFaq />
@@ -236,28 +242,8 @@ export default function HomePage() {
       {/* 13. Comprehensive Detailed Footer */}
       <LandingFooter />
 
-      {/* JSON-LD Structured Data */}
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
-            "@context": "https://schema.org",
-            "@type": "SoftwareApplication",
-            name: "Syncbay",
-            applicationCategory: "DeveloperApplication",
-            operatingSystem: "Linux (runner hosts), web dashboard",
-            url: "https://www.syncbay.app",
-            publisher: {
-              "@type": "Organization",
-              name: "MSNS-DEV",
-              url: "https://github.com/MSNS-DEV",
-              address: { "@type": "PostalAddress", addressCountry: "PK" },
-            },
-            description:
-              "Hybrid PaaS: deploy GitHub repos to Syncbay runner hosts behind Cloudflare with health-checked zero-downtime releases, managed PostgreSQL, Redis and MySQL, Cloudflare R2 buckets, an in-browser shell and Query Studio. Usage-based billing with spending caps.",
-          }),
-        }}
-      />
+      {/* FAQPage + SoftwareApplication JSON-LD are injected site-wide
+          from the root layout (src/app/layout.tsx, faq-data.ts). */}
     </div>
   );
 }

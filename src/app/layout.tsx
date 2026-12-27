@@ -80,29 +80,12 @@ export const metadata: Metadata = {
     description:
       "A Vercel-hosted control plane with Aurora data on AWS for deploying GitHub apps to attached Linux runners, with Cloudflare-managed ingress, databases, storage and health-checked releases.",
     siteName: "Syncbay",
-    images: [
-      {
-        url: "https://www.syncbay.app/og-image.png",
-        width: 1200,
-        height: 630,
-        alt: "Syncbay — Hybrid PaaS for GitHub Deploys",
-        type: "image/png",
-      },
-      {
-        url: "https://www.syncbay.app/brand-logo.png",
-        width: 600,
-        height: 160,
-        alt: "Syncbay Official Brand Logo",
-        type: "image/png",
-      },
-    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "Syncbay — Hybrid PaaS for GitHub Deployments",
     description:
       "Deploy GitHub apps to attached Linux runners. Vercel-hosted control plane, Aurora database on AWS, EventBridge jobs and Cloudflare ingress.",
-    images: ["https://www.syncbay.app/og-image.png"],
   },
   robots: {
     index: true,
@@ -123,6 +106,9 @@ export const metadata: Metadata = {
 import { GlobalSpaceBackground } from "@/components/ui/global-space-background";
 import { FAQS } from "@/components/marketing/faq-data";
 
+// Organization, WebSite, SoftwareApplication and FAQPage (from faq-data.ts)
+// structured data, injected site-wide from the root layout — so the home
+// and pricing pages carry it without duplicating the script per page.
 const jsonLd = {
   "@context": "https://schema.org",
   "@graph": [
@@ -200,6 +186,12 @@ export default function RootLayout({
         />
       </head>
       <body>
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-cyan-400 focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-black"
+        >
+          Skip to content
+        </a>
         <TRPCProvider>
           <GlobalSpaceBackground />
           {children}

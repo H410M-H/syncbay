@@ -22,21 +22,11 @@ export const metadata: Metadata = {
     description:
       "Workspace roles, audit log, usage-based billing with spending caps, and the option to connect your own Linux server as the runner.",
     url: "https://www.syncbay.app/enterprise",
-    images: [
-      {
-        url: "https://www.syncbay.app/og-image.png",
-        width: 1200,
-        height: 630,
-        alt: "Syncbay for Teams",
-        type: "image/png",
-      },
-    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "Syncbay for Teams — Our Runners or Yours",
     description: "Roles, audit log, spending caps, and your own server as the runner.",
-    images: ["https://www.syncbay.app/og-image.png"],
   },
 };
 

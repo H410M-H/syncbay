@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 
 export default function SignInPage() {
   return (
-    <main className="auth-page">
+    <main id="main-content" className="auth-page">
       <div className="auth-card fade-in">
         <div className="auth-logo">
           <Link href="/" className="logo-icon-lg" title="Back to Syncbay Home">

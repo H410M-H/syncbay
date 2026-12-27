@@ -23,21 +23,11 @@ export const metadata: Metadata = {
     description:
       "Open-source starter apps with their databases declared in syncbay.json. Deploy one and Syncbay provisions the databases and builds the app.",
     url: "https://www.syncbay.app/templates",
-    images: [
-      {
-        url: "https://www.syncbay.app/og-image.png",
-        width: 1200,
-        height: 630,
-        alt: "Syncbay 1-Click Templates",
-        type: "image/png",
-      },
-    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "Syncbay One-Click Templates",
     description: "Open-source Next.js, Python, Go, Rust and Node starters with their databases included.",
-    images: ["https://www.syncbay.app/og-image.png"],
   },
 };
 

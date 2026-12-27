@@ -74,7 +74,7 @@ export function StatusPageClient() {
   const bannerStyle = banner ? STATE_STYLE[banner.state] : null;
 
   return (
-    <main className="min-h-screen text-gray-100" style={{ background: "transparent" }}>
+    <main id="main-content" className="min-h-screen text-gray-100" style={{ background: "transparent" }}>
       <LandingNav />
 
       <div className="max-w-3xl mx-auto px-4 py-14">

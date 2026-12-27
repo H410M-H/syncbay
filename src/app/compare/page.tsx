@@ -3,6 +3,12 @@ import { LandingFooter } from "@/components/marketing/landing-footer";
 import { LandingNav } from "@/components/marketing/landing-nav";
 import Image from "next/image";
 import Link from "next/link";
+import {
+  COMPARE_FEATURES,
+  competitors,
+  syncbayPlatform,
+  type Mark,
+} from "@/components/marketing/compare-data";
 
 export const metadata: Metadata = {
   title: "Syncbay vs Railway, Render, Fly.io, Vercel and Coolify",
@@ -10,208 +16,7 @@ export const metadata: Metadata = {
     "Syncbay compared with Railway, Render, Fly.io, Vercel, Coolify, Dokku, Heroku, DigitalOcean App Platform and Pakistan VPS hosting — decided in 30 seconds.",
 };
 
-type Mark = "yes" | "partial" | "no";
-
-const features = [
-  "Git deploys",
-  "Databases",
-  "Workers",
-  "Your own server",
-  "No per-seat fees",
-  "Spending caps",
-  "Templates",
-  "Custom domains + TLS",
-] as const;
-
-type Feature = (typeof features)[number];
-
-interface Platform {
-  name: string;
-  shortPrice: string;
-  pricing: string;
-  chooseThemIf: string;
-  chooseSyncbayIf: string;
-  source: string;
-  sourceLabel: string;
-  marks: Record<Feature, Mark>;
-}
-
-const syncbay: Platform = {
-  name: "Syncbay",
-  shortPrice: "Free $0 · Hobby $5/mo",
-  pricing: "Free $0; Hobby $5/mo incl. $5 credits; Pro $15; Max $50; Team $100; Enterprise custom",
-  chooseThemIf: "—",
-  chooseSyncbayIf: "You want the whole stack in one dashboard — and your own runner later.",
-  source: "/pricing",
-  sourceLabel: "Syncbay pricing",
-  marks: {
-    "Git deploys": "yes",
-    Databases: "yes",
-    Workers: "yes",
-    "Your own server": "yes",
-    "No per-seat fees": "yes",
-    "Spending caps": "yes",
-    Templates: "yes",
-    "Custom domains + TLS": "partial", // Pro and above
-  },
-};
-
-const competitors: Platform[] = [
-  {
-    name: "Railway",
-    shortPrice: "Hobby $5/mo",
-    pricing: "Hobby $5/mo incl. $5 usage; Pro $20/workspace incl. $20",
-    chooseThemIf: "You want the most polished full-stack DX today.",
-    chooseSyncbayIf: "You want assisted bring-your-own-server setup and no per-seat fees within plan member limits.",
-    source: "https://resilis.io/guides/railway-pricing/",
-    sourceLabel: "Source",
-    marks: {
-      "Git deploys": "yes",
-      Databases: "yes",
-      Workers: "yes",
-      "Your own server": "no",
-      "No per-seat fees": "partial",
-      "Spending caps": "partial",
-      Templates: "yes",
-      "Custom domains + TLS": "yes",
-    },
-  },
-  {
-    name: "Render",
-    shortPrice: "$0 workspace + compute",
-    pricing: "Hobby workspace $0 + compute; Pro $25 + compute; web from $7",
-    chooseThemIf: "You want fixed-size services with simple pricing.",
-    chooseSyncbayIf: "You want usage credits and a hard spending cap, not a fee per service.",
-    source: "https://expresstech.io/render-pricing/",
-    sourceLabel: "Source",
-    marks: {
-      "Git deploys": "yes",
-      Databases: "yes",
-      Workers: "yes",
-      "Your own server": "no",
-      "No per-seat fees": "partial",
-      "Spending caps": "partial",
-      Templates: "partial",
-      "Custom domains + TLS": "yes",
-    },
-  },
-  {
-    name: "Fly.io",
-    shortPrice: "Machines from $2.19/mo",
-    pricing: "Machines from $2.19/mo; egress from $0.02/GB in NA/EU",
-    chooseThemIf: "You want global Machines and deep technical control.",
-    chooseSyncbayIf: "You want a simpler dashboard with databases and templates built in.",
-    source: "https://docs.fly.io/about/pricing",
-    sourceLabel: "Source",
-    marks: {
-      "Git deploys": "partial",
-      Databases: "partial",
-      Workers: "yes",
-      "Your own server": "no",
-      "No per-seat fees": "partial",
-      "Spending caps": "partial",
-      Templates: "no",
-      "Custom domains + TLS": "yes",
-    },
-  },
-  {
-    name: "Vercel",
-    shortPrice: "Hobby $0 · Pro $20/seat",
-    pricing: "Hobby $0 non-commercial; Pro $20/mo incl. 1 seat, extra seats $20",
-    chooseThemIf: "You are shipping a Next.js frontend and want edge previews.",
-    chooseSyncbayIf: "You need Docker services, workers and databases — without a per-seat tax.",
-    source: "https://lizard.build/blog/vercel-pricing",
-    sourceLabel: "Source",
-    marks: {
-      "Git deploys": "yes",
-      Databases: "partial",
-      Workers: "partial",
-      "Your own server": "no",
-      "No per-seat fees": "no",
-      "Spending caps": "partial",
-      Templates: "yes",
-      "Custom domains + TLS": "yes",
-    },
-  },
-  {
-    name: "Coolify / Dokku",
-    shortPrice: "Self-hosted free",
-    pricing: "Self-hosted free; Coolify Cloud from $5/mo; Dokku Pro UI $849 one-time",
-    chooseThemIf: "You want to own and operate the whole control plane yourself.",
-    chooseSyncbayIf: "You want a managed control plane, but keep the bring-your-own-runner path.",
-    source: "https://techloghub.com/compare/coolify-vs-dokku",
-    sourceLabel: "Source",
-    marks: {
-      "Git deploys": "yes",
-      Databases: "yes",
-      Workers: "yes",
-      "Your own server": "yes",
-      "No per-seat fees": "yes",
-      "Spending caps": "no",
-      Templates: "yes",
-      "Custom domains + TLS": "partial",
-    },
-  },
-  {
-    name: "Heroku",
-    shortPrice: "Eco $5/mo",
-    pricing: "Eco $5 sleeping; Basic $7; Standard-1X $25; Postgres from $5",
-    chooseThemIf: "You want mature dynos and a big add-on marketplace.",
-    chooseSyncbayIf: "You want modern templates, usage caps and hybrid compute.",
-    source: "https://ownkube.io/compare/heroku-pricing-explained",
-    sourceLabel: "Source",
-    marks: {
-      "Git deploys": "yes",
-      Databases: "yes",
-      Workers: "yes",
-      "Your own server": "no",
-      "No per-seat fees": "partial",
-      "Spending caps": "no",
-      Templates: "partial",
-      "Custom domains + TLS": "yes",
-    },
-  },
-  {
-    name: "DigitalOcean App Platform",
-    shortPrice: "From $5/mo",
-    pricing: "Containers from $5/512MB, $10–12/1GB, $25/2GB",
-    chooseThemIf: "You already live in the DigitalOcean ecosystem.",
-    chooseSyncbayIf: "You want template-first full-stack deploys, jobs and agency workspaces.",
-    source: "https://docs.digitalocean.com/products/app-platform/details/pricing/",
-    sourceLabel: "Source",
-    marks: {
-      "Git deploys": "yes",
-      Databases: "yes",
-      Workers: "yes",
-      "Your own server": "no",
-      "No per-seat fees": "yes",
-      "Spending caps": "partial",
-      Templates: "partial",
-      "Custom domains + TLS": "yes",
-    },
-  },
-  {
-    name: "Pakistan VPS / local hosting",
-    shortPrice: "Rs1,700–3,600/mo",
-    pricing: "Entry VPS roughly Rs1,700–3,600/mo; some plans require long prepay",
-    chooseThemIf: "You want raw RAM per rupee and are happy running the server.",
-    chooseSyncbayIf: "You want git deploys, previews, managed databases and TLS — no babysitting.",
-    source: "https://hosticko.com/blog/vps-price-in-pakistan/",
-    sourceLabel: "Source",
-    marks: {
-      "Git deploys": "no",
-      Databases: "partial",
-      Workers: "partial",
-      "Your own server": "yes",
-      "No per-seat fees": "yes",
-      "Spending caps": "partial",
-      Templates: "no",
-      "Custom domains + TLS": "partial",
-    },
-  },
-];
-
-const platforms = [syncbay, ...competitors];
+const platforms = [syncbayPlatform, ...competitors];
 
 function MarkIcon({ mark }: { mark: Mark }) {
   if (mark === "yes") return <span className="text-base font-black text-emerald-400" aria-label="Yes">✓</span>;
@@ -223,7 +28,7 @@ export default function ComparePage() {
   return (
     <>
       <LandingNav />
-      <main className="bg-black text-white">
+      <main id="main-content" className="bg-black text-white">
       <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
         <p className="text-xs font-bold uppercase tracking-[0.25em] text-cyan-400">Compare Syncbay</p>
         <h1 className="mt-4 text-4xl font-black tracking-tight sm:text-6xl">
@@ -296,6 +101,9 @@ export default function ComparePage() {
               <p className="mt-2 text-sm leading-relaxed text-cyan-200">
                 <strong className="text-cyan-300">Choose Syncbay if</strong> {item.chooseSyncbayIf.replace(/^You /, "you ")}
               </p>
+              <Link href={`/compare/${item.slug}`} className="mt-3 inline-block text-sm font-bold text-cyan-400 underline">
+                Syncbay vs {item.name} in detail →
+              </Link>
             </article>
           ))}
         </div>
@@ -311,7 +119,7 @@ export default function ComparePage() {
             <thead className="bg-zinc-950 text-zinc-300">
               <tr>
                 <th className="sticky left-0 bg-zinc-950 p-4">Platform</th>
-                {features.map((feature) => (
+                {COMPARE_FEATURES.map((feature) => (
                   <th key={feature} className="p-4 text-center">{feature}</th>
                 ))}
               </tr>
@@ -335,7 +143,7 @@ export default function ComparePage() {
                       {item.name}
                       <span className="block text-xs font-bold text-zinc-400">{item.shortPrice}</span>
                     </th>
-                    {features.map((feature) => (
+                    {COMPARE_FEATURES.map((feature) => (
                       <td key={feature} className="p-4 text-center">
                         <MarkIcon mark={item.marks[feature]} />
                       </td>

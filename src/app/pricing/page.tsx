@@ -42,7 +42,7 @@ export default function PricingPage() {
       <LandingNav />
 
       {/* Main Content */}
-      <main className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-16 space-y-24">
+      <main id="main-content" className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-16 space-y-24">
         {/* Hero Section */}
         <div className="text-center max-w-3xl mx-auto">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-cyan-500/30 bg-cyan-950/30 text-cyan-400 text-xs font-mono mb-6">
