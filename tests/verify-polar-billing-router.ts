@@ -23,17 +23,17 @@ for (const needle of [
   "subscriptions.update(ws.polarSubscriptionId",
   "cancel_at_period_end: cancelAtPeriodEnd",
   "portalAvailable",
-  "Stripe subscriptions are disabled",
   "already has a Polar subscription",
 ]) {
   assert.ok(router.includes(needle), `billing router missing ${needle}`);
 }
 // Plan checkout must not sell through Stripe or leak product IDs to clients.
-assert.ok(!router.includes("createSubscriptionCheckout({"), "Stripe checkout call still present");
+assert.ok(!router.includes("createSubscriptionCheckout"), "Stripe checkout procedure still present");
+assert.ok(!/stripe/i.test(router.replace(/legacy Stripe id columns|Stripe code has been removed/g, "")), "Stripe code still present in billing router");
 assert.ok(!router.includes("POLAR_PRODUCT_ID"), "env product IDs leaked into router");
 
 const limits = readFileSync("src/lib/billing/plan-limits.ts", "utf8");
 for (const needle of ["isStaffOwnedWorkspace", "SUPER_ADMIN", "ADMIN", "revokedAt", 'role: "OWNER"']) {
   assert.ok(limits.includes(needle), `plan-limits missing ${needle}`);
 }
-console.log("Polar billing router regressions passed (checkout/portal/cancel, staff unlimited, Stripe disabled).");
+console.log("Polar billing router regressions passed (checkout/portal/cancel, staff unlimited, Stripe removed).");

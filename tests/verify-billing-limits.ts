@@ -63,7 +63,7 @@ assert.equal(
   subscriptionAccess({ manualPlanKey: "team", manualPlanExpiresAt: new Date("2026-12-01T00:00:00Z") }, new Date("2026-12-05T00:00:00Z")).effectivePlan.key,
   "free"
 );
-// Polar webhook fails closed with 503 when unconfigured (like Stripe).
+// Polar webhook fails closed with 503 when unconfigured.
 const polarRoute = readFileSync("src/app/api/webhooks/polar/route.ts", "utf8");
 assert.match(polarRoute, /Polar webhooks are not configured[\s\S]*?status: 503/);
 // Enforcement is wired into creation paths.
@@ -73,7 +73,8 @@ for (const [file, needle] of [
   ["src/server/routers/workspace.ts", "assertMemberLimit"],
   ["src/server/routers/domain.ts", "assertCustomDomainsAllowed"],
   ["src/app/dashboard/usage/page.tsx", "createPlanCheckout"],
-  ["src/lib/billing/stripe-webhooks.ts", "grantIncludedCredits"],
+  ["src/lib/billing/polar-webhook.ts", "processPolarSubscriptionEvent"],
+  ["src/lib/billing/dunning.ts", "runPastDueDunning"],
 ] as const) {
   assert.ok(readFileSync(file, "utf8").includes(needle), `${file} missing ${needle}`);
 }

@@ -17,8 +17,6 @@
   ],
   "ignoreExportsUsedInFile": true,
   "ignoreDependencies": [
-    "tailwindcss",
-    "@stripe/stripe-js",
-    "@stripe/react-stripe-js"
+    "tailwindcss"
   ]
 }
