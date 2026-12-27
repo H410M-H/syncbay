@@ -37,6 +37,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
+  // Delivery-id dedupe (F-06): claim this delivery before doing any work.
+  // GitHub redeliveries (same x-github-delivery) are acknowledged without
+  // creating duplicate builds/deploys. A failed claim that is not a
+  // duplicate surfaces as an error so GitHub retries rather than us
+  // silently dropping a real delivery.
+  try {
+    await db.githubWebhookDelivery.create({ data: { id, event: eventName } });
+  } catch (err: any) {
+    if (err?.code === "P2002") {
+      return NextResponse.json({ message: "Duplicate delivery ignored", delivery: id }, { status: 200 });
+    }
+    console.error("[github-webhook] delivery dedupe claim failed", err);
+    return NextResponse.json({ error: "Failed to record delivery" }, { status: 500 });
+  }
+
   // Handle push event
   if (eventName === "push") {
     const commitSha = payload.after;
@@ -51,24 +66,36 @@ export async function POST(req: Request) {
     const branch = branchRef.replace(/^refs\/heads\//, "");
     const commitMessage = payload.head_commit?.message?.split("\n")[0] || "Update from GitHub push";
 
-    // Find services linked to this repository and branch (case-insensitive & URL flexible)
-    const urlConditions: any[] = [
-      { repoUrl: { equals: normalizedRepoUrl, mode: "insensitive" } },
-      { repoUrl: { equals: `${normalizedRepoUrl}.git`, mode: "insensitive" } },
-      { repoUrl: { equals: `${normalizedRepoUrl}/`, mode: "insensitive" } },
-      { repoUrl: { equals: rawRepoUrl, mode: "insensitive" } },
-    ];
-    if (fullName) {
-      urlConditions.push({ repoUrl: { contains: fullName, mode: "insensitive" } });
+    // Exact repository identity only (F-06): a substring/"contains" match
+    // let a push to a/b trigger services whose repoUrl merely contained
+    // that string. Enumerate the canonical URL spellings of this exact
+    // owner/repo and match them exactly (case-insensitively).
+    const exactRepoUrls = new Set<string>([
+      normalizedRepoUrl,
+      `${normalizedRepoUrl}.git`,
+      `${normalizedRepoUrl}/`,
+      rawRepoUrl,
+    ]);
+    if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(fullName)) {
+      for (const base of [
+        `https://github.com/${fullName}`,
+        `http://github.com/${fullName}`,
+        `git@github.com:${fullName}`,
+        `ssh://git@github.com/${fullName}`,
+        `github.com/${fullName}`,
+      ]) {
+        exactRepoUrls.add(base);
+        exactRepoUrls.add(`${base}.git`);
+        exactRepoUrls.add(`${base}/`);
+      }
     }
+    const urlConditions: any[] = [...exactRepoUrls]
+      .filter(Boolean)
+      .map((repoUrl) => ({ repoUrl: { equals: repoUrl, mode: "insensitive" } }));
 
-    const branchConditions: any[] = [
-      { branch },
-      { branch: null },
-      { branch: "" },
-    ];
-    if (branch === "main") branchConditions.push({ branch: "master" });
-    if (branch === "master") branchConditions.push({ branch: "main" });
+    // Exact branch only: main and master are different branches; a push to
+    // one must not deploy a service configured for the other.
+    const branchConditions: any[] = [{ branch }];
 
     const services = await db.service.findMany({
       where: {

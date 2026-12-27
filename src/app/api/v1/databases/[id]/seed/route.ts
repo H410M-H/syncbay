@@ -78,11 +78,32 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         },
       },
     },
-    select: { id: true, connectionUrl: true, provider: true, status: true },
+    select: {
+      id: true, connectionUrl: true, provider: true, status: true,
+      environment: { select: { project: { select: { workspaceId: true } } } },
+    },
   });
 
   if (!dbRecord) {
     return NextResponse.json({ error: "Database not found or access denied" }, { status: 404 });
+  }
+
+  // Seeding writes to the database: VIEWERs may not seed at all, and
+  // arbitrary customSql is restricted to OWNER/ADMIN (F-04).
+  const member = await db.workspaceMember.findUnique({
+    where: {
+      workspaceId_userId: {
+        workspaceId: dbRecord.environment.project.workspaceId,
+        userId: session.user.id,
+      },
+    },
+    select: { role: true },
+  });
+  if (!member || member.role === "VIEWER") {
+    return NextResponse.json({ error: "Viewers cannot seed databases" }, { status: 403 });
+  }
+  if (customSql && member.role !== "OWNER" && member.role !== "ADMIN") {
+    return NextResponse.json({ error: "customSql seeding requires the OWNER or ADMIN role" }, { status: 403 });
   }
   if (dbRecord.provider !== "POSTGRES") {
     return NextResponse.json({ error: "Seed fixtures are only supported for PostgreSQL databases" }, { status: 400 });

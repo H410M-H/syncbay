@@ -6,6 +6,7 @@
 import crypto from "crypto";
 import { db } from "@/lib/db";
 import { ApiTokenScope } from "@prisma/client";
+import { effectiveScope } from "@/lib/api/token-scope";
 
 export interface AuthorizedApiContext {
   tokenId: string;
@@ -51,6 +52,30 @@ export async function validateBearerToken(
     throw new Error("API token has been revoked");
   }
 
+  if (tokenRecord.expiresAt && tokenRecord.expiresAt.getTime() <= Date.now()) {
+    throw new Error("API token has expired");
+  }
+
+  // Re-check membership on every use: a removed member's token stops
+  // working, and a role downgrade immediately lowers the effective scope.
+  let scope: ApiTokenScope = tokenRecord.scope;
+  if (tokenRecord.userId) {
+    const member = await db.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: { workspaceId: tokenRecord.workspaceId, userId: tokenRecord.userId },
+      },
+      select: { role: true },
+    });
+    if (!member) {
+      throw new Error("API token owner is no longer a member of this workspace");
+    }
+    const capped = effectiveScope(tokenRecord.scope, member.role);
+    if (!capped) {
+      throw new Error("API token owner no longer has a role that may use API tokens");
+    }
+    scope = capped;
+  }
+
   if (tokenRecord.user?.suspendedAt || tokenRecord.workspace?.suspendedAt) {
     throw new Error("This account or workspace is suspended. Contact support@syncbay.app.");
   }
@@ -66,7 +91,7 @@ export async function validateBearerToken(
     tokenName: tokenRecord.name,
     workspaceId: tokenRecord.workspaceId,
     userId: tokenRecord.userId,
-    scope: tokenRecord.scope,
+    scope,
     workspaceName: tokenRecord.workspace.name,
   };
 }
