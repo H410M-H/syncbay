@@ -15,6 +15,7 @@
     ]
   },
   "context": {
+    "existingAnomalyMonitorArn": "arn:aws:ce::519613246948:anomalymonitor/9b8fd6a2-31c1-498c-ae4b-0fe7e60c6368",
     "@aws-cdk/aws-apigateway:usagePlanKeyOrderInsensitiveId": true,
     "@aws-cdk/core:stackRelativeExports": true,
     "@aws-cdk/aws-rds:lowercaseDbIdentifier": false,
