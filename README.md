@@ -154,7 +154,8 @@ See [`ROADMAP.md`](./ROADMAP.md) (current state, phases, modules) and
 - [x] Interim Sentry SDK merged (PR #69, DSN wired); native-services plan + reconstructed roadmap merged (PR #70); PRD v1.6 (#71)
 - [x] AWS free-tier guardrails deployed (PRs #76/#78: budgets, anomaly, CloudTrail, Access Analyzer, DynamoDB cache, alarms, SNS confirmed); root MFA authenticator registered
 - [x] Cloudflare-front copy corrected to Vercel DNS/edge truth; guarded Sentry test trigger added (`POST /api/internal/sentry-test`, cron bearer or super-admin session; super-admin **Send Sentry test event** button in staff console Overview → Diagnostics)
-- [ ] Phase A: live Polar (approval), Sentry test-error ingestion confirmed in Sentry UI after merge, security/OIDC cleanup, migration importers
+- [x] Sentry test-error ingestion confirmed in Sentry UI (scrubbed, no client IP/`server_name`; Sentry Prevent-Storing-IP + `user.geo` scrub rule on); Vercel `patchFetch` build failure fixed (PR #92: no restored webpack cache in production builds, Sentry auto-instrumentation off, error capture unchanged) — main checks + Vercel production green
+- [ ] Phase A: live Polar (approval), security/OIDC cleanup
 - [ ] Phases B–G: Syncbay-native Status, Errors, Pulse Analytics, Logs, Cache, Workflows (N0–N6)
 - [ ] Phase H: multi-runner HA, sandbox builds, PKR/local payments, agency mode
 - [ ] Phase I: ClickHouse/multi-region/replay only when volume proves it
