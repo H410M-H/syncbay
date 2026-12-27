@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { validateBearerToken, checkScope } from "@/lib/api/auth-token";
 import { databaseProvider, attachDatabaseVariables } from "@/lib/database-provider";
+import { encrypt } from "@/lib/crypto/env-encryption";
 
 export const dynamic = "force-dynamic";
 
@@ -106,7 +107,7 @@ export async function POST(req: NextRequest) {
       where: { id: pending.id },
       data: {
         partnerDbId: creds.partnerDbId,
-        connectionUrl: creds.connectionUrl,
+        connectionUrl: encrypt(creds.connectionUrl),
         host: creds.host,
         port: creds.port,
         containerId: creds.containerId,

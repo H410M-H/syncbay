@@ -10,6 +10,7 @@ import { assertServiceMayRun } from "@/lib/admin/guards";
 import { runKnipAnalysis } from "@/lib/buildpack/knip-analyzer";
 import { registerServiceRouteAsync } from "@/lib/edge/service-registry";
 import { applyDatabaseEnv } from "@/lib/database-provider";
+import { maybeDecrypt } from "@/lib/crypto/env-encryption";
 import { requestTunnelReload } from "@/lib/tunnel/tunnel-sync";
 import { loadServiceVolumes } from "@/lib/orchestrator/volume-payload";
 import {
@@ -219,7 +220,7 @@ export async function executeDeployment(
     const dbRefs: DatabaseRef[] = (service?.environment?.databases || []).map((d) => ({
       name: d.name,
       provider: d.provider,
-      connectionUrl: d.connectionUrl || `postgres://user:pass@localhost:5432/${d.name}`,
+      connectionUrl: d.connectionUrl ? maybeDecrypt(d.connectionUrl) : `postgres://user:pass@localhost:5432/${d.name}`,
     }));
 
     const resolved = resolveEnvironmentVariables(rawVars, {

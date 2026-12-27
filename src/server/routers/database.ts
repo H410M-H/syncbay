@@ -13,18 +13,34 @@ import { DatabaseProvider } from "@prisma/client";
 import { checkConnection, type QueryProvider } from "@/lib/query-studio/engine";
 import { getRunnerBaseUrl } from "@/lib/runner-client";
 import { backupDatabase } from "@/lib/database/backup";
+import { maybeDecrypt } from "@/lib/crypto/env-encryption";
 
 /**
  * Connection details as the caller may see them: a workspace VIEWER gets the URL with the password
  * masked and no password in `credentials` (they can see that a database exists, not log in to it).
  */
 function withCredentialsFor<T extends { connectionUrl: string; provider: string }>(inst: T, role: string | undefined) {
-  const credentials = parseDatabaseUrl(inst.connectionUrl, inst.provider as "POSTGRES" | "REDIS" | "MYSQL");
-  if (role === "OWNER" || role === "ADMIN" || role === "MEMBER") return { ...inst, credentials };
-  const masked = maskConnectionUrl(inst.connectionUrl);
+  // Stored encrypted at rest; decrypt only for the authorised response.
+  const plain = {
+    ...inst,
+    connectionUrl: maybeDecrypt(inst.connectionUrl),
+    ...("readonlyConnectionUrl" in inst && typeof inst.readonlyConnectionUrl === "string"
+      ? { readonlyConnectionUrl: maybeDecrypt(inst.readonlyConnectionUrl) }
+      : {}),
+  };
+  const credentials = parseDatabaseUrl(plain.connectionUrl, plain.provider as "POSTGRES" | "REDIS" | "MYSQL");
+  if (role === "OWNER" || role === "ADMIN" || role === "MEMBER") return { ...plain, credentials };
+  const masked = maskConnectionUrl(plain.connectionUrl);
   // Every field that embeds the password: the URL, and the CLI command built from it.
-  const cliCommand = credentials.cliCommand.split(inst.connectionUrl).join(masked); // mysql already prints -p*****
-  return { ...inst, connectionUrl: masked, credentials: { ...credentials, password: "", connectionUrl: masked, cliCommand } };
+  const cliCommand = credentials.cliCommand.split(plain.connectionUrl).join(masked); // mysql already prints -p*****
+  return {
+    ...plain,
+    connectionUrl: masked,
+    ...("readonlyConnectionUrl" in plain && typeof plain.readonlyConnectionUrl === "string"
+      ? { readonlyConnectionUrl: maskConnectionUrl(plain.readonlyConnectionUrl) }
+      : {}),
+    credentials: { ...credentials, password: "", connectionUrl: masked, cliCommand },
+  };
 }
 
 export const databaseRouter = createTRPCRouter({
@@ -188,7 +204,7 @@ export const databaseRouter = createTRPCRouter({
 
       const runnerManaged = Boolean(instance.containerId && getRunnerBaseUrl());
       const [conn, runnerProbe] = await Promise.all([
-        checkConnection({ provider: instance.provider as QueryProvider, connectionUrl: instance.connectionUrl }),
+        checkConnection({ provider: instance.provider as QueryProvider, connectionUrl: maybeDecrypt(instance.connectionUrl) }),
         runnerManaged ? checkDatabaseHealth(instance) : Promise.resolve(null),
       ]);
       return {

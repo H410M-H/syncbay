@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { Client } from "pg";
+import { maybeDecrypt } from "@/lib/crypto/env-encryption";
 
 export const dynamic = "force-dynamic";
 
@@ -128,7 +129,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Unknown fixture key" }, { status: 400 });
   }
 
-  const client = new Client({ connectionString: dbRecord.connectionUrl, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 10000 });
+  const client = new Client({ connectionString: maybeDecrypt(dbRecord.connectionUrl), ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 10000 });
   try {
     await client.connect();
     // Execute each statement individually
