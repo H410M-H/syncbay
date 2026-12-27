@@ -71,7 +71,7 @@ export function TemplatesCatalog() {
                   <div
                     className="w-12 h-12 rounded-xl flex items-center justify-center text-xl font-bold shadow-lg"
                     style={{
-                      background: "rgba(18, 18, 28, 0.14)",
+                      background: "rgba(18, 18, 28, 0.9)",
                       border: "1px solid rgba(255, 255, 255, 0.2)",
                     }}
                   >
@@ -81,7 +81,7 @@ export function TemplatesCatalog() {
                     <span
                       className="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold"
                       style={{
-                        background: "rgba(0, 0, 0, 0.14)",
+                        background: "rgba(0,0,0,0.5)",
                         border: "1px solid rgba(255, 255, 255, 0.15)",
                         color: "#38bdf8",
                       }}

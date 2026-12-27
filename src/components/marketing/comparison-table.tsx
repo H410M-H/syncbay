@@ -147,7 +147,7 @@ export function ComparisonTable() {
         <div
           className="rounded-2xl overflow-hidden"
           style={{
-            background: "linear-gradient(135deg, rgba(16, 16, 28, 0.14) 0%, rgba(8, 8, 16, 0.14) 100%)",
+            background: "linear-gradient(135deg, rgba(16, 16, 28, 0.95) 0%, rgba(8, 8, 16, 0.98) 100%)",
             border: "1px solid rgba(6, 182, 212, 0.35)",
             backdropFilter: "blur(20px)",
             boxShadow: "0 25px 60px -12px rgba(0,0,0,0.8), 0 0 35px rgba(6,182,212,0.15)",
