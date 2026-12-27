@@ -422,7 +422,7 @@ function NewProjectWizard({ template: initialTemplate }: { template: string | nu
               style={{
                 marginBottom: "16px",
                 padding: "14px",
-                background: "var(--bg-overlay)",
+                background: "rgba(15,15,31,0.14)",
                 border: "1px solid var(--border-emphasis)",
                 borderRadius: "var(--radius-md)",
               }}
@@ -505,7 +505,7 @@ function NewProjectWizard({ template: initialTemplate }: { template: string | nu
                     padding: "16px",
                     border: "1px solid var(--border-subtle)",
                     borderRadius: "var(--radius-md)",
-                    background: "var(--bg-overlay)",
+                    background: "rgba(15,15,31,0.14)",
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>

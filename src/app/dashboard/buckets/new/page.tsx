@@ -172,7 +172,7 @@ function NewBucketWizardContent() {
             <div
               style={{
                 padding: "14px",
-                background: "var(--bg-overlay)",
+                background: "rgba(15,15,31,0.14)",
                 borderRadius: "var(--radius-md)",
                 border: "1px solid var(--border-subtle)",
               }}
@@ -187,7 +187,7 @@ function NewBucketWizardContent() {
             <div
               style={{
                 padding: "14px",
-                background: "var(--bg-overlay)",
+                background: "rgba(15,15,31,0.14)",
                 borderRadius: "var(--radius-md)",
                 border: "1px solid var(--border-subtle)",
               }}
@@ -202,7 +202,7 @@ function NewBucketWizardContent() {
             <div
               style={{
                 padding: "14px",
-                background: "var(--bg-overlay)",
+                background: "rgba(15,15,31,0.14)",
                 borderRadius: "var(--radius-md)",
                 border: "1px solid var(--border-subtle)",
               }}

@@ -223,7 +223,7 @@ export function ServiceTrafficPanel({ serviceId, serviceName }: { serviceId: str
                               <strong style={{ color: "var(--text-primary)" }}>{formatCount(n)}</strong> · {formatPercent(histTotal ? pct : null, 0)}
                             </span>
                           </div>
-                          <div style={{ height: 6, background: "var(--bg-overlay)", borderRadius: 99, overflow: "hidden", marginTop: 4 }} aria-hidden="true">
+                          <div style={{ height: 6, background: "rgba(15,15,31,0.14)", borderRadius: 99, overflow: "hidden", marginTop: 4 }} aria-hidden="true">
                             <div style={{ width: `${pct}%`, height: "100%", background: SERIES_BLUE, borderRadius: 99 }} />
                           </div>
                         </li>

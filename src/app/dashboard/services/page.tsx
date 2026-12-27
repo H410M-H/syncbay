@@ -277,7 +277,7 @@ export default function ServicesPage() {
                 {/* Edge Ingress URL */}
                 <div
                   style={{
-                    background: "var(--bg-overlay)",
+                    background: "rgba(15,15,31,0.14)",
                     border: "1px solid var(--border-subtle)",
                     borderRadius: "var(--radius-sm)",
                     padding: "8px 12px",
@@ -357,13 +357,13 @@ function LogsModal({ deployId, onClose }: { deployId: string; onClose: () => voi
       <div className="card" style={{
         width: "100%", maxWidth: "900px", height: "80vh",
         display: "flex", flexDirection: "column",
-        background: "var(--bg-card)",
+        background: "rgba(15,15,31,0.14)",
       }}>
         <div style={{ padding: "16px", borderBottom: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h3 style={{ margin: 0 }}>Deployment Logs</h3>
           <button className="btn btn-ghost btn-sm" onClick={onClose}>Close</button>
         </div>
-        <div style={{ flex: 1, overflowY: "auto", padding: "16px", background: "#0a0a0a", color: "#d4d4d4", fontFamily: "monospace", fontSize: "13px" }}>
+        <div style={{ flex: 1, overflowY: "auto", padding: "16px", background: "rgba(15,15,31,0.16)", color: "#d4d4d4", fontFamily: "monospace", fontSize: "13px" }}>
           {logs.map((log, i) => (
             <div key={log.id || i} style={{ marginBottom: "4px" }}>
               <span style={{ color: "#888", marginRight: "8px" }}>[{new Date(log.timestamp).toLocaleTimeString()}]</span>

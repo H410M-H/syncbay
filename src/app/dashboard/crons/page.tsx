@@ -383,7 +383,7 @@ export default function CronsPage() {
                   <div
                     key={log.id}
                     style={{
-                      background: "var(--bg-overlay)",
+                      background: "rgba(15,15,31,0.14)",
                       border: "1px solid var(--border-subtle)",
                       borderRadius: "var(--radius-sm)",
                       padding: "10px",

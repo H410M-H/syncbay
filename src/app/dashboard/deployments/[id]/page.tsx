@@ -566,7 +566,7 @@ export default function DeploymentDetailPage() {
             overflow: "auto",
             padding: "16px",
             borderRadius: "10px",
-            background: "#08080f",
+            background: "rgba(15,15,31,0.16)",
             border: "1px solid rgba(255, 255, 255, 0.08)",
             color: "#e2e8f0",
             fontFamily: "var(--font-mono, 'JetBrains Mono', 'Fira Code', monospace)",

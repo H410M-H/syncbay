@@ -446,7 +446,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
                 alignItems: "center",
                 gap: "8px",
                 padding: "6px 12px",
-                background: "var(--bg-card)",
+                background: "rgba(15,15,31,0.14)",
                 borderColor: topbarDropdownOpen ? "var(--brand-primary)" : "var(--border-default)",
               }}
               aria-label="Switch Workspace"
@@ -467,7 +467,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
                   top: "calc(100% + 6px)",
                   left: 0,
                   width: "240px",
-                  background: "var(--bg-elevated)",
+                  background: "rgba(10,10,26,0.85)",
                   border: "1px solid var(--border-default)",
                   borderRadius: "var(--radius-md)",
                   boxShadow: "var(--shadow-lg)",
@@ -612,7 +612,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
               <span aria-hidden="true">{effectiveCollapsed ? "▶" : "◀"}</span>
               {!effectiveCollapsed && <span style={{ fontSize: "0.8125rem" }}>Collapse</span>}
             </span>
-            {!effectiveCollapsed && <span style={{ fontSize: "0.7rem", opacity: 0.6, background: "var(--bg-overlay)", padding: "2px 6px", borderRadius: "4px" }}>Ctrl+B</span>}
+            {!effectiveCollapsed && <span style={{ fontSize: "0.7rem", opacity: 0.6, background: "rgba(15,15,31,0.14)", padding: "2px 6px", borderRadius: "4px" }}>Ctrl+B</span>}
           </button>
           {/* Dynamic Workspace Selector */}
           {!effectiveCollapsed ? (
@@ -624,7 +624,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
                   width: "100%",
                   padding: "10px 12px",
                   borderRadius: "var(--radius-md)",
-                  background: "var(--bg-overlay)",
+                  background: "rgba(15,15,31,0.14)",
                   border: sidebarDropdownOpen ? "1px solid var(--brand-primary)" : "1px solid var(--border-subtle)",
                   display: "flex",
                   alignItems: "center",
@@ -660,7 +660,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
                     top: "calc(100% + 4px)",
                     left: 0,
                     right: 0,
-                    background: "var(--bg-elevated)",
+                    background: "rgba(10,10,26,0.85)",
                     border: "1px solid var(--border-default)",
                     borderRadius: "var(--radius-md)",
                     boxShadow: "var(--shadow-lg)",
@@ -764,7 +764,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
                     top: 0,
                     left: "calc(100% + 8px)",
                     width: "240px",
-                    background: "var(--bg-elevated)",
+                    background: "rgba(10,10,26,0.85)",
                     border: "1px solid var(--border-default)",
                     borderRadius: "var(--radius-md)",
                     boxShadow: "var(--shadow-lg)",
@@ -1057,7 +1057,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
                     marginLeft: effectiveCollapsed ? "8px" : 0,
                     width: effectiveCollapsed ? "250px" : "100%",
                     minWidth: "240px",
-                    background: "var(--bg-elevated)",
+                    background: "rgba(10,10,26,0.85)",
                     border: "1px solid var(--border-default)",
                     borderRadius: "var(--radius-md)",
                     boxShadow: "var(--shadow-lg)",
@@ -1303,7 +1303,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
             <span className="nav-icon">🪣</span> New Bucket
           </Link>
 
-          <div style={{ marginTop: "16px", padding: "12px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
+          <div style={{ marginTop: "16px", padding: "12px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
               <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", textTransform: "uppercase", fontWeight: 700 }}>
                 🚀 Background Theme
@@ -1559,7 +1559,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
                   <div
                     style={{
                       padding: "10px",
-                      background: "var(--bg-overlay)",
+                      background: "rgba(15,15,31,0.14)",
                       borderRadius: "var(--radius-sm)",
                       border: "1px solid var(--border-default)",
                       fontSize: "0.8rem",

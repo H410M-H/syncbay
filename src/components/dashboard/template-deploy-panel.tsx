@@ -111,7 +111,7 @@ export function TemplateDeployPanel({
           {manifest && (
             <div style={{ display: "flex", flexDirection: "column", gap: "10px", fontSize: "0.8125rem" }}>
               {/* Auto-provisioned services — chips row */}
-              <div style={{ padding: "14px 16px", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-sm)", background: "var(--bg-overlay)" }}>
+              <div style={{ padding: "14px 16px", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-sm)", background: "rgba(15,15,31,0.14)" }}>
                 <div style={{ fontWeight: 600, marginBottom: "10px", display: "flex", alignItems: "center", gap: "8px" }}>
                   Managed services
                   <span style={{ fontSize: "0.75rem", fontWeight: 400, color: "var(--text-muted)", background: "rgba(99,102,241,0.12)", border: "1px solid rgba(99,102,241,0.25)", borderRadius: "999px", padding: "2px 8px" }}>
@@ -148,7 +148,7 @@ export function TemplateDeployPanel({
                 )}
               </div>
               {/* App config summary */}
-              <div style={{ padding: "10px 16px", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-sm)", background: "var(--bg-overlay)", display: "flex", gap: "24px", flexWrap: "wrap" }}>
+              <div style={{ padding: "10px 16px", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-sm)", background: "rgba(15,15,31,0.14)", display: "flex", gap: "24px", flexWrap: "wrap" }}>
                 <span>Port <code>{manifest.port ?? "auto-detected"}</code></span>
                 <span>Health check <code>{manifest.healthcheckPath ?? "/health"}</code></span>
               </div>

@@ -295,7 +295,7 @@ export default function SettingsPage() {
                 <div className="field"><label>Name</label><input type="text" className="input" value={name} disabled /></div>
                 <div className="field"><label>Email Address</label><input type="email" className="input" value={email} disabled /></div>
               </div>
-              <div style={{ marginTop: "20px", padding: "12px 16px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ marginTop: "20px", padding: "12px 16px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <div>
                   <div style={{ fontWeight: 600, fontSize: "0.875rem" }}>Role in {activeWorkspace?.name}</div>
                   <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)", marginTop: "2px" }}>
@@ -367,7 +367,7 @@ export default function SettingsPage() {
         {patSuccess && <div style={{ padding: "10px 14px", background: "rgba(16,185,129,0.15)", border: "1px solid rgba(16,185,129,0.35)", color: "#6ee7b7", borderRadius: "var(--radius-sm)", fontSize: "0.875rem", marginBottom: "16px" }}>{patSuccess}</div>}
         {patError   && <div style={{ padding: "10px 14px", background: "rgba(239,68,68,0.15)",  border: "1px solid rgba(239,68,68,0.35)",  color: "#fca5a5", borderRadius: "var(--radius-sm)", fontSize: "0.875rem", marginBottom: "16px" }}>{patError}</div>}
 
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)", flexWrap: "wrap", gap: "12px" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)", flexWrap: "wrap", gap: "12px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
             {ghStatus?.avatarUrl
               ? <img src={ghStatus.avatarUrl} alt={ghStatus.username || "GH"} style={{ width: "36px", height: "36px", borderRadius: "50%", border: "1px solid var(--border-subtle)" }} />
@@ -528,7 +528,7 @@ export default function SettingsPage() {
 
         <div style={{ marginTop: "16px", display: "flex", flexDirection: "column", gap: "12px" }}>
           {/* Runner Webhook Secret */}
-          <div style={{ padding: "14px 16px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+          <div style={{ padding: "14px 16px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
               <span style={{ fontSize: "1.25rem" }}>🔐</span>
               <div>
@@ -543,7 +543,7 @@ export default function SettingsPage() {
           </div>
 
           {/* Access Key display */}
-          <div style={{ padding: "14px 16px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
+          <div style={{ padding: "14px 16px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
               <div>
                 <div style={{ fontWeight: 600, fontSize: "0.875rem" }}>Rotate Access Key</div>
@@ -696,12 +696,12 @@ export default function SettingsPage() {
           Syncbay is built in Pakistan by <strong>MSNS-DEV</strong>. The control plane runs on AWS; your apps and managed databases run on Syncbay runner hosts behind Cloudflare.
         </p>
         <div className="grid-2" style={{ gap: "12px", marginBottom: "16px" }}>
-          <div style={{ padding: "12px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
+          <div style={{ padding: "12px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
             <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", textTransform: "uppercase", marginBottom: "4px" }}>Maker</div>
             <div style={{ fontWeight: 700, fontSize: "0.875rem" }}>MSNS-DEV</div>
             <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>Pakistan · github.com/MSNS-DEV</div>
           </div>
-          <div style={{ padding: "12px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
+          <div style={{ padding: "12px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
             <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", textTransform: "uppercase", marginBottom: "4px" }}>Where Your Apps Run</div>
             <div style={{ fontWeight: 700, fontSize: "0.875rem" }}>Syncbay runner hosts</div>
             <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>Behind Cloudflare · support@syncbay.app</div>
@@ -806,7 +806,7 @@ export default function SettingsPage() {
                 <p style={{ fontSize: "0.875rem", color: "var(--text-secondary)", marginBottom: "20px" }}>
                   Your API token is active. Use it in the <code>Authorization: Bearer</code> header on API calls.
                 </p>
-                <div style={{ background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", padding: "12px", marginBottom: "20px", fontSize: "0.8125rem", fontFamily: "monospace", textAlign: "left", color: "var(--text-secondary)" }}>
+                <div style={{ background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", padding: "12px", marginBottom: "20px", fontSize: "0.8125rem", fontFamily: "monospace", textAlign: "left", color: "var(--text-secondary)" }}>
                   curl -H &quot;Authorization: Bearer {createdRawToken?.slice(0, 24)}…&quot; \<br />
                   &nbsp;&nbsp;https://www.syncbay.app/api/v1/projects
                 </div>

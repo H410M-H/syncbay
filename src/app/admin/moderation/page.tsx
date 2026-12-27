@@ -201,7 +201,7 @@ function ModerationQueue() {
                 )}
               </dl>
 
-              <div className={styles.preWrap} style={{ padding: "10px 12px", borderRadius: "var(--radius-md)", background: "var(--bg-overlay)", fontSize: "0.875rem", marginBottom: "12px" }}>
+              <div className={styles.preWrap} style={{ padding: "10px 12px", borderRadius: "var(--radius-md)", background: "rgba(15,15,31,0.14)", fontSize: "0.875rem", marginBottom: "12px" }}>
                 {r.description}
               </div>
 

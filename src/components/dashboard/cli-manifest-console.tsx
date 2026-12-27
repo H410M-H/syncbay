@@ -26,7 +26,7 @@ export function CliManifestConsole({ projectName }: CliManifestConsoleProps) {
         style={{
           border: "1px solid var(--border-subtle)",
           borderRadius: "var(--radius-lg)",
-          background: "linear-gradient(135deg, var(--bg-elevated), var(--bg-overlay))",
+          background: "rgba(15,15,31,0.14)",
           padding: "20px",
         }}
       >
@@ -49,7 +49,7 @@ export function CliManifestConsole({ projectName }: CliManifestConsoleProps) {
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  background: "#000",
+                  background: "rgba(0,0,0,0.35)",
                   border: "1px solid var(--border-subtle)",
                   borderRadius: "var(--radius-sm)",
                   padding: "6px 12px",
@@ -109,7 +109,7 @@ export function CliManifestConsole({ projectName }: CliManifestConsoleProps) {
           style={{
             border: "1px solid var(--border-subtle)",
             borderRadius: "var(--radius-lg)",
-            background: "var(--bg-elevated)",
+            background: "rgba(15,15,31,0.14)",
             padding: "16px",
             display: "flex",
             flexDirection: "column",
@@ -133,7 +133,7 @@ export function CliManifestConsole({ projectName }: CliManifestConsoleProps) {
           <pre
             style={{
               flex: 1,
-              background: "#000",
+              background: "rgba(0,0,0,0.35)",
               border: "1px solid var(--border-subtle)",
               borderRadius: "var(--radius-sm)",
               padding: "12px",
@@ -153,7 +153,7 @@ export function CliManifestConsole({ projectName }: CliManifestConsoleProps) {
           style={{
             border: "1px solid var(--border-subtle)",
             borderRadius: "var(--radius-lg)",
-            background: "var(--bg-elevated)",
+            background: "rgba(15,15,31,0.14)",
             padding: "16px",
             display: "flex",
             flexDirection: "column",
@@ -177,7 +177,7 @@ export function CliManifestConsole({ projectName }: CliManifestConsoleProps) {
           <pre
             style={{
               flex: 1,
-              background: "#000",
+              background: "rgba(0,0,0,0.35)",
               border: "1px solid var(--border-subtle)",
               borderRadius: "var(--radius-sm)",
               padding: "12px",
@@ -198,7 +198,7 @@ export function CliManifestConsole({ projectName }: CliManifestConsoleProps) {
         style={{
           border: "1px solid var(--border-subtle)",
           borderRadius: "var(--radius-lg)",
-          background: "var(--bg-elevated)",
+          background: "rgba(15,15,31,0.14)",
           padding: "16px",
           display: "flex",
           alignItems: "center",

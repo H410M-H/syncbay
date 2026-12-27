@@ -188,7 +188,7 @@ export default function WorkspaceSlugPage() {
               style={{
                 width: "100%",
                 height: "12px",
-                background: "var(--bg-overlay)",
+                background: "rgba(15,15,31,0.14)",
                 borderRadius: "999px",
                 overflow: "hidden",
                 border: "1px solid var(--border-subtle)",
@@ -349,7 +349,7 @@ export default function WorkspaceSlugPage() {
                         style={{
                           width: "36px",
                           height: "36px",
-                          background: "var(--bg-overlay)",
+                          background: "rgba(15,15,31,0.14)",
                           borderRadius: "var(--radius-sm)",
                           border: "1px solid var(--border-subtle)",
                           display: "grid",
@@ -433,7 +433,7 @@ export default function WorkspaceSlugPage() {
                     justifyContent: "space-between",
                     alignItems: "center",
                     padding: "10px 12px",
-                    background: "var(--bg-overlay)",
+                    background: "rgba(15,15,31,0.14)",
                     borderRadius: "var(--radius-sm)",
                     border: "1px solid var(--border-subtle)",
                   }}
@@ -489,7 +489,7 @@ export default function WorkspaceSlugPage() {
                   key={log.id}
                   style={{
                     padding: "10px 12px",
-                    background: "var(--bg-overlay)",
+                    background: "rgba(15,15,31,0.14)",
                     borderRadius: "var(--radius-sm)",
                     border: "1px solid var(--border-subtle)",
                     display: "flex",

@@ -252,7 +252,7 @@ export function ActionMenu({
               padding: "6px",
               border: "1px solid var(--border-default)",
               borderRadius: "12px",
-              background: "var(--bg-elevated)",
+              background: "rgba(10,10,26,0.85)",
               boxShadow: "0 12px 32px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08)",
               display: "flex",
               flexDirection: "column",

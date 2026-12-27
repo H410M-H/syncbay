@@ -368,7 +368,7 @@ export default function UsagePage() {
             const isCurrent = (subscription?.planKey ?? "free") === plan.key;
             const isPaid = ["hobby", "pro", "max", "team"].includes(plan.key);
             return (
-              <div key={plan.key} style={{ padding: "16px", borderRadius: "var(--radius-md)", border: isCurrent ? "1.5px solid var(--brand-primary)" : "1px solid var(--border-subtle)", background: "var(--bg-overlay)" }}>
+              <div key={plan.key} style={{ padding: "16px", borderRadius: "var(--radius-md)", border: isCurrent ? "1.5px solid var(--brand-primary)" : "1px solid var(--border-subtle)", background: "rgba(15,15,31,0.14)" }}>
                 <div style={{ fontWeight: 700 }}>{plan.name}{plan.badge ? ` · ${plan.badge}` : ""}</div>
                 <div style={{ fontSize: "1.4rem", fontWeight: 800, margin: "6px 0" }}>
                   {plan.monthlyPriceCents === 0 ? "Free" : plan.monthlyPriceCents === -1 ? "Custom" : `$${plan.monthlyPriceCents / 100}/mo`}
@@ -438,7 +438,7 @@ export default function UsagePage() {
               style={{
                 width: "100%",
                 height: "16px",
-                background: "var(--bg-overlay)",
+                background: "rgba(15,15,31,0.14)",
                 borderRadius: "999px",
                 overflow: "hidden",
                 border: "1px solid var(--border-subtle)",
@@ -610,7 +610,7 @@ export default function UsagePage() {
                 <span style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>Loading cards...</span>
               </div>
             ) : !paymentMethods || paymentMethods.length === 0 ? (
-              <div style={{ padding: "20px 12px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px dashed var(--border-default)", textAlign: "center" }}>
+              <div style={{ padding: "20px 12px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px dashed var(--border-default)", textAlign: "center" }}>
                 <div style={{ fontSize: "24px", marginBottom: "6px" }}>💳</div>
                 <div style={{ fontWeight: 600, fontSize: "0.875rem", color: "var(--text-primary)" }}>
                   No Payment Card on File
@@ -637,7 +637,7 @@ export default function UsagePage() {
                       key={pm.id}
                       style={{
                         padding: "10px 14px",
-                        background: "var(--bg-overlay)",
+                        background: "rgba(15,15,31,0.14)",
                         borderRadius: "var(--radius-md)",
                         border: pm.isDefault ? "1px solid var(--border-emphasis)" : "1px solid var(--border-subtle)",
                         display: "flex",
@@ -997,7 +997,7 @@ export default function UsagePage() {
             <span style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>Loading invoices...</span>
           </div>
         ) : !invoices || invoices.length === 0 ? (
-          <div style={{ padding: "32px 16px", textAlign: "center", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)" }}>
+          <div style={{ padding: "32px 16px", textAlign: "center", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)" }}>
             <div style={{ fontSize: "28px", marginBottom: "8px" }}>🧾</div>
             <div style={{ fontWeight: 600, fontSize: "0.875rem" }}>No Invoices Yet</div>
             <p style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginTop: "4px" }}>
@@ -1111,7 +1111,7 @@ export default function UsagePage() {
         >
           <div
             className="card"
-            style={{ width: "100%", maxWidth: "500px", background: "var(--bg-elevated)", border: "1px solid var(--border-emphasis)" }}
+            style={{ width: "100%", maxWidth: "500px", background: "rgba(15,15,31,0.14)", border: "1px solid var(--border-emphasis)" }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>

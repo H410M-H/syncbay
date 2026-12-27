@@ -473,7 +473,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
           <div
             style={{
               padding: "16px",
-              background: "var(--bg-overlay)",
+              background: "rgba(15,15,31,0.14)",
               borderRadius: "var(--radius-md)",
               border: "1px solid var(--border-subtle)",
             }}
@@ -557,7 +557,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
 
           <div className="grid-2" style={{ gap: "20px", marginBottom: "24px" }}>
             {/* Rate Limiting Config Card */}
-            <div style={{ padding: "16px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
+            <div style={{ padding: "16px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
                 <h4 style={{ fontSize: "0.95rem" }}>Sliding-Window Rate Limiter</h4>
                 <span className="badge badge-active" style={{ fontSize: "0.65rem" }}>Active</span>
@@ -589,7 +589,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
             </div>
 
             {/* Enforcement summary (real rule counts) */}
-            <div style={{ padding: "16px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
+            <div style={{ padding: "16px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
                 <h4 style={{ fontSize: "0.95rem" }}>Edge Firewall Enforcement</h4>
                 <span className="badge badge-active" style={{ fontSize: "0.65rem" }}>{wafConfig?.enabled === false ? "Disabled" : "Proxy"}</span>
@@ -719,7 +719,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
 
           <div className="grid-2" style={{ gap: "20px", marginBottom: "24px" }}>
             {/* Split Slider */}
-            <div style={{ padding: "20px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
+            <div style={{ padding: "20px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
                 <h4 style={{ fontSize: "0.95rem" }}>Traffic Weight Distribution</h4>
                 <span
@@ -746,7 +746,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
               </div>
 
               {/* Progress visual */}
-              <div style={{ height: "14px", background: "var(--bg-card)", borderRadius: "99px", overflow: "hidden", display: "flex", marginBottom: "16px" }}>
+              <div style={{ height: "14px", background: "rgba(15,15,31,0.14)", borderRadius: "99px", overflow: "hidden", display: "flex", marginBottom: "16px" }}>
                 <div style={{ width: `${100 - canaryWeight}%`, background: "var(--brand-primary)", transition: "width 0.3s" }} />
                 <div style={{ width: `${canaryWeight}%`, background: "var(--brand-accent)", transition: "width 0.3s" }} />
               </div>
@@ -775,24 +775,24 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
             </div>
 
             {/* Circuit Breaker Tripwire Card */}
-            <div style={{ padding: "20px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
+            <div style={{ padding: "20px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
               <h4 style={{ fontSize: "0.95rem", marginBottom: "8px" }}>Automated Circuit Breaker</h4>
               <p style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "16px" }}>
                 Protects end users by automatically resetting canary weight to 0% if 5xx errors spike above threshold.
               </p>
 
               <div style={{ display: "flex", flexDirection: "column", gap: "10px", fontSize: "0.8125rem" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "8px", background: "var(--bg-card)", borderRadius: "var(--radius-sm)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "8px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-sm)" }}>
                   <span>5xx Safety Threshold:</span>
                   <strong>{canaryConfig?.autoRollbackThreshold5xxPercent}% max error rate</strong>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "8px", background: "var(--bg-card)", borderRadius: "var(--radius-sm)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "8px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-sm)" }}>
                   <span>Canary Current Error Rate:</span>
                   <strong style={{ color: "var(--status-active)" }}>
                     {canaryConfig?.lastHealthEvaluation?.canary5xxRatePercent ?? 0}%
                   </strong>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "8px", background: "var(--bg-card)", borderRadius: "var(--radius-sm)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "8px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-sm)" }}>
                   <span>Health Evaluation:</span>
                   <span className="badge badge-active" style={{ fontSize: "0.65rem" }}>
                     {canaryConfig?.lastHealthEvaluation?.healthy ? "HEALTHY" : "TRIPPED"}
@@ -823,7 +823,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
             <div
               style={{
                 padding: "20px",
-                background: "var(--bg-overlay)",
+                background: "rgba(15,15,31,0.14)",
                 borderRadius: "var(--radius-md)",
                 border: "1px solid var(--border-emphasis)",
                 marginBottom: "20px",
@@ -875,7 +875,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
                       alignItems: "center",
                       justifyContent: "space-between",
                       padding: "10px 14px",
-                      background: "var(--bg-card)",
+                      background: "rgba(15,15,31,0.14)",
                       borderRadius: "var(--radius-sm)",
                       border: "1px solid var(--border-subtle)",
                     }}
@@ -911,7 +911,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
           </div>
 
           {tuningResult && (
-            <div style={{ padding: "20px", background: "var(--bg-overlay)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
+            <div style={{ padding: "20px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
                 <div>
                   <div style={{ fontSize: "0.75rem", textTransform: "uppercase", color: "var(--text-muted)", fontWeight: 700 }}>
@@ -925,15 +925,15 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
               </div>
 
               <div className="grid-3" style={{ gap: "12px", marginBottom: "16px" }}>
-                <div style={{ padding: "10px", background: "var(--bg-card)", borderRadius: "var(--radius-sm)" }}>
+                <div style={{ padding: "10px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-sm)" }}>
                   <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Build Command</div>
                   <code>{tuningResult.buildCommand}</code>
                 </div>
-                <div style={{ padding: "10px", background: "var(--bg-card)", borderRadius: "var(--radius-sm)" }}>
+                <div style={{ padding: "10px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-sm)" }}>
                   <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Start Command</div>
                   <code>{tuningResult.startCommand}</code>
                 </div>
-                <div style={{ padding: "10px", background: "var(--bg-card)", borderRadius: "var(--radius-sm)" }}>
+                <div style={{ padding: "10px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-sm)" }}>
                   <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Port &amp; Healthcheck</div>
                   <code>Port: {tuningResult.port} ({tuningResult.healthCheckUrl})</code>
                 </div>
@@ -994,7 +994,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
             </div>
           )}
 
-          <div className="card" style={{ background: "var(--bg-overlay)" }}>
+          <div className="card" style={{ background: "rgba(15,15,31,0.14)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "12px" }}>
               <div>
                 <h4 style={{ fontSize: "1rem", fontWeight: 700, marginBottom: "4px" }}>
@@ -1035,7 +1035,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
           </div>
 
           {vercelPlan && (
-            <div className="card" style={{ background: "var(--bg-overlay)" }}>
+            <div className="card" style={{ background: "rgba(15,15,31,0.14)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
                 <h4 style={{ fontSize: "0.95rem", fontWeight: 700 }}>
                   Synthesized Syncbay Optimizations
@@ -1046,15 +1046,15 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
               </div>
 
               <div className="grid-3" style={{ gap: "12px", marginBottom: "16px" }}>
-                <div style={{ padding: "10px", background: "var(--bg-card)", borderRadius: "var(--radius-sm)" }}>
+                <div style={{ padding: "10px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-sm)" }}>
                   <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Edge Crons Synthesized</div>
                   <strong style={{ fontSize: "1.1rem" }}>{vercelPlan.cronsToCreate.length} Jobs</strong>
                 </div>
-                <div style={{ padding: "10px", background: "var(--bg-card)", borderRadius: "var(--radius-sm)" }}>
+                <div style={{ padding: "10px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-sm)" }}>
                   <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>WAF Rate Limit</div>
                   <strong style={{ fontSize: "1.1rem" }}>{vercelPlan.wafRules.rateLimitRpm} RPM</strong>
                 </div>
-                <div style={{ padding: "10px", background: "var(--bg-card)", borderRadius: "var(--radius-sm)" }}>
+                <div style={{ padding: "10px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-sm)" }}>
                   <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Compute Scaling</div>
                   <strong style={{ fontSize: "1.1rem" }}>{vercelPlan.computeSpec.instanceType} (Scale-to-Zero)</strong>
                 </div>

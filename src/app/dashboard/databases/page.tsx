@@ -314,7 +314,7 @@ export default function DatabasesPage() {
                 {/* Connection URL Box */}
                 <div
                   style={{
-                    background: "var(--bg-overlay)",
+                    background: "rgba(15,15,31,0.14)",
                     border: "1px solid var(--border-subtle)",
                     borderRadius: "var(--radius-sm)",
                     padding: "10px 14px",
@@ -497,7 +497,7 @@ export default function DatabasesPage() {
 
         <pre
           style={{
-            background: "#080812",
+            background: "rgba(15,15,31,0.16)",
             border: "1px solid var(--border-subtle)",
             borderRadius: "var(--radius-sm)",
             padding: "16px",
