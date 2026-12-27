@@ -21,6 +21,7 @@ import { dockerBuildPrefix, ensureContainerBuilder, fallbackBuildCommand, isCach
 import { redactSecrets } from "./redact.ts";
 import { dockerVolumeFlags, prepareNativeVolumes, type VolumeMount } from "./volumes.ts";
 import { COMMON_APP_PORTS, Semaphore, containerEnv, parseListeningPorts, pickNodeVersion, shq, tailText } from "./launch.ts";
+import { containerHardeningFlags, nativeExecutionAllowed } from "./container-hardening.ts";
 import {
   BUILD_CA_FILE,
   GENERATED_DOCKERFILE,
@@ -1503,7 +1504,7 @@ server.listen(port, "0.0.0.0", () => {
         dockerLaunch = async (appPort: number) => {
           const runEnv = containerEnv(appEnv, { PORT: String(appPort) }, { HOST: "0.0.0.0" });
           const networkFlag = svcNetworkName ? `--network ${svcNetworkName}` : "";
-          const runCmd = `docker run -d --name ${containerName} --label syncbay.app-job=${appJobLabel} --restart unless-stopped -p {{PORT}}:${appPort} ${networkFlag} ${dockerVolumeFlags(options.volumes)} ${runEnv.dockerFlags.join(" ")} ${imageTag}${startArgs}`
+          const runCmd = `docker run -d --name ${containerName} --label syncbay.app-job=${appJobLabel} --restart unless-stopped ${containerHardeningFlags()} -p 127.0.0.1:{{PORT}}:${appPort} ${networkFlag} ${dockerVolumeFlags(options.volumes)} ${runEnv.dockerFlags.join(" ")} ${imageTag}${startArgs}`
             .replace(/\s+/g, " ")
             .trim();
           log(`Launching application container: ${runCmd.replace("{{PORT}}", String(assignedPort))}`);
@@ -1533,7 +1534,15 @@ server.listen(port, "0.0.0.0", () => {
         containerPort = appPort;
         containerId = await dockerLaunch(containerPort);
       } else {
-        // Containerless native process execution mode (Termux / Linux host without Docker daemon)
+        // Containerless native process execution mode (Termux / Linux host without Docker daemon).
+        // Customer code runs unsandboxed on the host, so in production this
+        // is gated off unless the operator opts in (single-tenant hosts).
+        if (!nativeExecutionAllowed()) {
+          throw new PipelineStepError(
+            "Docker is not available on this runner and native host-process execution is disabled in production. Install/start Docker, or set RUNNER_ALLOW_NATIVE=true only on a single-tenant host.",
+            1
+          );
+        }
         strategy = "nixpacks";
         log(`Native process execution strategy activated for ${serviceName}`);
 

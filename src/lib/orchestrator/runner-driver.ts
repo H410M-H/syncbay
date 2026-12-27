@@ -1242,7 +1242,9 @@ export class SshRunnerDriver implements RunnerDriver {
       }
     }
 
-    return `docker run -d --name ${name} --restart unless-stopped -p ${safeHostPort}:${safeContainerPort} ${dockerVolumeArgs(params.volumes)} ${envFlags.join(" ")} ${tag}`.replace(/ {2,}/g, " ").trim();
+    // Hardening mirrors runner/src/container-hardening.ts defaults: caps,
+    // no capabilities, no privilege escalation, loopback-only publish.
+    return `docker run -d --name ${name} --restart unless-stopped --memory=1g --memory-swap=1g --cpus=1 --pids-limit=512 --cap-drop=ALL --security-opt=no-new-privileges:true -p 127.0.0.1:${safeHostPort}:${safeContainerPort} ${dockerVolumeArgs(params.volumes)} ${envFlags.join(" ")} ${tag}`.replace(/ {2,}/g, " ").trim();
   }
 
   public async dispatchBuild(params: BuildDispatchParams): Promise<BuildDispatchResult> {
