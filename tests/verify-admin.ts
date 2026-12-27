@@ -297,6 +297,53 @@ async function main() {
     assert.strictEqual(await resolveGithubToken({ projectId: project.id, userId: outsider.id, check }), `gho_member_${RUN}`, "an outsider's own token is not used for this project");
     ok("cron/webhook deploys use a working token of the project's workspace; revoked tokens are cleared and skipped");
 
+    // ─── 9. Polar staff billing (PR5) ────────────────────────────────────────
+    console.log("\n[9] Polar staff billing");
+    const { PERMISSIONS, permissionsOf } = await import("../src/lib/admin/permissions");
+    assert.deepStrictEqual(permissionsOf("SUPER_ADMIN"), PERMISSIONS, "SUPER_ADMIN holds every permission");
+    const adj = await B.adjustCredits({ workspaceId: workspace.id, amountCents: 2500, reason: "Goodwill credits for outage" });
+    assert.strictEqual(adj.creditBalanceCents, 2500);
+    const adj2 = await B.adjustCredits({ workspaceId: workspace.id, amountCents: -500, reason: "Correcting goodwill amount" });
+    assert.strictEqual(adj2.creditBalanceCents, 2000);
+    await rejects(B.adjustCredits({ workspaceId: workspace.id, amountCents: -999999, reason: "Too much correction here" }), "BAD_REQUEST", /below zero/);
+    await rejects(caller(mod.id).admin.adjustCredits({ workspaceId: workspace.id, amountCents: 100, reason: "Moderator cannot adjust" }), "FORBIDDEN");
+    const staffTx = await prisma.creditTransaction.findFirstOrThrow({ where: { workspaceId: workspace.id, kind: "STAFF_ADJUSTMENT" } });
+    assert.ok(staffTx);
+    ok("credit adjust (reason-gated, audited, floor at zero); moderators forbidden");
+
+    await B.assignPlan({ workspaceId: workspace.id, planKey: "enterprise", reason: "Enterprise comp agreement" });
+    const billed = await B.workspace({ id: workspace.id });
+    assert.strictEqual(billed.billing?.manualPlanKey, "enterprise");
+    assert.strictEqual(billed.billing?.effectivePlanKey, "enterprise");
+    assert.ok(Array.isArray(billed.billing?.creditTransactions) && billed.billing.creditTransactions.length >= 2);
+    await B.revokePlan({ workspaceId: workspace.id, reason: "Comp agreement ended" });
+    assert.strictEqual((await B.workspace({ id: workspace.id })).billing?.manualPlanKey, null);
+    await rejects(B.revokePlan({ workspaceId: workspace.id, reason: "Nothing to revoke now" }), "CONFLICT");
+    ok("manual plan assign (Enterprise/comp) and revoke, reflected in customer 360 billing");
+
+    await B.setSpendCap({ workspaceId: workspace.id, spendingCapCents: 5000, reason: "Customer asked for a cap" });
+    assert.strictEqual((await prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } })).spendingCapCents, 5000);
+    await B.setSpendCap({ workspaceId: workspace.id, spendingCapCents: null, reason: "Customer removed the cap" });
+    assert.strictEqual((await prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } })).spendingCapCents, null);
+    ok("workspace.spend_cap.set is wired (set and clear)");
+
+    await rejects(
+      B.refundPolarOrder({ workspaceId: workspace.id, creditTransactionId: staffTx.id, reason: "Refund requested by customer", confirm: "wrong-slug" }),
+      "BAD_REQUEST", /Type/
+    );
+    await rejects(
+      B.refundPolarOrder({ workspaceId: workspace.id, creditTransactionId: staffTx.id, reason: "Refund requested by customer", confirm: workspace.slug }),
+      "BAD_REQUEST", /no Polar order/
+    );
+    const billingAudit = await B.audit();
+    const billingActions = new Set(billingAudit.items.map((a: any) => a.action));
+    for (const a of ["billing.credit.adjust", "billing.plan.assign", "billing.plan.revoke", "workspace.spend_cap.set"]) {
+      assert.ok(billingActions.has(a), `audited: ${a}`);
+    }
+    const ov = await B.overview();
+    assert.strictEqual(typeof ov.revenue?.polarCents, "number", "revenue includes Polar split");
+    ok("refund guards (typed slug, Polar order required); billing actions audited; revenue includes Polar");
+
     console.log(`\n✅ verify-admin: ${passed} checks passed (real Postgres, real routers and route handlers)`);
   } finally {
     await cleanup();

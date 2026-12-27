@@ -65,7 +65,8 @@
     "test:secrets": "node node_modules/tsx/dist/cli.mjs tests/verify-secrets-fail-closed.ts",
     "test:contract": "node node_modules/tsx/dist/cli.mjs tests/verify-developer-contract.ts",
     "test:pricing-calculator": "node node_modules/tsx/dist/cli.mjs tests/verify-pricing-calculator.ts",
-    "test:migration": "node node_modules/tsx/dist/cli.mjs tests/verify-migration-importers.ts"
+    "test:migration": "node node_modules/tsx/dist/cli.mjs tests/verify-migration-importers.ts",
+    "test:polar-staff-billing": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-staff-billing.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"
