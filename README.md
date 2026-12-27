@@ -154,7 +154,7 @@ See [`ROADMAP.md`](./ROADMAP.md) (current state, phases, modules) and
 - [x] Interim Sentry SDK merged (PR #69, DSN wired); native-services plan + reconstructed roadmap merged (PR #70); PRD v1.6 (#71)
 - [x] AWS free-tier guardrails deployed (PRs #76/#78: budgets, anomaly, CloudTrail, Access Analyzer, DynamoDB cache, alarms, SNS confirmed); root MFA authenticator registered
 - [x] Cloudflare-front copy corrected to Vercel DNS/edge truth; guarded Sentry test trigger added (`POST /api/internal/sentry-test`, cron bearer or super-admin session; super-admin **Send Sentry test event** button in staff console Overview → Diagnostics)
-- [x] Sentry test-error ingestion confirmed in Sentry UI (scrubbed, no client IP/`server_name`; Sentry Prevent-Storing-IP + `user.geo` scrub rule on); Vercel `patchFetch` build failure fixed (PR #92: no restored webpack cache in production builds, Sentry auto-instrumentation off, error capture unchanged) — main checks + Vercel production green
+- [x] Sentry test-error ingestion confirmed in Sentry UI (scrubbed, no client IP/`server_name`; Sentry Prevent-Storing-IP + `user.geo` scrub rule on); Vercel `patchFetch` build failure fixed (PR #92: no restored webpack cache in production builds, Sentry auto-instrumentation off, error capture unchanged) — main checks + Vercel production green; Sentry flush hardened (retrying `flushSentry`, test trigger returns 502 instead of claiming success when unflushed, `onRequestError` flushes in Next `after()` so serverless freeze cannot drop queued events)
 - [ ] Phase A: live Polar (approval), security/OIDC cleanup
 - [ ] Phases B–G: Syncbay-native Status, Errors, Pulse Analytics, Logs, Cache, Workflows (N0–N6)
 - [ ] Phase H: multi-runner HA, sandbox builds, PKR/local payments, agency mode

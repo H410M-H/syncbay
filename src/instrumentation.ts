@@ -78,4 +78,20 @@ export async function register() {
 }
 
 import * as Sentry from "@sentry/nextjs";
-export const onRequestError = Sentry.captureRequestError;
+import { after } from "next/server";
+import { flushSentry } from "@/lib/sentry-flush";
+
+// captureRequestError only queues the event; on Vercel the function can
+// freeze once the error response is sent, dropping it before transport.
+// Flush inside after() so delivery completes before the instance freezes.
+export const onRequestError: typeof Sentry.captureRequestError = (...args) => {
+  Sentry.captureRequestError(...args);
+  try {
+    after(async () => {
+      await flushSentry(2_000, 2);
+    });
+  } catch {
+    // Outside a request scope after() throws; flush inline best-effort.
+    void flushSentry(2_000, 1);
+  }
+};
