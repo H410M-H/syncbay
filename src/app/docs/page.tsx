@@ -231,12 +231,12 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
   openapi: {
     eyebrow: "Developers / Reference",
     title: "OpenAPI reference",
-    intro: "Download the OpenAPI 3.1 document at /api/v1/openapi.json (no auth needed) to generate clients or explore the API. It covers projects, services, deployments and databases; token management is dashboard-only.",
+    intro: "Download the OpenAPI 3.1 document at /api/v1/openapi.json (no auth needed) to generate clients or explore the API. It covers projects, services, deployments, databases and tokens, with request-body schemas for every create endpoint.",
     code: "curl https://www.syncbay.app/api/v1/openapi.json",
     cards: [
       ["Format", "OpenAPI 3.1 JSON, served by the control plane with the production and local servers listed.", "BearerAuth security scheme: Authorization: Bearer sb_live_…"],
       ["Auth & scopes", "Reads accept any active token; service creation and deploys need deploy-only or full access; project and database creation need full access.", "Create tokens in the dashboard; the raw token is shown once."],
-      ["Scope of the API", "Create/list projects, services, deployments and databases. No update or delete endpoints yet.", "Domains, variables, buckets, crons and billing are dashboard-only for now."],
+      ["Scope of the API", "Create/list projects, services, deployments, databases and tokens (token creation is session-authenticated). No update or delete endpoints yet.", "Domains, variables, buckets, crons and billing are dashboard-only for now."],
     ],
   },
   integrations: {
@@ -244,7 +244,7 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
     title: "GitHub",
     intro: "Sign in with GitHub (repo scope) to deploy private repositories. Push webhooks start deploys; pull request webhooks create preview environments. Google and email sign-in work too, but only GitHub enables push deploys and previews.",
     cards: [
-      ["Push to deploy", "A push to a service's tracked branch starts a new deployment (main and master are treated as aliases). Paused services and services with Deploy on push turned off are skipped.", "Commit SHAs come from GitHub; Syncbay never invents them."],
+      ["Push to deploy", "A push to a service's tracked branch starts a new deployment. Branch matching is exact — main and master are different branches — and the repository must match exactly. Paused services and services with Deploy on push turned off are skipped.", "Commit SHAs come from GitHub; Syncbay never invents them."],
       ["PR previews", "Opened/synchronize/reopened pull requests deploy a pr-<n> preview; a syncbay/preview commit status and a comment link the preview to the pull request.", "The preview environment is destroyed when the PR closes. Previews scale to zero between visits."],
       ["CI-gated deploys", "Turn off Deploy on push and call the reusable Syncbay deploy workflow (or POST /api/v1/deployments) from GitHub Actions after your checks pass, with a deploy-only token stored as a repository secret.", "Pin the reusable workflow to a reviewed commit SHA instead of a floating branch."],
       ["Tokens", "Unattended deploys use a working GitHub token from your workspace.", "A token GitHub rejects is cleared and skipped rather than failing every deploy."],
@@ -318,7 +318,7 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
     intro: "The template manifest Syncbay reads from a repository root when deploying. Every field is optional — {} is valid — unknown keys are ignored, the file is capped at 32 KiB, and it never runs code or names an image. Validation happens on the server before anything is created, and errors name the field.",
     code: "{\n  \"name\": \"My App\",\n  \"port\": 8000,\n  \"healthcheckPath\": \"/health\",\n  \"services\": [{ \"type\": \"postgres\", \"extensions\": [\"vector\"] }],\n  \"env\": [{ \"key\": \"JWT_SECRET\", \"secret\": true, \"generate\": \"secret\" }]\n}",
     cards: [
-      ["Two formats, one filename", "This page documents the template manifest Syncbay reads when deploying a repository. The syncbay CLI's init/validate commands currently use a different, incompatible syncbay.json shape.", "If you generated syncbay.json with the CLI, it will not provision databases or variables on deploy — rewrite it in the format above."],
+      ["Two formats, one filename", "This page documents the template manifest Syncbay reads when deploying a repository. The syncbay CLI's init/validate commands use a richer shape (version/project/services/databases). Both parsers accept either shape and convert, so a CLI-generated syncbay.json deploys and a template manifest validates in the CLI.", "Conversion uses the first CLI service and maps its databases (MySQL cannot be declared in a template manifest) and env defaults; fields with no equivalent (scaling, regions, storage) are ignored on deploy."],
       ["Variable resolution", "For each env entry: your typed value wins, then a generated secret, then the default; a required entry with none of those is reported missing and nothing is created.", "Keys not declared in the manifest are ignored. Retrying a template deploy reuses the service, databases and generated secrets from the first attempt."],
     ],
     tables: [

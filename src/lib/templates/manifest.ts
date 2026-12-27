@@ -77,7 +77,54 @@ function formatIssues(error: z.ZodError): string {
     .join("; ");
 }
 
-/** Parses and validates a manifest (a JSON string or an already-parsed value). Throws ManifestError. */
+const CLI_DATABASE_TYPE: Record<string, "postgres" | "redis"> = {
+  POSTGRES: "postgres",
+  REDIS: "redis",
+  // MySQL cannot be declared in a template manifest; it is dropped here and
+  // must be created from the Databases page (documented in /docs).
+};
+
+/**
+ * The CLI manifest (`src/lib/manifest/parser.ts`) and this template manifest
+ * historically shared the syncbay.json filename with incompatible shapes.
+ * Both parsers now accept either shape and convert: a CLI manifest
+ * (version/project/services[{name,run,env,healthcheck}]/databases) becomes
+ * a template manifest here, using its first service.
+ */
+function cliManifestToTemplate(value: Record<string, unknown>): Record<string, unknown> | null {
+  const services = Array.isArray(value.services) ? value.services : [];
+  const first = services[0] as Record<string, any> | undefined;
+  const looksCli =
+    typeof value.project === "string" &&
+    first !== undefined &&
+    typeof first === "object" &&
+    typeof first.name === "string" &&
+    !("type" in first);
+  if (!looksCli) return null;
+
+  const envRecord = first.env && typeof first.env === "object" && !Array.isArray(first.env) ? first.env : {};
+  const databases = Array.isArray(value.databases) ? value.databases : [];
+  return {
+    name: typeof value.project === "string" ? value.project : undefined,
+    slug: first.name,
+    port: typeof first.run?.port === "number" ? first.run.port : undefined,
+    healthcheckPath: typeof first.healthcheck?.path === "string" ? first.healthcheck.path : undefined,
+    services: databases
+      .filter((db: any) => db && CLI_DATABASE_TYPE[String(db.provider || "POSTGRES").toUpperCase()])
+      .map((db: any) => ({ type: CLI_DATABASE_TYPE[String(db.provider || "POSTGRES").toUpperCase()] })),
+    // Drop env entries the platform injects for a declared database
+    // (e.g. the CLI starter's DATABASE_URL placeholder): injection fills
+    // them, and the template schema rejects the duplication.
+    env: Object.entries(envRecord)
+      .filter(([key, v]) => typeof v === "string" && !databases.some((db: any) => {
+        const type = CLI_DATABASE_TYPE[String(db?.provider || "POSTGRES").toUpperCase()];
+        return type && defaultServiceEnvKey(type) === key;
+      }))
+      .map(([key, v]) => ({ key, default: v as string })),
+  };
+}
+
+/** Parses and validates a manifest (a JSON string or an already-parsed value). Throws ManifestError. Accepts both the template and CLI manifest shapes. */
 export function parseTemplateManifest(input: string | unknown): TemplateManifest {
   let value: unknown = input;
   if (typeof input === "string") {
@@ -91,7 +138,7 @@ export function parseTemplateManifest(input: string | unknown): TemplateManifest
     }
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new ManifestError("syncbay.json must be a JSON object");
-  const parsed = manifestSchema.safeParse(value);
+  const parsed = manifestSchema.safeParse(cliManifestToTemplate(value as Record<string, unknown>) ?? value);
   if (!parsed.success) throw new ManifestError(`Invalid syncbay.json: ${formatIssues(parsed.error)}`);
   const m = parsed.data;
 
