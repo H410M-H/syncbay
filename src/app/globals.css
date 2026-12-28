@@ -1106,6 +1106,24 @@ tr:hover td { background: var(--bg-hover); }
   .lg\:gap-12      { gap: 3rem; }
 }
 
+@media (min-width: 1200px) {
+  /* Landing nav switches to the full link row at 1200px (fix/nav-spacing).
+     These must live in the hand-rolled subset: unlayered .hidden/.flex above
+     beat Tailwind's layered min-[1200px]: variants, so the nav stayed hidden
+     and the hamburger stayed visible at desktop widths. */
+  .min-\[1200px\]\:flex   { display: flex; }
+  .min-\[1200px\]\:hidden { display: none; }
+}
+
+@media (min-width: 1280px) {
+  .xl\:px-6  { padding-left: 1.5rem; padding-right: 1.5rem; }
+  .xl\:gap-6 { gap: 1.5rem; }
+}
+
+@media (min-width: 1536px) {
+  .\32xl\:gap-6 { gap: 1.5rem; }
+}
+
 
 /* ─── Dashboard UX polish ─────────────────────────────────────────────────── */
 .btn:focus-visible, a:focus-visible, .input:focus-visible, select:focus-visible,
