@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import Link from "next/link";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { StatusBadge } from "@/components/marketing/status-badge";
 import { GitHubStars } from "@/components/marketing/github-stars";
+import { NewsletterForm } from "@/components/marketing/newsletter-form";
 
 const FOOTER_COLUMNS = [
   {
@@ -86,20 +87,6 @@ const REQUEST_PATH = [
 ];
 
 export function LandingFooter() {
-  const [updatesEmail, setUpdatesEmail] = useState("");
-
-  // No newsletter backend exists yet, so this opens the visitor's email
-  // client with a message to support — it never claims a subscription
-  // happened. The address is added manually until a real list exists.
-  const requestUpdates = () => {
-    const body = updatesEmail.trim()
-      ? `Please email Syncbay updates to ${updatesEmail.trim()}.`
-      : "Please email me Syncbay updates.";
-    window.location.href = `mailto:support@syncbay.app?subject=${encodeURIComponent(
-      "Syncbay updates",
-    )}&body=${encodeURIComponent(body)}`;
-  };
-
   return (
     <footer
       className="relative z-10 border-t pt-20 pb-12 px-4 sm:px-6 lg:px-8 text-xs"
@@ -211,40 +198,7 @@ export function LandingFooter() {
               </div>
 
               <div className="mt-6 pt-6 border-t border-white/10">
-                <label htmlFor="footer-updates-email" className="block text-xs font-bold text-white mb-2">
-                  Get updates by email
-                </label>
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <input
-                    id="footer-updates-email"
-                    type="email"
-                    value={updatesEmail}
-                    onChange={(e) => setUpdatesEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    autoComplete="email"
-                    className="flex-1 px-4 py-3 rounded-xl text-xs font-medium text-white placeholder:text-slate-500 outline-none focus:border-cyan-400"
-                    style={{
-                      background: "rgba(8, 8, 18, 0.14)",
-                      border: "1px solid rgba(255, 255, 255, 0.15)",
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={requestUpdates}
-                    className="px-6 py-3 rounded-xl text-xs font-bold font-mono text-center transition-all duration-200 hover:scale-105 whitespace-nowrap"
-                    style={{
-                      background: "rgba(8, 8, 18, 0.14)",
-                      border: "1px solid rgba(6, 182, 212, 0.5)",
-                      color: "#38bdf8",
-                    }}
-                  >
-                    Request updates
-                  </button>
-                </div>
-                <p className="text-[11px] text-slate-400 font-medium mt-2 leading-relaxed">
-                  No newsletter backend yet — this opens your email client with a message to
-                  support@syncbay.app, and we add you manually. Nothing is subscribed until you send it.
-                </p>
+                <NewsletterForm source="footer" />
               </div>
             </div>
           </div>
