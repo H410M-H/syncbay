@@ -30,6 +30,8 @@ lists names and the exact non-secret values the code expects.
 | `RUNNER_DRIVER` | `webhook` — the only correct value for the EC2 runner. Canonical set: `webhook \| queue \| ssh \| local \| mock`. Aliases `ec2`/`aws`/`cloud`/`remote`/`push` are accepted as `webhook` (and `pull` as `queue`) but log a warning; any other value now fails deploys loudly at preflight instead of silently simulating them. |
 | `RUNNER_URL` | `https://runner.syncbay.app` |
 | `RUNNER_SECRET` | secret; must be identical on the runner host |
+| `RUNNER_SECRET_NEXT` | rotation only: staged incoming runner secret, dual-accepted until activation; remove after swap |
+| `RUNNER_SECRET_PREVIOUS` | rotation only: outgoing runner secret, dual-accepted briefly after swap; remove to retire old key |
 | `RUNNER_FALLBACK_LOCAL` | `false` — a failed dispatch must fail the deployment, never fall back to the in-process simulated driver. (There is no `RUNNER_FALLBACK` setting; a legacy `RUNNER_FALLBACK=amplify` is interpreted as `RUNNER_FALLBACK_LOCAL=false` with a warning. On serverless/production the fallback now defaults off even when unset.) |
 | `RUNNER_FORCE_LOCAL` | absent (or `false`) |
 | `RUNNER_QUEUE_MODE` | absent for webhook mode (`pull` only for pull-mode runners) |

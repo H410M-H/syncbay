@@ -17,21 +17,38 @@ import { BuildPipeline, DefaultPipelineExecutor, prewarmBaseImages, type Pipelin
 import { PortManager, defaultPortManager } from "./port-manager.ts";
 import { createTunnelDriver, type TunnelDriver, type TunnelDriverConfig } from "./tunnel-driver.ts";
 import { isValidIngressHostname } from "./tunnel-config.ts";
-import { NonceCache, verifyAndConsume, verifyCanonicalSignature } from "./request-auth.ts";
+import { NonceCache, verifyAndConsumeAny, verifyCanonicalSignatureAny } from "./request-auth.ts";
 import { JobPullConsumer } from "./job-consumer.ts";
-import { PROXY_AUTH_HEADER, parseTargetPort, resolveProxyAuthMode, verifyProxyAuth, type ProxyAuthMode } from "./proxy-auth.ts";
+import { PROXY_AUTH_HEADER, parseTargetPort, resolveProxyAuthMode, verifyProxyAuthAny, type ProxyAuthMode } from "./proxy-auth.ts";
+import {
+  resolveRunnerSecrets,
+  secretFingerprint,
+  verifyRunnerSecretHeaders,
+  type RunnerSecretEntry,
+  type RunnerSecretSlot,
+} from "./runner-secrets.ts";
 
 /** Max clock skew / replay window for signed requests. */
 /** Dev-only fallback secret; the daemon refuses to start without RUNNER_SECRET in production. */
 const DEV_RUNNER_SECRET = "syncbay-runner-secret";
 
-function resolveDaemonSecret(explicit?: string): string {
-  const secret = explicit || process.env.RUNNER_WEBHOOK_SECRET || process.env.RUNNER_SECRET || process.env.SYNCBAY_WEBHOOK_SECRET;
-  if (secret) return secret;
+/**
+ * Accepted secret slots for verification: current (explicit config, else
+ * `RUNNER_WEBHOOK_SECRET` / `RUNNER_SECRET` / `SYNCBAY_WEBHOOK_SECRET`), plus
+ * verify-only `RUNNER_SECRET_NEXT` / `RUNNER_SECRET_PREVIOUS` for rotation.
+ * Only the current secret is ever used to sign or send outbound.
+ */
+function resolveDaemonSecrets(config: DaemonConfig): RunnerSecretEntry[] {
+  const entries = resolveRunnerSecrets({
+    current: config.webhookSecret,
+    next: config.webhookSecretNext ?? config.runnerSecretNext,
+    previous: config.webhookSecretPrevious ?? config.runnerSecretPrevious,
+  });
+  if (entries.some((entry) => entry.slot === "current")) return entries;
   if (process.env.NODE_ENV === "production") {
     throw new Error("[runner-daemon] RUNNER_SECRET must be set in production");
   }
-  return DEV_RUNNER_SECRET;
+  return [{ slot: "current", secret: DEV_RUNNER_SECRET }, ...entries];
 }
 import { RunnerServices } from "./services.ts";
 import { RUNNER_VERSION } from "./version.ts";
@@ -44,7 +61,16 @@ import { ensureBuildx, getToolchainStatus } from "./build-hints.ts";
 export interface DaemonConfig {
   port?: number;
   host?: string;
+  /** Current secret: the only one used for signing/outbound. Defaults to the current-secret env aliases. */
   webhookSecret?: string;
+  /** Verify-only incoming secret for rotation; defaults to `RUNNER_SECRET_NEXT` (`""` disables). */
+  webhookSecretNext?: string;
+  /** Verify-only outgoing secret for rotation; defaults to `RUNNER_SECRET_PREVIOUS` (`""` disables). */
+  webhookSecretPrevious?: string;
+  /** Alias of `webhookSecretNext`. */
+  runnerSecretNext?: string;
+  /** Alias of `webhookSecretPrevious`. */
+  runnerSecretPrevious?: string;
   queueMode?: boolean;
   pollIntervalMs?: number;
   portManager?: PortManager;
@@ -261,7 +287,10 @@ export class RequestBodyError extends Error {
 export class RunnerDaemon {
   public readonly port: number;
   public readonly host: string;
+  /** Current secret only: signing/outbound never use next/previous. */
   public readonly webhookSecret: string;
+  /** Accepted verification slots (current + verify-only next/previous). Never serialised. */
+  private readonly secretEntries: RunnerSecretEntry[];
   public readonly queueMode: boolean;
   public readonly pollIntervalMs: number;
   public readonly tunnelDriver: TunnelDriver;
@@ -292,7 +321,8 @@ export class RunnerDaemon {
   constructor(config: DaemonConfig = {}) {
     this.port = config.port ?? parseInt(process.env.RUNNER_PORT || "8080", 10);
     this.host = config.host || process.env.RUNNER_HOST || "0.0.0.0";
-    this.webhookSecret = resolveDaemonSecret(config.webhookSecret);
+    this.secretEntries = resolveDaemonSecrets(config);
+    this.webhookSecret = this.secretEntries.find((entry) => entry.slot === "current")!.secret;
     const queueEnv = (process.env.RUNNER_QUEUE_MODE || "").toLowerCase();
     this.queueMode = config.queueMode ?? (queueEnv === "pull" || queueEnv === "true");
     this.pollIntervalMs = config.pollIntervalMs ?? (parseInt(process.env.RUNNER_POLL_INTERVAL_MS || "", 10) || 2000);
@@ -310,7 +340,9 @@ export class RunnerDaemon {
    * Timing-safe HMAC SHA-256 verification of the canonical request string
    * `${ts}.${nonce}.${METHOD}.${path}.${body}` (must match `signRequest()` in the control plane's
    * runner-driver.ts). `path` is the request pathname; for GET routes `body` is the job id.
-   * Pure check: it does not consume the nonce (see `verifySignedRequest`).
+   * Dual-accept: a signature under the current, next or previous secret verifies
+   * (rotation; next/previous are verify-only). Pure check: it does not consume
+   * the nonce (see `verifySignedRequest`).
    */
   public verifySignature(
     method: string,
@@ -320,14 +352,31 @@ export class RunnerDaemon {
     timestampHeader: string | undefined,
     nonce: string | undefined
   ): boolean {
-    return verifyCanonicalSignature(this.webhookSecret, {
-      method,
-      pathname,
-      body,
-      signature: signatureHeader,
-      timestamp: timestampHeader,
-      nonce,
-    });
+    return (
+      verifyCanonicalSignatureAny(this.secretEntries, {
+        method,
+        pathname,
+        body,
+        signature: signatureHeader,
+        timestamp: timestampHeader,
+        nonce,
+      }) !== null
+    );
+  }
+
+  /**
+   * Bearer / `x-runner-secret` verification against every accepted slot.
+   * Returns only the matched slot and its fingerprint, never the secret.
+   * (No daemon route authenticates this way today — signed routes stay
+   * HMAC-only, so a bearer value cannot bypass nonce replay protection; this
+   * is the shared check for any bearer-authenticated caller.)
+   */
+  public verifyRunnerSecretHeaders(headers: {
+    authorization?: string | string[] | undefined;
+    xRunnerSecret?: string | string[] | undefined;
+  }): { slot: RunnerSecretSlot; fingerprint: string } | null {
+    const matched = verifyRunnerSecretHeaders(this.secretEntries, headers);
+    return matched ? { slot: matched.slot, fingerprint: secretFingerprint(matched.secret) } : null;
   }
 
   /** Verifies a signed request and consumes its nonce, so any replay (any method) gets 401. */
@@ -339,7 +388,19 @@ export class RunnerDaemon {
     timestamp: string | undefined,
     nonce: string | undefined
   ): boolean {
-    return verifyAndConsume(this.webhookSecret, this.nonces, { method, pathname, body, signature, timestamp, nonce });
+    return this.verifySignedRequestSlot(method, pathname, body, signature, timestamp, nonce) !== null;
+  }
+
+  /** Like `verifySignedRequest`, but reports which secret slot matched (for /api/auth/verify-key). */
+  private verifySignedRequestSlot(
+    method: string,
+    pathname: string,
+    body: string,
+    signature: string | undefined,
+    timestamp: string | undefined,
+    nonce: string | undefined
+  ): RunnerSecretEntry | null {
+    return verifyAndConsumeAny(this.secretEntries, this.nonces, { method, pathname, body, signature, timestamp, nonce });
   }
 
   /** Header-signed request (`X-Syncbay-Signature` / `-Timestamp` / `-Nonce`), single-use. */
@@ -586,6 +647,30 @@ export class RunnerDaemon {
     // Read full request body
     const body = await this.readBody(req);
 
+    // POST /api/auth/verify-key: rotation probe. HMAC-signed like every other
+    // daemon route (canonical POST + pathname + raw body, single-use nonce);
+    // answers which accepted slot the caller's secret is, by fingerprint only.
+    // The secret itself is never returned, and an unsigned/wrong-key probe
+    // learns nothing beyond 401.
+    if (pathname === "/api/auth/verify-key" && method === "POST") {
+      const matched = this.verifySignedRequestSlot(
+        "POST",
+        pathname,
+        body,
+        req.headers["x-syncbay-signature"] as string | undefined,
+        req.headers["x-syncbay-timestamp"] as string | undefined,
+        req.headers["x-syncbay-nonce"] as string | undefined
+      );
+      if (!matched) {
+        res.writeHead(401, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: false, error: "Unauthorized: Invalid or missing HMAC signature" }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ ok: true, slot: matched.slot, fingerprint: secretFingerprint(matched.secret) }));
+      return;
+    }
+
     // Managed databases & web terminals (runner/src/services.ts)
     if (await this.services.handle(req, res, pathname, body, (p, s, t) => this.verifySignedRequest(method, pathname, p, s, t, req.headers["x-syncbay-nonce"] as string | undefined))) {
       return;
@@ -692,7 +777,10 @@ export class RunnerDaemon {
    */
   private async handleProxiedRequest(req: http.IncomingMessage, res: http.ServerResponse, rawTarget: unknown): Promise<void> {
     const port = parseTargetPort(rawTarget);
-    if (this.proxyAuth === "required" && (port === null || !verifyProxyAuth(this.webhookSecret, port, req.headers[PROXY_AUTH_HEADER]))) {
+    if (
+      this.proxyAuth === "required" &&
+      (port === null || !verifyProxyAuthAny(this.secretEntries, port, req.headers[PROXY_AUTH_HEADER]))
+    ) {
       req.resume();
       res.writeHead(401, { "Content-Type": "application/json", "x-syncbay-proxy": "unauthorized" });
       res.end(JSON.stringify({ error: "unauthorized", message: "Proxied requests must carry a valid x-syncbay-proxy-auth for the target port" }));
@@ -719,6 +807,12 @@ export class RunnerDaemon {
     delete headers["host"];
     delete headers["x-target-port"];
     delete headers[PROXY_AUTH_HEADER];
+    // Runner credentials / signing material must never reach a customer app,
+    // even if a control plane sends them on a proxied request.
+    delete headers["x-runner-secret"];
+    delete headers["x-syncbay-signature"];
+    delete headers["x-syncbay-timestamp"];
+    delete headers["x-syncbay-nonce"];
     // Internal routing metadata, not app input: the upstream URL/port would
     // otherwise be visible to (and reflectable by) customer code.
     delete headers["x-syncbay-port"];
@@ -1309,6 +1403,7 @@ export class RunnerDaemon {
     }
     this.pullConsumer = new JobPullConsumer({
       apiUrl,
+      // Outbound signing is always the current secret, never next/previous.
       secret: this.webhookSecret,
       runnerId: process.env.RUNNER_ID,
       pollIntervalMs: this.pollIntervalMs,
@@ -1392,11 +1487,11 @@ export class RunnerDaemon {
 
     // 2. Control Plane HTTP API endpoint
     const apiUrl = process.env.SYNCBAY_API_URL || "http://127.0.0.1:3000";
-    const secret = this.webhookSecret || process.env.RUNNER_SECRET;
-    const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
-    if (secret) {
-      reqHeaders["Authorization"] = `Bearer ${secret}`;
-    }
+    // Outbound bearer is always the current secret, never next/previous.
+    const reqHeaders: Record<string, string> = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${this.webhookSecret}`,
+    };
 
     for (const h of uniqueHosts) {
       try {

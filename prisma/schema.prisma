@@ -1166,3 +1166,25 @@ model NewsletterSubscriber {
   @@index([status, createdAt])
   @@map("newsletter_subscribers")
 }
+
+/// Staged runner HMAC key rotation. Stores only the SHA-256 fingerprint of
+/// the incoming secret — the secret itself is shown once to the super admin
+/// who staged it and lives only in env (RUNNER_SECRET_NEXT, then
+/// RUNNER_SECRET after the swap, RUNNER_SECRET_PREVIOUS briefly).
+/// Status: STAGED → VERIFIED (runner accepted the next secret) →
+/// ACTIVATED (runner accepts it as current) | CANCELLED.
+model RunnerKeyRotation {
+  id            String    @id @default(cuid())
+  fingerprint   String // sha256(secret) hex, first 16 chars
+  status        String    @default("STAGED")
+  createdById   String
+  verifiedSlot  String?
+  createdAt     DateTime  @default(now())
+  verifiedAt    DateTime?
+  activatedAt   DateTime?
+  cancelledAt   DateTime?
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@map("runner_key_rotations")
+}

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { stripRunnerSecretEnv } from "./runner-secrets.ts";
 
 /**
  * Build toolchain checks for the runner host.
@@ -37,7 +38,7 @@ export function withBuildToolHint(message: string): string {
 
 function run(cmd: string, args: string[]): Promise<{ ok: boolean; out: string; missing: boolean }> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: 10_000 }, (err, stdout, stderr) => {
+    execFile(cmd, args, { env: stripRunnerSecretEnv(process.env), timeout: 10_000 }, (err, stdout, stderr) => {
       resolve({
         ok: !err,
         out: `${stdout || ""}${stderr || ""}`.trim().split("\n")[0] || "",

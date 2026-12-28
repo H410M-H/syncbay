@@ -16,6 +16,7 @@ import type * as http from "node:http";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import { execFile } from "node:child_process";
+import { stripRunnerSecretEnv } from "./runner-secrets.ts";
 
 export interface ContainerMetrics {
   containerId: string;
@@ -40,7 +41,7 @@ function sendJson(res: http.ServerResponse, status: number, payload: unknown): v
 
 function run(cmd: string, args: string[], timeoutMs = 10_000): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile(cmd, args, { env: stripRunnerSecretEnv(process.env), timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as any).code === "number" ? (err as any).code : 1) : 0;
       resolve({ code, stdout: String(stdout || ""), stderr: String(stderr || "") });
     });

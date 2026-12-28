@@ -9,6 +9,7 @@ import { EventEmitter } from "node:events";
 import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import { generateRunnerTunnelYaml, writeFileAtomic, type TunnelIngressRoute } from "./tunnel-config.ts";
+import { stripRunnerSecretEnv } from "./runner-secrets.ts";
 
 export type TunnelStatus =
   | "STOPPED"
@@ -241,7 +242,7 @@ export class CloudflareTunnelDriver extends BaseTunnelDriver {
           const spawner = this.config.customSpawner || spawn;
           const proc = spawner(bin, args, {
             stdio: ["ignore", "pipe", "pipe"],
-            env: { ...process.env },
+            env: stripRunnerSecretEnv({ ...process.env }),
           });
 
           this.childProcess = proc;
@@ -567,6 +568,7 @@ export class SshReverseTunnelDriver extends BaseTunnelDriver {
           const spawner = this.config.customSpawner || spawn;
           const proc = spawner("ssh", args, {
             stdio: ["ignore", "pipe", "pipe"],
+            env: stripRunnerSecretEnv({ ...process.env }),
           });
 
           this.childProcess = proc;

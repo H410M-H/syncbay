@@ -137,6 +137,39 @@ export default function SettingsPage() {
 
   // ── Plugin keys (localStorage) ───────────────────────────────────────────────
   const [pluginKeys, setPluginKeys] = useState<PluginKey[]>([]);
+  // ── Runner key rotation (super admin; staged, dual-accept) ───────────────
+  const [rotation, setRotation] = useState<any>(null);
+  const [rotationEnv, setRotationEnv] = useState<any>(null);
+  const [rotationSecret, setRotationSecret] = useState<string | null>(null);
+  const [rotationBusy, setRotationBusy] = useState(false);
+  const [rotationError, setRotationError] = useState("");
+  const [rotationForbidden, setRotationForbidden] = useState(false);
+  const loadRotation = useCallback(async () => {
+    try {
+      const res = await fetch("/api/v1/admin/runner-key", { cache: "no-store" });
+      if (res.status === 403) { setRotationForbidden(true); return; }
+      const data = await res.json();
+      if (data.ok) { setRotation(data.rotation); setRotationEnv(data.env); }
+    } catch { /* status stays unknown */ }
+  }, []);
+  useEffect(() => { loadRotation(); }, [loadRotation]);
+  const rotationAction = useCallback(async (action: string) => {
+    setRotationBusy(true); setRotationError("");
+    try {
+      const res = await fetch("/api/v1/admin/runner-key", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json();
+      if (!data.ok) { setRotationError(data.error || "Rotation action failed"); return; }
+      if (action === "stage" && data.secret) setRotationSecret(data.secret);
+      setRotation(data.rotation);
+      pushToast("success", action === "stage" ? "New runner key staged — copy it now, shown once" : `Runner key ${action} succeeded`);
+      loadRotation();
+    } catch (e: any) { setRotationError(e?.message || "Rotation action failed"); }
+    finally { setRotationBusy(false); }
+  }, [loadRotation]);
+
   const [showPluginModal, setShowPluginModal] = useState(false);
   const [pluginKeyType, setPluginKeyType]   = useState<string>("slack");
   const [pluginKeyName, setPluginKeyName]   = useState<string>("");
@@ -554,15 +587,45 @@ export default function SettingsPage() {
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                disabled
-                title="Coming soon — requires runner restart after rotation"
+                disabled={rotationBusy || rotationForbidden}
+                title={rotationForbidden ? "Super admin only" : "Stage a new runner key (dual-accept, no downtime)"}
+                onClick={async () => {
+                  if (await confirmAction("Stage a new runner key? The new secret is shown once. Deploy it as RUNNER_SECRET_NEXT on the runner host and control plane, verify, then swap env and activate.")) {
+                    rotationAction("stage");
+                  }
+                }}
               >
                 🔄 Rotate Key
               </button>
             </div>
             <div style={{ marginTop: "12px", padding: "10px 12px", background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.3)", borderRadius: "var(--radius-sm)", fontSize: "0.8125rem", color: "#fbbf24" }}>
-              ⚠️ Rotating requires updating the secret in the control plane environment (Vercel) and on the runner host, plus a runner restart, to avoid webhook 401 errors during the switchover window.
+              Staged rotation, dual-accept — no 401 window: 1) Stage here (super admin, secret shown once). 2) Set <code>RUNNER_SECRET_NEXT</code> on the runner host + control plane, redeploy/restart. 3) Verify. 4) Swap: <code>RUNNER_SECRET</code>=new, <code>RUNNER_SECRET_PREVIOUS</code>=old, remove NEXT, redeploy. 5) Activate, then remove PREVIOUS to retire the old key.
             </div>
+            {rotationForbidden && <div style={{ marginTop: "10px", fontSize: "0.8125rem", color: "var(--text-muted)" }}>Runner key rotation is super-admin only.</div>}
+            {rotation && (
+              <div style={{ marginTop: "10px", fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
+                Latest rotation: <strong>{rotation.status}</strong> · fingerprint <code>{rotation.fingerprint}</code>
+                {rotationEnv ? <> · NEXT {rotationEnv.nextConfigured ? "configured" : "not set"} · PREVIOUS {rotationEnv.previousConfigured ? "configured" : "not set"}</> : null}
+              </div>
+            )}
+            {rotationSecret && (
+              <div style={{ marginTop: "10px", padding: "10px 12px", background: "rgba(15,15,31,0.14)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-sm)", fontSize: "0.8125rem" }}>
+                <div style={{ marginBottom: "6px" }}>New secret — shown once, copy it into <code>RUNNER_SECRET_NEXT</code> on both sides:</div>
+                <code style={{ wordBreak: "break-all" }}>{rotationSecret}</code>
+                <div style={{ marginTop: "8px", display: "flex", gap: "8px" }}>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigator.clipboard?.writeText(rotationSecret)}>Copy</button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRotationSecret(null)}>Hide</button>
+                </div>
+              </div>
+            )}
+            {rotationError && <div style={{ marginTop: "10px", fontSize: "0.8125rem", color: "#f87171" }}>{rotationError}</div>}
+            {rotation && ["STAGED", "VERIFIED"].includes(rotation.status) && !rotationForbidden && (
+              <div style={{ marginTop: "10px", display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={rotationBusy} onClick={() => rotationAction("verify")}>Verify runner accepts next key</button>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={rotationBusy || rotation.status !== "VERIFIED"} onClick={() => rotationAction("activate")}>Activate (after env swap)</button>
+                <button type="button" className="btn btn-danger btn-sm" disabled={rotationBusy} onClick={() => rotationAction("cancel")}>Cancel rotation</button>
+              </div>
+            )}
           </div>
         </div>
       </div>

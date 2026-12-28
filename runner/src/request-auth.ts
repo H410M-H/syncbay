@@ -13,6 +13,7 @@
  */
 
 import * as crypto from "node:crypto";
+import type { RunnerSecretEntry } from "./runner-secrets.ts";
 
 export const SIGNATURE_TOLERANCE_MS = 300000;
 const NONCE_PATTERN = /^[a-f0-9]{32}$/i;
@@ -86,8 +87,36 @@ export class NonceCache {
   }
 }
 
-/** Verifies the signature, then consumes the nonce (only authentic requests can burn a nonce). */
-export function verifyAndConsume(secret: string, cache: NonceCache, parts: SignedRequestParts): boolean {
-  if (!verifyCanonicalSignature(secret, parts)) return false;
-  return cache.consume(parts.nonce!, Number(parts.timestamp));
+/**
+ * Dual-accept verification for secret rotation (see runner-secrets.ts): the
+ * entry whose secret (current, next or previous) verifies the signature, or
+ * null. Pure check: it does not consume the nonce. Every slot is checked, so
+ * timing does not reveal which slot matched.
+ */
+export function verifyCanonicalSignatureAny(
+  entries: readonly RunnerSecretEntry[],
+  parts: SignedRequestParts,
+  now: number = Date.now()
+): RunnerSecretEntry | null {
+  let matched: RunnerSecretEntry | null = null;
+  for (const entry of entries) {
+    if (verifyCanonicalSignature(entry.secret, parts, now) && !matched) matched = entry;
+  }
+  return matched;
+}
+
+/**
+ * Dual-accept `verifyAndConsume`: returns the matched slot entry, or null when
+ * the signature verifies under no accepted secret or the nonce was already
+ * used. The nonce is consumed once, across all slots, so a request signed
+ * with the next secret cannot be replayed under the current one (or vice versa).
+ */
+export function verifyAndConsumeAny(
+  entries: readonly RunnerSecretEntry[],
+  cache: NonceCache,
+  parts: SignedRequestParts
+): RunnerSecretEntry | null {
+  const matched = verifyCanonicalSignatureAny(entries, parts);
+  if (!matched) return null;
+  return cache.consume(parts.nonce!, Number(parts.timestamp)) ? matched : null;
 }

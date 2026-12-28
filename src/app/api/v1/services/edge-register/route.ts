@@ -15,8 +15,8 @@ import { hasValidRunnerSecret } from "@/lib/edge/runner-auth";
 export const dynamic = "force-dynamic";
 
 function verifyRunnerAuth(req: NextRequest): boolean {
-  const configuredSecret = process.env.RUNNER_SECRET || process.env.SYNCBAY_WEBHOOK_SECRET;
-  if (!configuredSecret) {
+  const configured = process.env.RUNNER_WEBHOOK_SECRET || process.env.RUNNER_SECRET || process.env.SYNCBAY_WEBHOOK_SECRET || process.env.RUNNER_SECRET_NEXT || process.env.RUNNER_SECRET_PREVIOUS;
+  if (!configured) {
     // Open only in local dev / simulated test environments; production must configure a secret
     return process.env.NODE_ENV !== "production";
   }

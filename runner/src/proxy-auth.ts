@@ -19,6 +19,7 @@
  */
 
 import * as crypto from "node:crypto";
+import type { RunnerSecretEntry } from "./runner-secrets.ts";
 
 export const PROXY_AUTH_HEADER = "x-syncbay-proxy-auth";
 export const PROXY_AUTH_TOLERANCE_SECONDS = 300;
@@ -29,7 +30,11 @@ function proxyAuthMac(secret: string, ts: number, port: number): string {
   return crypto.createHmac("sha256", secret).update(`proxy.v1.${ts}.${port}`).digest("hex");
 }
 
-/** Token for `port` (used by tests and in-process callers; the control plane has its own copy). */
+/**
+ * Token for `port` (used by tests and in-process callers; the control plane has its own copy).
+ * Signing always uses the single current secret; next/previous are verify-only
+ * (see `verifyProxyAuthAny` and runner-secrets.ts).
+ */
 export function signProxyAuth(secret: string, port: number, nowMs: number = Date.now()): string {
   const ts = Math.floor(nowMs / 1000);
   return `v1.${ts}.${proxyAuthMac(secret, ts, port)}`;
@@ -45,6 +50,24 @@ export function verifyProxyAuth(secret: string, port: number, header: unknown, n
   const provided = Buffer.from(match[2], "hex");
   const expected = Buffer.from(proxyAuthMac(secret, ts, port), "hex");
   return provided.length === expected.length && crypto.timingSafeEqual(provided, expected);
+}
+
+/**
+ * Dual-accept verification for secret rotation: the entry whose secret
+ * (current, next or previous) verifies the token for `port`, or null. Every
+ * slot is checked, so timing does not reveal which slot matched.
+ */
+export function verifyProxyAuthAny(
+  entries: readonly RunnerSecretEntry[],
+  port: number,
+  header: unknown,
+  nowMs: number = Date.now()
+): RunnerSecretEntry | null {
+  let matched: RunnerSecretEntry | null = null;
+  for (const entry of entries) {
+    if (verifyProxyAuth(entry.secret, port, header, nowMs) && !matched) matched = entry;
+  }
+  return matched;
 }
 
 export type ProxyAuthMode = "required" | "off";
