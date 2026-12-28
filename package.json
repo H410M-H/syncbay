@@ -74,7 +74,8 @@
     "test:runner-key-rotation": "node node_modules/tsx/dist/cli.mjs tests/verify-runner-key-rotation.ts",
     "test:fail-closed": "node node_modules/tsx/dist/cli.mjs tests/verify-fail-closed-simulation.ts",
     "test:db-backfill": "node node_modules/tsx/dist/cli.mjs tests/verify-db-url-backfill.ts",
-    "test:oauth-tokens": "node node_modules/tsx/dist/cli.mjs tests/verify-oauth-token-encryption.ts"
+    "test:oauth-tokens": "node node_modules/tsx/dist/cli.mjs tests/verify-oauth-token-encryption.ts",
+    "test:key-rotation": "node node_modules/tsx/dist/cli.mjs tests/verify-key-rotation.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"
