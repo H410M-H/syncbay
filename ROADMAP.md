@@ -60,12 +60,13 @@ explicit approval for that exact action; billing is **Polar only** (Stripe code 
 | Staff/ops | Staff console, audit, moderation, abuse reports | Staff passkeys, abuse signals, CSV exports, margin registry |
 | **Native services** | Interim external accounts (above); building blocks in repo (analytics, telemetry, cache, jobs, health, `/status`, flags) | Phases N0–N7 below |
 | Templates | Stack templates + template manifest in wizard | One public starter repo per landing template, deploy buttons |
-| Data | Query Studio (read-only role), Data view, R2 backups | Backup restore execution, volume snapshots/enforcement, PITR |
+| Data | Query Studio (read-only role), Data view, R2 backups, runner-mediated backup restore (empty target, Owner/Admin) | Volume snapshots/enforcement, PITR |
 
 ## Phases
 
 ### Phase A — Trust and activation (now)
-- [ ] Live Polar production checkout + refund proof (explicit approval first)
+- [x] Live Polar production configured (org/products/webhook/`POLAR_ENV=production`, 2026-12-28)
+- [ ] Live Polar purchase + refund proof (skipped by founder 2026-12-28; credit/refund clawback remains unverified live)
 - [x] Sentry SDK merged as interim error tracking (PR #69; DSN wired in Vercel, redeployed)
 - [x] Guarded Sentry test trigger added (`POST /api/internal/sentry-test`: CRON_SECRET bearer or SUPER_ADMIN session, returns event id, PII-scrubbed) + super-admin **Send Sentry test event** button (staff console Overview → Diagnostics, same-origin POST, shows event id)
 - [x] Sentry scrub hardened: `Forwarded`/`X-Forwarded-*`/`X-Real-IP`/`X-Vercel-Proxied-For` client-IP headers, `X-Vercel-Ip-*` geo headers, and `ip`/`geo`/`server_name`/`hostname` fields dropped before send (covered by `test:sentry`)
@@ -77,7 +78,10 @@ explicit approval for that exact action; billing is **Polar only** (Stripe code 
 - [ ] Re-check Vercel Function Storage after retention cleanup; escalate if still ~7.4 GB
 - [ ] Tighten RDS security group (remove broad 5432 ingress where possible)
 - [ ] Security cleanup: rotate exposed credentials, GitHub Actions → OIDC, remove legacy secrets after test
-- [ ] Migration importers (Railway/Render/Heroku/Compose/env export), pricing calculator audit
+- [x] Migration importer parsers (Railway/Render/Heroku/Compose/env export, redacted preview plan, `test:migration`) + authenticated preview API (`POST /api/v1/migration/preview`, env values always redacted, creates nothing)
+- [ ] Migration importer apply/execution (create services/databases/env from a previewed plan; needs its own design + UI), pricing calculator audit
+- [x] No dead "Coming soon" plan action: usage page joins a stored plan waitlist (`POST /api/v1/leads`) when a Polar product is unconfigured; enterprise form is a stored lead (same API, staff-notified when Resend is configured) instead of mailto-only. Interim storage reuses `abuse_reports` (OTHER/priority 3, `[LEAD:…]` prefix) — dedicated Lead model + staff inbox is the follow-up
+- [x] Marketing analytics stance: honest no-tracking (no third-party analytics/ad scripts on public pages, strictly-necessary cookies only, therefore no consent banner; see `src/lib/analytics/privacy.ts` and /privacy). Any future non-essential tracking needs opt-in consent first; cookieless customer pageviews are N2 below
 - [ ] Template gallery with live demos (MSNS, Executive Mochi, school/clinic/agency/SaaS starters)
 
 ### Phase B — Native services foundation (N0)
@@ -143,6 +147,9 @@ Detail: [`docs/strategy/native-services.md`](./docs/strategy/native-services.md)
   copy correction + guarded Sentry test trigger (this PR).
 
 ## Tech debt
+- [ ] OAuth `Account.access_token`/`refresh_token` are stored plaintext (env vars + DB connection URLs are AES-256-GCM encrypted, legacy plaintext read via `maybeDecrypt`); encrypt on write + backfill existing rows, updating every reader (`src/lib/github.ts`, `src/server/routers/github.ts`, auth upsert) in one slice
+- [ ] Volume `sizeGb` is recorded, not enforced, and there are no volume snapshots (docs state this honestly); enforcement/snapshots are runner work (Phase H)
+- [ ] Terms still say "one-click restore is not currently available" although runner-mediated backup restore shipped — copy sweep owed
 - [ ] React Compiler advisories (`react-hooks/set-state-in-effect`, `preserve-manual-memoization`) downgraded to warnings in `eslint.config.mjs`
 - [ ] Remaining lint warnings (mostly `no-explicit-any`, unused vars)
 - [x] Stripe code removed (card UI, payment engine, webhooks); Polar plan UI/staff/dunning shipped (PRs #99-#101); live Polar still founder-gated
