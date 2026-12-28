@@ -1032,6 +1032,121 @@ model PolarWebhookEvent {
   @@map("polar_webhook_events")
 }
 
+// ── Native services N0 (Phase B) — tenant keys, ingest, rollups ─────────────
+// One plane for Pulse/Errors/Logs (docs/strategy/native-services.md §3).
+// Tenant ids are scalar columns (traffic_samples precedent); the migration
+// adds FK cascades so workspace/key deletion cannot orphan tenant data.
+
+enum ServiceKeyKind {
+  PUBLIC // browser analytics; origin allowlist applies
+  SECRET // server-side; any event kind
+  DSN // error/log capture
+}
+
+enum TelemetryEventKind {
+  ANALYTICS
+  ERROR
+  LOG
+  CUSTOM
+}
+
+/// A tenant ingest key. Only the SHA-256 hash is stored; the raw key
+/// (sb_pub_/sb_sec_/sb_dsn_…) is shown once at creation.
+model ServiceKey {
+  id             String         @id @default(cuid())
+  workspaceId    String
+  projectId      String?
+  serviceId      String?
+  name           String
+  kind           ServiceKeyKind @default(SECRET)
+  keyPrefix      String // display only, e.g. "sb_sec_ab12…wxyz"
+  keyHash        String         @unique
+  allowedOrigins String[]       @default([]) // PUBLIC keys; exact origins or *.example.com
+  environment    String         @default("production")
+  monthlyQuota   Int? // per-key hard cap; can only tighten the plan cap
+  createdById    String?
+  lastUsedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([workspaceId, createdAt])
+  @@index([serviceId])
+  @@map("service_keys")
+}
+
+/// One scrubbed native-services event (analytics/error/log/custom).
+/// Payloads are secret/PII-scrubbed before storage; raw retention is
+/// per-kind (LOG 7d, ERROR 30d, ANALYTICS/CUSTOM 90d) via the cron sweep.
+model TelemetryEvent {
+  id             String             @id @default(cuid())
+  workspaceId    String
+  projectId      String?
+  serviceId      String?
+  serviceKeyId   String
+  kind           TelemetryEventKind
+  name           String
+  environment    String             @default("production")
+  payload        Json               @default("{}")
+  payloadBytes   Int                @default(0)
+  idempotencyKey String?
+  occurredAt     DateTime
+  receivedAt     DateTime           @default(now())
+
+  @@unique([serviceKeyId, idempotencyKey])
+  @@index([workspaceId, receivedAt])
+  @@index([workspaceId, kind, receivedAt])
+  @@index([serviceId, receivedAt])
+  @@index([receivedAt])
+  @@map("telemetry_events")
+}
+
+/// Monthly ingest quota counter per workspace + quota bucket
+/// (ANALYTICS incl. CUSTOM, ERROR, LOG). Incremented atomically against
+/// the hard cap; rejections while paused are counted here so the pause
+/// is visible in the dashboard — never a silent drop.
+model NativeIngestUsage {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  periodKey      String // UTC "YYYY-MM"
+  kind           String // quota bucket: ANALYTICS | ERROR | LOG
+  acceptedCount  Int       @default(0)
+  acceptedBytes  BigInt    @default(0)
+  rejectedCount  Int       @default(0)
+  rejectedBytes  BigInt    @default(0)
+  pausedAt       DateTime?
+  lastRejectedAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([workspaceId, periodKey, kind])
+  @@index([workspaceId, periodKey])
+  @@map("native_ingest_usage")
+}
+
+/// Hourly/daily event rollup, recomputed idempotently from raw events by
+/// the native-services cron. projectId/serviceId use "" as the
+/// workspace-level sentinel so the unique key upserts cleanly.
+model TelemetryRollup {
+  id           String             @id @default(cuid())
+  workspaceId  String
+  projectId    String             @default("")
+  serviceId    String             @default("")
+  kind         TelemetryEventKind
+  granularity  String // hourly | daily
+  bucketStart  DateTime
+  eventName    String
+  eventCount   Int                @default(0)
+  payloadBytes BigInt             @default(0)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  @@unique([workspaceId, projectId, serviceId, granularity, bucketStart, kind, eventName], map: "telemetry_rollups_unique_key")
+  @@index([workspaceId, granularity, bucketStart])
+  @@index([granularity, bucketStart])
+  @@map("telemetry_rollups")
+}
+
 /// Newsletter subscribers for product update emails (footer + changelog
 /// signup forms). Stores addresses only; sending is a separate step.
 /// The unsubscribe token is stored solely as a SHA-256 hash — the raw
