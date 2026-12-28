@@ -10,6 +10,7 @@ import { useDashboard } from "../../dashboard-shell";
 import { BackButton } from "@/components/ui/back-button";
 import { pushToast, confirmAction } from "@/components/ui/toast";
 import { classifyHostname } from "@/lib/domains/alias";
+import { DeploymentStatus } from "@/components/dashboard/deployment-status";
 
 export default function ServiceDetailsPage(props: { params: Promise<{ id: string }> }) {
   const params = use(props.params);
@@ -468,13 +469,11 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
               {service.deployments.map((dep: any) => (
-                <div key={dep.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)" }}>
-                  <div>
-                    <div style={{ fontWeight: 600, marginBottom: "4px" }}>
-                      Deploy #{dep.id.slice(0, 8)} 
-                      <span className={`badge ${deploymentStatus(dep.status).badgeClass}`} style={{ marginLeft: "8px", fontSize: "0.65rem" }}>
-                        {dep.status}
-                      </span>
+                <div key={dep.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px", background: "rgba(15,15,31,0.14)", borderRadius: "var(--radius-md)", border: "1px solid var(--border-subtle)", flexWrap: "wrap", gap: "10px" }}>
+                  <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+                    <div style={{ fontWeight: 600, marginBottom: "4px", display: "flex", alignItems: "flex-start", gap: "8px", flexWrap: "wrap" }}>
+                      <span>Deploy #{dep.id.slice(0, 8)}</span>
+                      <DeploymentStatus deployment={dep} badgeFontSize="0.65rem" />
                     </div>
                     <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
                       {new Date(dep.createdAt).toLocaleString()} 
@@ -483,7 +482,7 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
                       )}
                     </div>
                   </div>
-                  <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                  <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
                     <button
                       onClick={() => setViewLogsDeployId(dep.id)}
                       className="btn btn-ghost btn-sm"

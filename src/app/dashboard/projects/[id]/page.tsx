@@ -17,6 +17,7 @@ import { ProjectSetupNotice } from "@/components/dashboard/project-setup-notice"
 import { ServiceLiveGauges, ServiceTrafficPanel } from "@/components/analytics/service-traffic";
 import { pushToast, confirmAction } from "@/components/ui/toast";
 import { classifyHostname } from "@/lib/domains/alias";
+import { DeploymentStatus } from "@/components/dashboard/deployment-status";
 
 type ConsoleTab =
   | "services"
@@ -1192,17 +1193,6 @@ function ProjectConsoleContent() {
               <tbody>
                 {defaultEnv?.services?.flatMap((s) =>
                   (s.deployments || []).map((dep) => {
-                    const statusClass =
-                      dep.status === "ACTIVE"
-                        ? "badge-active"
-                        : dep.status === "BUILDING" || dep.status === "DEPLOYING"
-                        ? "badge-building"
-                        : dep.status === "FAILED" || dep.status === "CRASHED"
-                        ? "badge-failed"
-                        : dep.status === "QUEUED"
-                        ? "badge-queued"
-                        : "badge-sleeping";
-
                     const isRunning = ["QUEUED", "BUILDING", "DEPLOYING"].includes(dep.status);
 
                     return (
@@ -1245,9 +1235,7 @@ function ProjectConsoleContent() {
                         </td>
 
                         <td>
-                          <span className={`badge ${statusClass}`} style={{ fontSize: "0.6875rem" }}>
-                            {dep.status}
-                          </span>
+                          <DeploymentStatus deployment={dep} badgeFontSize="0.6875rem" />
                         </td>
 
                         <td style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
