@@ -20,6 +20,8 @@
  * known-good can turn them on per runner.
  */
 
+import { resolveTierCaps, type TierEnforcementMode } from "./tiers.ts";
+
 const MEMORY_RE = /^\d+(?:\.\d+)?[bkmg]$/i;
 const CPUS_RE = /^\d+(?:\.\d+)?$/;
 const PIDS_RE = /^\d+$/;
@@ -30,10 +32,65 @@ function pick(env: NodeJS.ProcessEnv, key: string, fallback: string, re: RegExp)
   return value && re.test(value) ? value : fallback;
 }
 
-/** Hardening flags for a customer app container, as a shell fragment. */
-export function containerHardeningFlags(env: NodeJS.ProcessEnv = process.env): string {
-  const memory = pick(env, "RUNNER_CONTAINER_MEMORY", "1g", MEMORY_RE);
-  const cpus = pick(env, "RUNNER_CONTAINER_CPUS", "1", CPUS_RE);
+/** Parse a docker memory value ("512m", "1g") to MB; undefined if unset/invalid. */
+export function memoryToMb(value: string | undefined): number | undefined {
+  const m = /^\s*(\d+(?:\.\d+)?)([bkmg])\s*$/i.exec(value || "");
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  const unit = m[2].toLowerCase();
+  const mb = unit === "g" ? n * 1024 : unit === "m" ? n : unit === "k" ? n / 1024 : n / (1024 * 1024);
+  return Math.max(1, Math.floor(mb));
+}
+
+export interface TierFlagOptions {
+  instanceType?: string | null;
+  /** Rollout flag from the control plane; default "off" = today's uniform caps. */
+  tierEnforcement?: TierEnforcementMode;
+  /** Existing services keep today's effective caps (1g / 1 CPU). */
+  tierGrandfathered?: boolean;
+  /** Host RAM in MB for admission clamping. */
+  hostMemoryMb?: number;
+  onLog?: (line: string) => void;
+}
+
+/**
+ * Hardening flags for a customer app container, as a shell fragment.
+ * With no tier options (or enforcement off / grandfathered) the output is
+ * byte-identical to the historical uniform caps. In "log" mode the
+ * would-be tier caps are logged but not applied. In "enforce" mode tier
+ * caps apply, clamped by operator env ceilings and host RAM.
+ */
+export function containerHardeningFlags(env: NodeJS.ProcessEnv = process.env, tier?: TierFlagOptions): string {
+  let memory = pick(env, "RUNNER_CONTAINER_MEMORY", "1g", MEMORY_RE);
+  let cpus = pick(env, "RUNNER_CONTAINER_CPUS", "1", CPUS_RE);
+  if (tier?.instanceType && tier.tierEnforcement && tier.tierEnforcement !== "off") {
+    const capInput = {
+      instanceType: tier.instanceType,
+      mode: tier.tierEnforcement,
+      grandfathered: tier.tierGrandfathered !== false,
+      envMemoryCeilingMb: memoryToMb(env.RUNNER_CONTAINER_MEMORY),
+      envCpuCeiling: Number(env.RUNNER_CONTAINER_CPUS) || undefined,
+      hostMemoryMb: tier.hostMemoryMb,
+    };
+    const caps = resolveTierCaps(capInput);
+    if (tier.tierEnforcement === "log") {
+      // resolveTierCaps returns today's uniform caps unless enforcing, so
+      // resolve the would-be tier caps separately for the log line. The
+      // flags themselves stay byte-identical to the defaults in log mode.
+      const wouldBe = resolveTierCaps({ ...capInput, mode: "enforce", grandfathered: false });
+      tier.onLog?.(
+        `[tiers] log-only: tier=${tier.instanceType} would apply ${wouldBe.memoryMb}m/${wouldBe.cpus}cpu` +
+          `${wouldBe.clamped ? " (clamped by operator/host ceiling)" : ""}` +
+          `${tier.tierGrandfathered !== false ? " grandfathered=1g/1" : ""}`
+      );
+    } else if (caps.applied) {
+      memory = `${caps.memoryMb}m`;
+      cpus = String(caps.cpus);
+      if (caps.clamped) {
+        tier.onLog?.(`[tiers] tier=${tier.instanceType} caps clamped to ${memory}/${cpus}cpu by operator/host ceiling`);
+      }
+    }
+  }
   const pids = pick(env, "RUNNER_CONTAINER_PIDS", "512", PIDS_RE);
   const flags = [
     `--memory=${memory}`,

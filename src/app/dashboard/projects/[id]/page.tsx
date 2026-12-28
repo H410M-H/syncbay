@@ -17,6 +17,7 @@ import { ProjectSetupNotice } from "@/components/dashboard/project-setup-notice"
 import { ServiceLiveGauges, ServiceTrafficPanel } from "@/components/analytics/service-traffic";
 import { pushToast, confirmAction } from "@/components/ui/toast";
 import { classifyHostname } from "@/lib/domains/alias";
+import { INSTANCE_TIERS, tierOptionLabel } from "@/lib/tiers";
 import { DeploymentStatus } from "@/components/dashboard/deployment-status";
 
 type ConsoleTab =
@@ -1091,11 +1092,15 @@ function ProjectConsoleContent() {
                               id={`tier-${svc.id}`}
                               style={{ fontSize: "0.8125rem", padding: "6px 8px" }}
                             >
-                              <option value="lite">Lite (0.25 vCPU, 256MB) — $0/mo</option>
-                              <option value="standard-1">Standard-1 (1.0 vCPU, 512MB) — $7/mo</option>
-                              <option value="standard-2">Standard-2 (2.0 vCPU, 2GB) — $15/mo</option>
-                              <option value="standard-4">Dedicated-4 (4.0 vCPU, 8GB) — $35/mo</option>
+                              {Object.values(INSTANCE_TIERS).map((tier) => (
+                                <option key={tier.id} value={tier.id} disabled={!tier.sellable && svc.instanceType !== tier.id}>
+                                  {tierOptionLabel(tier)}
+                                </option>
+                              ))}
                             </select>
+                            <span style={{ fontSize: "0.7rem", opacity: 0.7 }}>
+                              Billed on measured usage; tier sets resource caps (rolling out).
+                            </span>
                           </div>
 
                           <div className="field">

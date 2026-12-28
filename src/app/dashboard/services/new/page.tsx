@@ -7,6 +7,7 @@ import { trpc } from "@/lib/trpc-client";
 import { DatabaseProvider } from "@prisma/client";
 import { BackButton } from "@/components/ui/back-button";
 import { classifyHostname } from "@/lib/domains/alias";
+import { INSTANCE_TIERS, tierOptionLabel, type InstanceType } from "@/lib/tiers";
 
 function NewServiceWizardContent() {
   const router = useRouter();
@@ -63,7 +64,7 @@ function NewServiceWizardContent() {
   const [buildCommand, setBuildCommand] = useState("");
   const [startCommand, setStartCommand] = useState("");
   const [port, setPort] = useState(3000);
-  const [instanceType, setInstanceType] = useState<"lite" | "standard-1" | "standard-2" | "standard-4">("lite");
+  const [instanceType, setInstanceType] = useState<InstanceType>("lite");
   const [scaleToZero, setScaleToZero] = useState(false);
   const [deployImmediately, setDeployImmediately] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -433,11 +434,15 @@ function NewServiceWizardContent() {
               value={instanceType}
               onChange={(e) => setInstanceType(e.target.value as any)}
             >
-              <option value="lite">lite — 0.25 vCPU, 512 MB RAM ($0.00002/s)</option>
-              <option value="standard-1">standard-1 — 1.0 vCPU, 2 GB RAM</option>
-              <option value="standard-2">standard-2 — 2.0 vCPU, 4 GB RAM</option>
-              <option value="standard-4">standard-4 — 4.0 vCPU, 8 GB RAM</option>
+              {Object.values(INSTANCE_TIERS).map((tier) => (
+                <option key={tier.id} value={tier.id} disabled={!tier.sellable}>
+                  {tierOptionLabel(tier)}
+                </option>
+              ))}
             </select>
+            <span style={{ fontSize: "0.75rem", opacity: 0.7 }}>
+              Billed on measured usage; the tier sets resource caps (resource caps rolling out).
+            </span>
           </div>
 
           <label

@@ -118,7 +118,7 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
       ["Ports", "Set the port your app listens on. If the app listens on a different port, the runner detects it, maps traffic to it and saves it as the service port.", "Bind to 0.0.0.0, not 127.0.0.1. PORT and HOST=0.0.0.0 are injected."],
       ["Health check", "Set a health-check path (default /health); / is always tried as a fallback. Any HTTP status below 500 counts as answering.", "Traffic moves only after the new instance answers; see Builds & runtimes for timing."],
       ["Deploy on push", "On by default: a push to the tracked branch deploys. Turn it off to deploy only from GitHub Actions or the API.", "Pull request previews keep working either way."],
-      ["Instance types", "Services carry an instance type (lite by default; standard-1/2/4 available in settings).", "Billing is by measured usage, not by instance type — see Usage & billing."],
+      ["Instance types", "Services carry an instance type (Lite by default; Standard-1 available in settings, larger tiers coming with larger runners). Resource caps are rolling out.", "Billing is by measured usage, not by instance type — the tier sets resource caps. See Usage & billing."],
     ],
   },
   deployments: {

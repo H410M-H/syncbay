@@ -8,6 +8,7 @@
  * - Vercel Serverless Functions -> Syncbay Scale-to-Zero Container instances
  * - Computes total cost savings and eliminates Vercel seat taxes ($20/seat).
  */
+import type { InstanceType } from "@/lib/tiers";
 
 import { createCronJob, type CronDb } from "./cron-engine";
 import { updateWafConfig, type WafDb } from "./waf-engine";
@@ -63,7 +64,7 @@ export interface VercelMigrationPlan {
     trailingSlash: boolean;
   };
   computeSpec: {
-    instanceType: "lite" | "standard-1" | "standard-2";
+    instanceType: InstanceType;
     buildCommand?: string;
     startCommand?: string;
     scaleToZero: boolean;
@@ -144,7 +145,7 @@ export function parseVercelConfig(input: string | VercelJsonSchema): VercelMigra
   }
 
   // 5. Compute sizing
-  let instanceType: "lite" | "standard-1" | "standard-2" = "lite";
+  let instanceType: InstanceType = "lite";
   let maxDuration = 15;
   if (config.functions) {
     const fnValues = Object.values(config.functions);

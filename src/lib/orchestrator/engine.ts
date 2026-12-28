@@ -23,6 +23,7 @@ import {
 } from "@/lib/orchestrator/runner-driver";
 import { onDeploymentActive, onDeploymentFailed, resolveProbeTargets } from "@/lib/orchestrator/lifecycle";
 import { runnerFallbackLocalEnabled } from "@/lib/orchestrator/runner-config";
+import { coerceInstanceType, isTierGrandfathered, tierEnforcementMode } from "@/lib/tiers";
 import { deployPollBudgetMs, markJobDispatched, recordJobProgress, releaseOrchestratorLease, renewOrchestratorLease } from "@/lib/orchestrator/job-queue";
 import { redactSecrets } from "@/lib/telemetry/redact";
 
@@ -306,6 +307,9 @@ export async function executeDeployment(
       environmentVariables: envMap,
       volumes: await loadServiceVolumes(serviceId),
       subdomain: defaultUrl,
+      instanceType: coerceInstanceType(service?.instanceType),
+      tierEnforcement: tierEnforcementMode(),
+      tierGrandfathered: isTierGrandfathered(service?.createdAt),
       onLog: dispatchOnLog,
     };
 

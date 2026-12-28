@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { INSTANCE_TIERS } from "../src/tiers.ts";
 import {
   containerHardeningFlags,
   databaseContainerCapArgs,
@@ -45,9 +46,54 @@ assert.equal(nativeExecutionAllowed({ NODE_ENV: "development", RUNNER_ALLOW_NATI
 // Wiring: loopback publish everywhere a tenant/DB port is published.
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 assert.ok(read("src/pipeline.ts").includes("-p 127.0.0.1:{{PORT}}:"), "app container loopback publish");
-assert.ok(read("src/pipeline.ts").includes("containerHardeningFlags()"), "app container hardening flags");
+assert.ok(read("src/pipeline.ts").includes("containerHardeningFlags(process.env"), "app container hardening flags");
 assert.ok(read("src/pipeline.ts").includes("nativeExecutionAllowed()"), "native gate wired");
 const services = read("src/services.ts");
 assert.ok(services.includes("127.0.0.1:${port}:5432") && services.includes("databaseContainerCapArgs()"), "db loopback + caps");
 
 console.log("container-hardening: all assertions passed");
+
+// Tier enforcement: off/log/grandfathered are byte-identical to defaults;
+// enforce applies tier caps clamped by operator ceiling and host RAM.
+const tierOff = containerHardeningFlags({} as NodeJS.ProcessEnv, {
+  instanceType: "lite",
+  tierEnforcement: "off",
+  tierGrandfathered: false,
+});
+assert.equal(tierOff, defaults, "flag off = byte-identical flags");
+const logs: string[] = [];
+const tierLog = containerHardeningFlags({} as NodeJS.ProcessEnv, {
+  instanceType: "lite",
+  tierEnforcement: "log",
+  tierGrandfathered: false,
+  onLog: (l) => logs.push(l),
+});
+assert.equal(tierLog, defaults, "log mode does not change flags");
+assert.ok(logs.some((l) => l.includes("512m/0.25cpu")), "log mode reports would-be caps");
+const grandfathered = containerHardeningFlags({} as NodeJS.ProcessEnv, {
+  instanceType: "lite",
+  tierEnforcement: "enforce",
+  tierGrandfathered: true,
+});
+assert.equal(grandfathered, defaults, "grandfathered services keep 1g/1");
+const enforced = containerHardeningFlags({} as NodeJS.ProcessEnv, {
+  instanceType: "lite",
+  tierEnforcement: "enforce",
+  tierGrandfathered: false,
+  hostMemoryMb: 1024,
+});
+assert.ok(enforced.includes("--memory=512m") && enforced.includes("--memory-swap=512m") && enforced.includes("--cpus=0.25"), "enforce applies lite caps");
+const clampedFlags = containerHardeningFlags(
+  { RUNNER_CONTAINER_MEMORY: "1g", RUNNER_CONTAINER_CPUS: "1" } as NodeJS.ProcessEnv,
+  { instanceType: "standard-4", tierEnforcement: "enforce", tierGrandfathered: false, hostMemoryMb: 1024, onLog: (l) => logs.push(l) }
+);
+assert.ok(clampedFlags.includes("--memory=768m") && clampedFlags.includes("--cpus=1"), "host/operator ceilings clamp tier caps");
+assert.ok(logs.some((l) => l.includes("clamped")), "clamp is logged");
+
+// Tier table copies stay byte-identical across control plane and runner.
+const controlTiers = readFileSync(new URL("../../src/lib/tiers.json", import.meta.url), "utf8");
+const runnerTiers = readFileSync(new URL("../src/tiers.json", import.meta.url), "utf8");
+assert.equal(runnerTiers, controlTiers, "tiers.json copies identical");
+console.log("container-hardening tiers: all assertions passed");
+
+assert.deepEqual(INSTANCE_TIERS, JSON.parse(runnerTiers), "embedded tier table matches tiers.json");

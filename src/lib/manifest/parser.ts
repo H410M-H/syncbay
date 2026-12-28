@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { coerceInstanceType } from "@/lib/tiers";
 
 export const ServiceManifestSchema = z.object({
   name: z.string().min(1).max(64).regex(/^[a-z0-9-]+$/),
@@ -39,7 +40,9 @@ export const ServiceManifestSchema = z.object({
   regions: z.array(z.string()).default(["iad1"]),
   scaling: z
     .object({
-      instanceType: z.string().default("lite"),
+      // Unknown tier values coerce to "lite" with a warning rather than
+      // hard-failing existing manifests (see coerceInstanceType).
+      instanceType: z.unknown().default("lite").transform((v) => coerceInstanceType(v)),
       minReplicas: z.number().int().default(1),
       maxReplicas: z.number().int().default(5),
       scaleToZero: z.boolean().default(false),

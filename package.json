@@ -26,6 +26,7 @@
     "test:observe": "node node_modules/tsx/dist/cli.mjs tests/verify-observability.ts",
     "test:deploy": "node node_modules/tsx/dist/cli.mjs tests/verify-deploy-lifecycle.ts",
     "test:polar-config": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-config.ts",
+    "test:tiers": "node node_modules/tsx/dist/cli.mjs tests/verify-tiers.ts",
     "test:billing": "node node_modules/tsx/dist/cli.mjs tests/verify-billing-limits.ts",
     "test:r2": "node node_modules/tsx/dist/cli.mjs tests/verify-r2.ts",
     "test:devops": "node node_modules/tsx/dist/cli.mjs tests/verify-devops.ts",
