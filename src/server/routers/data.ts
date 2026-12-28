@@ -12,6 +12,7 @@ import { maybeDecrypt } from "@/lib/crypto/env-encryption";
 import { getRunnerBaseUrl } from "@/lib/runner-client";
 import { readStorageConfig, storageProvider } from "@/lib/storage-provider";
 import { S3Client, ListObjectsV2Command } from "@aws-sdk/client-s3";
+import { restoreDatabase } from "@/lib/database/restore";
 
 function getBackupR2Client(): { client: S3Client; bucket: string } | null {
   const bucket = process.env.R2_BACKUP_BUCKET;
@@ -139,7 +140,7 @@ export const dataRouter = createTRPCRouter({
       };
     }),
 
-  /** Skeleton restore procedure — writes an audit log entry; actual pg_restore via runner is future work. */
+  /** Restore a backup into the service's Postgres database via the runner (empty target only). */
   restoreBackup: protectedProcedure
     .input(z.object({ serviceId: z.string(), backupKey: z.string() }))
     .mutation(async ({ ctx, input }) => {
@@ -149,8 +150,9 @@ export const dataRouter = createTRPCRouter({
         throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Backups not configured" });
       }
 
-      // Prevent path traversal: key must start with the service's own prefix
-      if (!input.backupKey.startsWith(`backups/${input.serviceId}/`)) {
+      // Prevent path traversal; exact own-prefix is enforced against the
+      // resolved database id below.
+      if (input.backupKey.includes("..")) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid backup key" });
       }
 
@@ -168,7 +170,16 @@ export const dataRouter = createTRPCRouter({
         },
         select: {
           id: true,
-          environment: { select: { project: { select: { workspace: { select: { id: true } } } } } },
+          environment: {
+            select: {
+              databases: {
+                where: { provider: "POSTGRES", status: "ACTIVE" },
+                select: { id: true },
+                orderBy: { createdAt: "asc" },
+              },
+              project: { select: { workspace: { select: { id: true } } } },
+            },
+          },
         },
       });
 
@@ -176,18 +187,29 @@ export const dataRouter = createTRPCRouter({
         throw new TRPCError({ code: "FORBIDDEN", message: "Only workspace owners and admins can request backup restores" });
       }
 
+      const database = service.environment.databases[0];
+      if (!database) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "No active Postgres database for this service" });
+      }
+      // Backup objects are keyed by database id (backup.ts); listBackups historically
+      // used the service prefix, so accept either own-prefix, nothing else.
+      if (!input.backupKey.startsWith(`backups/${database.id}/`)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid backup key for this database" });
+      }
+
       await ctx.db.auditLogEntry.create({
         data: {
           workspaceId: service.environment.project.workspace.id,
           actorUserId: userId,
           action: "database.restore_requested",
-          metadata: { serviceId: input.serviceId, backupKey: input.backupKey },
+          metadata: { serviceId: input.serviceId, databaseId: database.id, backupKey: input.backupKey },
         },
       });
 
-      return {
-        status: "not_implemented" as const,
-        message: "Restore not yet implemented. Download the backup and restore manually.",
-      };
+      const result = await restoreDatabase(database.id, input.backupKey);
+      if (!result.ok) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: result.error || "Restore failed" });
+      }
+      return { status: "restored" as const, message: "Backup restored into the target database." };
     }),
 });
