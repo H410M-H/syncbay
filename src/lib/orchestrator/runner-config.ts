@@ -314,7 +314,7 @@ export function getRunnerConfigStatus(): RunnerConfigStatus {
     ["local", "in-process", "inprocess"].includes((process.env.RUNNER_FALLBACK || "").trim().toLowerCase());
   if (prod && fallbackExplicit && process.env.RUNNER_FORCE_REMOTE !== "true") {
     return {
-      mode: driver === "mock" ? "simulated" : driver,
+      mode: (driver === "mock" ? "simulated" : driver) as RunnerMode,
       ...base,
       problem:
         `Runner not configured: local fallback is enabled ${where()} (RUNNER_FALLBACK_LOCAL / RUNNER_FALLBACK=local), ` +
