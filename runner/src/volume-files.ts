@@ -272,7 +272,37 @@ printf 'OK %s\\n' "$(stat -c '%s %Y' -- "$t")"
 head -c ${VOLUME_READ_LIMIT} -- "$t"`;
 
 const STAT_SCRIPT = `[ -d /v ] || { echo "ERR 404"; exit 0; }
-echo "OK $(ls -A /v | head -n ${VOLUME_LIST_LIMIT + 1} | wc -l)"`;
+used=$(du -sk /v 2>/dev/null | cut -f1)
+set -- $(df -k /v 2>/dev/null | tail -n 1)
+echo "OK $(ls -A /v | head -n ${VOLUME_LIST_LIMIT + 1} | wc -l) ${"$"}{used:-0} ${"$"}{2:-0} ${"$"}{4:-0}"`;
+
+/** Allocated bytes under root (blocks*512), hardlinks counted once, symlinks not followed. */
+export function measureDirectoryBytes(root: string): number {
+  const seen = new Set<string>();
+  let total = 0;
+  const stack = [root];
+  while (stack.length) {
+    const dir = stack.pop()!;
+    let names: string[];
+    try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const name of names) {
+      const full = path.join(dir, name);
+      let st: fs.Stats;
+      try { st = fs.lstatSync(full); } catch { continue; }
+      const key = `${st.dev}:${st.ino}`;
+      if (!seen.has(key)) { seen.add(key); total += (st.blocks || 0) * 512; }
+      if (st.isDirectory()) stack.push(full);
+    }
+  }
+  return total;
+}
+
+export function hostDiskBytes(root: string): { hostFreeBytes: number | null; hostTotalBytes: number | null } {
+  try {
+    const s = fs.statfsSync(root);
+    return { hostFreeBytes: Number(s.bavail) * Number(s.bsize), hostTotalBytes: Number(s.blocks) * Number(s.bsize) };
+  } catch { return { hostFreeBytes: null, hostTotalBytes: null }; }
+}
 
 function helperError(status: string, rel: string): VolumeAccessError {
   if (status === "403") return new VolumeAccessError(403, "Path points outside the volume (symlink escape refused)", "PATH_ESCAPES");
@@ -358,16 +388,17 @@ export class VolumeBrowser {
     return { status: status === "OK" ? "OK" : rest[0] || "404", header: rest.join(" "), body };
   }
 
-  async stat(id: string): Promise<{ id: string; backend: VolumeBackend; access: "direct" | "container"; entries: number; truncated: boolean }> {
+  async stat(id: string): Promise<{ id: string; backend: VolumeBackend; access: "direct" | "container"; entries: number; truncated: boolean; usedBytes: number; hostFreeBytes: number | null; hostTotalBytes: number | null }> {
     const vol = await this.resolve(id);
     if (vol.access === "direct") {
       const listing = listDirectoryDirect(vol.root!, "");
-      return { id, backend: vol.backend, access: "direct", entries: listing.entries.length, truncated: listing.truncated };
+      return { id, backend: vol.backend, access: "direct", entries: listing.entries.length, truncated: listing.truncated, usedBytes: measureDirectoryBytes(vol.root!), ...hostDiskBytes(vol.root!) };
     }
     const out = await this.helper(vol.dockerVolume!, STAT_SCRIPT, "");
     if (out.status !== "OK") throw helperError(out.status, "");
-    const count = Number(out.header) || 0;
-    return { id, backend: vol.backend, access: "container", entries: Math.min(count, VOLUME_LIST_LIMIT), truncated: count > VOLUME_LIST_LIMIT };
+    const [countRaw, usedKb, totalKb, freeKb] = out.header.split(" ").map(Number);
+    const count = countRaw || 0;
+    return { id, backend: vol.backend, access: "container", entries: Math.min(count, VOLUME_LIST_LIMIT), truncated: count > VOLUME_LIST_LIMIT, usedBytes: (usedKb || 0) * 1024, hostFreeBytes: freeKb ? freeKb * 1024 : null, hostTotalBytes: totalKb ? totalKb * 1024 : null };
   }
 
   async list(id: string, rawPath: unknown): Promise<VolumeListing & { backend: VolumeBackend; access: "direct" | "container" }> {

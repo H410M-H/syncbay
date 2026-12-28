@@ -1,0 +1,13 @@
+import assert from "node:assert";
+import { hostDiskCritical, volumeCreationRefusal, volumeState, volumeUsagePhase1Enabled } from "../src/lib/volumes/usage";
+assert.equal(volumeState(null, 1), "UNKNOWN");
+assert.equal(volumeState(100, 1), "OK");
+assert.equal(volumeState(0.85 * 1024 ** 3, 1), "WARN");
+assert.equal(volumeState(2 * 1024 ** 3, 1), "OVER");
+assert.equal(volumeCreationRefusal({ sizeGb: 21, workspaceAllocatedGb: 0, staffOwned: false })?.includes("20 GB"), true);
+assert.equal(volumeCreationRefusal({ sizeGb: 10, workspaceAllocatedGb: 45, staffOwned: false })?.includes("50 GB"), true);
+assert.equal(volumeCreationRefusal({ sizeGb: 100, workspaceAllocatedGb: 500, staffOwned: true }), null);
+assert.equal(hostDiskCritical(1024 ** 3, 100 * 1024 ** 3), true);
+assert.equal(hostDiskCritical(null, null), false);
+assert.equal(volumeUsagePhase1Enabled({ VOLUME_USAGE_PHASE1: "off" } as NodeJS.ProcessEnv), false);
+console.log("volume usage phase1 ok");

@@ -38,6 +38,22 @@ interface RunnerVolumeStat {
   access: "direct" | "container";
   entries: number;
   truncated: boolean;
+  usedBytes?: number;
+  hostFreeBytes?: number | null;
+  hostTotalBytes?: number | null;
+}
+
+export interface HostDisk { hostFreeBytes: number | null; hostTotalBytes: number | null }
+
+/** Runner host disk headroom; nulls when no runner / old runner (fail open, guardrails still apply). */
+export async function hostDisk(): Promise<HostDisk> {
+  if (!getRunnerBaseUrl()) return { hostFreeBytes: null, hostTotalBytes: null };
+  try {
+    const res = await runnerFetch(`/api/host/disk`, { method: "GET", timeoutMs: 10_000 });
+    if (!res.ok) return { hostFreeBytes: null, hostTotalBytes: null };
+    const data = (await res.json()) as Partial<HostDisk>;
+    return { hostFreeBytes: data.hostFreeBytes ?? null, hostTotalBytes: data.hostTotalBytes ?? null };
+  } catch { return { hostFreeBytes: null, hostTotalBytes: null }; }
 }
 
 interface RunnerVolumeListing {
