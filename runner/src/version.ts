@@ -16,5 +16,7 @@
  * 1.7.1  build cache: Dockerfile/template builds use BUILDKIT_INLINE_CACHE=1 + --cache-from on
  *        incremental deploys; stable `syncbay-<service>:buildcache` tag updated on each success;
  *        strategy + stack exposed in GET /api/builds/:id metadata
+ * 1.8.0  runner-mediated database operations: POST /api/databases/:id/{query,restore}
+ *        for Query Studio / seed / restore on loopback-published managed databases (PR #107)
  */
-export const RUNNER_VERSION = "1.7.1";
+export const RUNNER_VERSION = "1.8.0";
