@@ -4,6 +4,7 @@ import GitHubProvider from "next-auth/providers/github";
 import GoogleProvider from "next-auth/providers/google";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { PrismaAdapter } from "@next-auth/prisma-adapter";
+import type { AdapterAccount } from "next-auth/adapters";
 import { db } from "@/lib/db";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
@@ -25,7 +26,7 @@ export const authOptions: NextAuthOptions = {
   // adapter would otherwise write access/refresh/id tokens in plaintext.
   adapter: {
     ...prismaAdapter,
-    linkAccount: async (account) =>
+    linkAccount: async (account: AdapterAccount) =>
       prismaAdapter.linkAccount!(encryptAccountTokenFields(account)),
   },
   session: {
