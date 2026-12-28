@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { trpc } from "@/lib/trpc-client";
 import { pushToast, confirmAction } from "@/components/ui/toast";
+import { CronHeadersField, cronHeaderRowsToRecord, type CronHeaderRow } from "@/components/dashboard/cron-headers-field";
 
 interface DevOpsSuiteProps {
   serviceId: string;
@@ -27,6 +28,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
   const [newCronSchedule, setNewCronSchedule] = useState("*/15 * * * *");
   const [newCronPath, setNewCronPath] = useState("/api/cron/sync");
   const [newCronMethod, setNewCronMethod] = useState<"GET" | "POST">("GET");
+  const [newCronHeaders, setNewCronHeaders] = useState<CronHeaderRow[]>([]);
   const [cronActionMsg, setCronActionMsg] = useState<string | null>(null);
 
   // WAF query & mutation
@@ -173,8 +175,10 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
         schedule: newCronSchedule.trim(),
         path: newCronPath.trim(),
         method: newCronMethod,
+        headers: cronHeaderRowsToRecord(newCronHeaders),
       });
       setNewCronName("");
+      setNewCronHeaders([]);
       setCronActionMsg("Scheduled cron job created successfully!");
       await refetchCrons();
       setTimeout(() => setCronActionMsg(null), 3000);
@@ -528,6 +532,9 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
                 </div>
               </div>
 
+              <div style={{ marginBottom: "12px" }}>
+                <CronHeadersField rows={newCronHeaders} onChange={setNewCronHeaders} />
+              </div>
               <button type="submit" className="btn btn-primary btn-sm" disabled={createCronMutation.isPending}>
                 {createCronMutation.isPending ? "Scheduling..." : "＋ Add Scheduled Cron"}
               </button>

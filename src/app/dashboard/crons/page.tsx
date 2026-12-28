@@ -6,6 +6,7 @@ import { trpc } from "@/lib/trpc-client";
 import { useDashboard } from "../dashboard-shell";
 import { BackButton } from "@/components/ui/back-button";
 import { pushToast, confirmAction } from "@/components/ui/toast";
+import { CronHeadersField, cronHeaderRowsToRecord, type CronHeaderRow } from "@/components/dashboard/cron-headers-field";
 
 export default function CronsPage() {
   const dashboard = useDashboard();
@@ -49,6 +50,7 @@ export default function CronsPage() {
   const [newCronSchedule, setNewCronSchedule] = useState("0 0 * * *");
   const [newCronPath, setNewCronPath] = useState("/api/cron/maintenance");
   const [newCronMethod, setNewCronMethod] = useState<"GET" | "POST">("POST");
+  const [newCronHeaders, setNewCronHeaders] = useState<CronHeaderRow[]>([]);
   const [creatingCron, setCreatingCron] = useState(false);
   const [createError, setCreateError] = useState("");
 
@@ -107,10 +109,12 @@ export default function CronsPage() {
         schedule: newCronSchedule.trim(),
         path: newCronPath.trim(),
         method: newCronMethod,
+        headers: cronHeaderRowsToRecord(newCronHeaders),
       });
       await refetchCrons();
       setShowCreateModal(false);
       setNewCronName("");
+      setNewCronHeaders([]);
     } catch (err: any) {
       setCreateError(err.message || "Failed to create cron job");
     } finally {
@@ -539,6 +543,8 @@ export default function CronsPage() {
                   />
                 </div>
               </div>
+
+              <CronHeadersField rows={newCronHeaders} onChange={setNewCronHeaders} />
 
               <button
                 type="submit"
