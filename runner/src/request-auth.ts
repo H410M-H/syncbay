@@ -87,12 +87,6 @@ export class NonceCache {
   }
 }
 
-/** Verifies the signature, then consumes the nonce (only authentic requests can burn a nonce). */
-export function verifyAndConsume(secret: string, cache: NonceCache, parts: SignedRequestParts): boolean {
-  if (!verifyCanonicalSignature(secret, parts)) return false;
-  return cache.consume(parts.nonce!, Number(parts.timestamp));
-}
-
 /**
  * Dual-accept verification for secret rotation (see runner-secrets.ts): the
  * entry whose secret (current, next or previous) verifies the signature, or
