@@ -64,7 +64,7 @@ export const edgeRouter = createTRPCRouter({
       });
     }),
 
-  /** Ping all global POPs and return measured and simulated roundtrips */
+  /** Estimate POP roundtrips from a static model (illustrative, not measured) */
   pingPops: publicProcedure
     .input(
       z
