@@ -7,7 +7,6 @@
  * the control plane (a test asserts equality). Edit both, or neither.
  * Logic mirrors src/lib/tiers.ts; keep the two in step.
  */
-import tiersJson from "./tiers.json" with { type: "json" };
 
 export interface InstanceTier {
   id: InstanceType;
@@ -20,7 +19,15 @@ export interface InstanceTier {
 export const INSTANCE_TIER_IDS = ["lite", "standard-1", "standard-2", "standard-4"] as const;
 export type InstanceType = (typeof INSTANCE_TIER_IDS)[number];
 
-export const INSTANCE_TIERS = tiersJson as Record<InstanceType, InstanceTier>;
+// Embedded copy of tiers.json (JSON module imports break the runner's
+// NodeNext build); the container-hardening test asserts this table and
+// both tiers.json files stay identical.
+export const INSTANCE_TIERS: Record<InstanceType, InstanceTier> = {
+  lite: { id: "lite", label: "Lite", vcpu: 0.25, memoryMb: 512, sellable: true },
+  "standard-1": { id: "standard-1", label: "Standard-1", vcpu: 1, memoryMb: 1024, sellable: true },
+  "standard-2": { id: "standard-2", label: "Standard-2", vcpu: 2, memoryMb: 2048, sellable: false },
+  "standard-4": { id: "standard-4", label: "Standard-4", vcpu: 4, memoryMb: 4096, sellable: false },
+};
 
 export type TierEnforcementMode = "off" | "log" | "enforce";
 

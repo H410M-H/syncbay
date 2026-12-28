@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { INSTANCE_TIERS } from "../src/tiers.ts";
 import {
   containerHardeningFlags,
   databaseContainerCapArgs,
@@ -94,3 +95,5 @@ const controlTiers = readFileSync(new URL("../../src/lib/tiers.json", import.met
 const runnerTiers = readFileSync(new URL("../src/tiers.json", import.meta.url), "utf8");
 assert.equal(runnerTiers, controlTiers, "tiers.json copies identical");
 console.log("container-hardening tiers: all assertions passed");
+
+assert.deepEqual(INSTANCE_TIERS, JSON.parse(runnerTiers), "embedded tier table matches tiers.json");
