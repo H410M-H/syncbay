@@ -21,6 +21,8 @@ export interface CronJob {
   path: string;
   method: CronMethod;
   headers?: Record<string, string>;
+  /** Header names only, for client display. Values are never sent to clients. */
+  headerNames?: string[];
   timeoutMs: number;
   maxRetries: number;
   enabled: boolean;
@@ -217,6 +219,12 @@ export function toCronJob(row: CronJobRow): CronJob {
     lastDurationMs: row.lastDurationMs ?? undefined,
     nextRunAt: row.nextRunAt.toISOString(),
   };
+}
+
+/** Strip header values before a job leaves the server; keep names for display. */
+export function maskCronJobForClient(job: CronJob): CronJob {
+  const { headers, ...rest } = job;
+  return { ...rest, headers: undefined, headerNames: headers ? Object.keys(headers) : [] };
 }
 
 export function toCronRunLog(row: CronRunRow): CronRunLog {

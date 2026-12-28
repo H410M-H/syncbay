@@ -8,6 +8,7 @@ import {
   deleteCronJob,
   listCronRuns,
   getCronJob,
+  maskCronJobForClient,
 } from "@/lib/devops/cron-engine";
 import { executeCronJob } from "@/lib/devops/cron-runner";
 import {
@@ -117,7 +118,7 @@ export const devopsRouter = createTRPCRouter({
     .input(z.object({ serviceId: z.string() }))
     .query(async ({ ctx, input }) => {
       await assertDevopsAccess(ctx.db, ctx.session.user.id, input.serviceId, ["OWNER", "ADMIN", "MEMBER", "VIEWER"]);
-      return listCronJobs(ctx.db, input.serviceId);
+      return (await listCronJobs(ctx.db, input.serviceId)).map(maskCronJobForClient);
     }),
 
   createCron: protectedProcedure
@@ -136,7 +137,7 @@ export const devopsRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       await assertDevopsAccess(ctx.db, ctx.session.user.id, input.serviceId, ["OWNER", "ADMIN", "MEMBER"]);
       try {
-        return await createCronJob(ctx.db, input);
+        return maskCronJobForClient(await createCronJob(ctx.db, input));
       } catch (err: any) {
         throw new TRPCError({ code: "BAD_REQUEST", message: err.message });
       }
@@ -147,7 +148,7 @@ export const devopsRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       await assertCronAccess(ctx.db, ctx.session.user.id, input.cronId, ["OWNER", "ADMIN", "MEMBER"]);
       try {
-        return await toggleCronJob(ctx.db, input.cronId, input.enabled);
+        return maskCronJobForClient(await toggleCronJob(ctx.db, input.cronId, input.enabled));
       } catch (err: any) {
         throw new TRPCError({ code: "NOT_FOUND", message: err.message });
       }

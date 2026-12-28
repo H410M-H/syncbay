@@ -126,6 +126,10 @@ async function main() {
       assert.strictEqual(job.nextRunAt, "2026-11-04T12:01:00.000Z");
       const listed = await cron.listCronJobs(db, service.id);
       assert.strictEqual(listed.length, 1);
+      const masked = cron.maskCronJobForClient(listed[0]);
+      assert.strictEqual(masked.headers, undefined, "header values never sent to clients");
+      assert.deepStrictEqual(masked.headerNames, ["x-api-key"]);
+      assert.ok(!JSON.stringify(masked).includes("test-key"), "masked job contains no secret value");
       await assert.rejects(() => cron.createCronJob(db, { serviceId: service.id, name: "x", schedule: "61 * * * *", path: "/x" }));
       await assert.rejects(() => cron.createCronJob(db, { serviceId: service.id, name: "x", schedule: "* * * * *", path: "//evil.test/x" }));
     });
