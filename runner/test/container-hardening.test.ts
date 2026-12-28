@@ -45,7 +45,7 @@ assert.equal(nativeExecutionAllowed({ NODE_ENV: "development", RUNNER_ALLOW_NATI
 // Wiring: loopback publish everywhere a tenant/DB port is published.
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 assert.ok(read("src/pipeline.ts").includes("-p 127.0.0.1:{{PORT}}:"), "app container loopback publish");
-assert.ok(read("src/pipeline.ts").includes("containerHardeningFlags()"), "app container hardening flags");
+assert.ok(read("src/pipeline.ts").includes("containerHardeningFlags(process.env"), "app container hardening flags");
 assert.ok(read("src/pipeline.ts").includes("nativeExecutionAllowed()"), "native gate wired");
 const services = read("src/services.ts");
 assert.ok(services.includes("127.0.0.1:${port}:5432") && services.includes("databaseContainerCapArgs()"), "db loopback + caps");
