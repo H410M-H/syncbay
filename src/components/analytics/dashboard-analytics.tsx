@@ -159,7 +159,7 @@ export function DashboardAnalytics({ workspaces }: { workspaces: Array<{ id: str
         <div role="alert" className="card" style={{ borderColor: "rgba(239,68,68,0.45)", background: "rgba(239,68,68,0.08)", padding: "14px 18px" }}>
           <strong style={{ color: "#fca5a5" }}>⚠ {runnerProblem}</strong>
           <p style={{ fontSize: "0.8125rem", marginTop: "4px" }}>
-            Deployments cannot run until this is fixed. The AWS ECS runner setup and migration checklist are in <code>deploy/aws/runner/README.md</code>.
+            Deployments cannot run until this is fixed. The live runner is the single EC2 host (Compose + Caddy): SSM in and run <code>bash deploy/aws/ec2/deploy.sh</code> (see <code>deploy/aws/ec2/README.md</code>). The ECS task-definition rollout in <code>deploy/aws/runner/README.md</code> applies only after the ECS migration, which is not live.
           </p>
         </div>
       )}
@@ -175,7 +175,7 @@ export function DashboardAnalytics({ workspaces }: { workspaces: Array<{ id: str
             ⚠ The runner{runner?.config.urlHost ? ` on ${runner.config.urlHost}` : ""} runs an older release ({runner?.health.version || "before 1.4.0"})
           </strong>
           <p style={{ fontSize: "0.8125rem", marginTop: "4px" }}>
-            Deploy fixes (start-up checks, port detection, private database networking) are not active until the runner image is updated. Roll out a tested image through the ECS task definition; see <code>deploy/aws/runner/README.md</code>.
+            Deploy fixes (start-up checks, port detection, private database networking) are not active until the runner is updated. Update it on its host: SSM in and run <code>bash deploy/aws/ec2/deploy.sh</code> (see <code>deploy/aws/ec2/README.md</code>); the ECS task-definition rollout applies only after the ECS migration.
           </p>
         </div>
       )}
@@ -183,7 +183,7 @@ export function DashboardAnalytics({ workspaces }: { workspaces: Array<{ id: str
         <div role="alert" className="card" style={{ borderColor: "rgba(245,158,11,0.45)", background: "rgba(245,158,11,0.08)", padding: "14px 18px" }}>
           <strong style={{ color: "#fbbf24" }}>⚠ The runner&apos;s automatic update failed ({runner.health.update.result})</strong>
           <p style={{ fontSize: "0.8125rem", marginTop: "4px" }}>
-            {runner.health.update.message || "Check the ECS task deployment and CloudWatch logs"} — see <code>deploy/aws/runner/README.md</code>.
+            {runner.health.update.message || "Check the host updater logs over SSM"} — the live EC2 runner updates manually via <code>bash deploy/aws/ec2/deploy.sh</code>; see <code>deploy/aws/ec2/README.md</code>.
           </p>
         </div>
       )}
@@ -191,7 +191,7 @@ export function DashboardAnalytics({ workspaces }: { workspaces: Array<{ id: str
         <div role="alert" className="card" style={{ borderColor: "rgba(245,158,11,0.45)", background: "rgba(245,158,11,0.08)", padding: "14px 18px" }}>
           <strong style={{ color: "#fbbf24" }}>⚠ Runner cannot build images: docker buildx is missing</strong>
           <p style={{ fontSize: "0.8125rem", marginTop: "4px" }}>
-            Docker and Nixpacks builds will fail. Build and roll out a new runner image via the AWS ECS task definition; see <code>deploy/aws/runner/README.md</code>.
+            Docker and Nixpacks builds will fail. Update the runner on its EC2 host: SSM in and run <code>bash deploy/aws/ec2/deploy.sh</code> (see <code>deploy/aws/ec2/README.md</code>); the ECS task-definition rollout applies only after the ECS migration.
           </p>
         </div>
       )}
