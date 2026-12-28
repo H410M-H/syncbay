@@ -33,10 +33,10 @@ const WEEKLY_DROPS: WeeklyVersionDrop[] = [
     features: [
       "Health-checked deploys; pause, delete, restart and rollback that really stop and start instances",
       "Persistent deployment logs, runner CPU/memory metrics, hourly usage metering and spending caps",
-      "DNS-verified custom domains; Stripe cards, top-ups and invoices without card data on Syncbay",
+      "DNS-verified custom domains; Stripe cards, top-ups and invoices without card data on Syncbay (historical — billing has since moved to Polar only)",
       "Cloudflare R2 buckets, cron jobs, WAF rules and canary routing; Query Studio read-only by default",
     ],
-    outcome: "Every dashboard action maps to a real operation on the runner, Cloudflare or Stripe",
+    outcome: "Every dashboard action maps to a real operation on the runner, Cloudflare or Stripe (at the time; billing is now Polar only)",
     status: "RELEASED",
   },
   {
