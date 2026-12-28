@@ -15,7 +15,8 @@ import { createRateLimiter } from "@/lib/newsletter-core";
 
 export const dynamic = "force-dynamic";
 
-// 30 exports/hour per staff user, in-process (same pattern as other limiters).
+// 30 exports/hour per staff user, in-process limiter shared with other
+// intake endpoints (createRateLimiter is a generic sliding-window helper).
 const rateLimited = createRateLimiter(30, 60 * 60 * 1000);
 
 /**
