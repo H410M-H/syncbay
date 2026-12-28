@@ -158,4 +158,57 @@ for (const input of [
 }
 ok("negative / NaN / infinite inputs are treated as zero usage");
 
+
+console.log("\n[4] Worked bill examples on /pricing (28 Dec 2026) recomputed from invoice math");
+// Examples, not quotes. 730h month, average active CPU, taxes excluded,
+// DB/object storage not metered yet ($0). Cron calls are not separately
+// metered; the service usage they cause is. Each service is priced with
+// estimateMonthlyServiceCost (the invoice path); egress is priced once per
+// workspace example. Totals must match the pricing page exactly.
+const WORKED_BILLS = [
+  {
+    label: "A Hobby small production app + DB + daily cron",
+    services: [{ vcpu: 0.05, memoryGib: 0.5 }],
+    egressGb: 20,
+    planCents: 500,
+    usageCents: 626,
+    totalDueCents: 626,
+  },
+  {
+    label: "B Pro API + worker + cron",
+    services: [
+      { vcpu: 0.1, memoryGib: 0.5 },
+      { vcpu: 0.05, memoryGib: 0.5 },
+    ],
+    egressGb: 50,
+    planCents: 1500,
+    usageCents: 1605,
+    totalDueCents: 1605,
+  },
+  {
+    label: "C Max growing app + worker + DB + storage",
+    services: [
+      { vcpu: 0.25, memoryGib: 1 },
+      { vcpu: 0.1, memoryGib: 0.5 },
+    ],
+    egressGb: 200,
+    planCents: 5000,
+    usageCents: 4188,
+    totalDueCents: 5000,
+  },
+];
+for (const bill of WORKED_BILLS) {
+  const serviceCents = bill.services.reduce(
+    (sum, svc) =>
+      sum + estimateMonthlyServiceCost({ vcpu: svc.vcpu, memoryGib: svc.memoryGib, egressGb: 0 }).totalCents,
+    0
+  );
+  const egressCents = Math.round(bill.egressGb * USAGE_RATE_CARD.EGRESS_GB.cents);
+  const usageCents = serviceCents + egressCents;
+  assert.strictEqual(usageCents, bill.usageCents, `${bill.label}: usage`);
+  // Credits equal the plan price; total due is the greater of plan and usage.
+  assert.strictEqual(Math.max(bill.planCents, usageCents), bill.totalDueCents, `${bill.label}: total due`);
+  ok(`${bill.label} -> usage ${usageCents} cents, total due ${bill.totalDueCents} cents`);
+}
+
 console.log(`\n${passed} checks passed`);
