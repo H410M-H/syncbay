@@ -62,15 +62,17 @@ export function LandingNav() {
         boxShadow: "0 4px 30px rgba(0,0,0,0.5)",
       }}
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-        <BrandLogo size="md" href="/" priority />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 xl:px-6 h-16 flex items-center justify-between gap-4 xl:gap-6">
+        <div className="shrink-0 whitespace-nowrap">
+          <BrandLogo size="md" href="/" priority />
+        </div>
 
-        <nav aria-label="Primary" className="hidden lg:flex items-center space-x-7 text-xs font-semibold" style={{ color: "#94a3b8" }}>
+        <nav aria-label="Primary" className="hidden min-[1200px]:flex flex-nowrap items-center gap-4 2xl:gap-6 text-xs font-semibold" style={{ color: "#94a3b8" }}>
           {NAV_LINKS.map((item) => (
             <Link
               key={item.href}
               href={item.href}
-              className="hover:text-white transition-colors"
+              className="whitespace-nowrap px-1 py-2 hover:text-white transition-colors"
               style={"accent" in item && item.accent ? { color: "#38bdf8", fontWeight: 700 } : undefined}
             >
               {item.label}
@@ -78,11 +80,11 @@ export function LandingNav() {
           ))}
         </nav>
 
-        <div className="hidden sm:flex items-center space-x-3 font-mono text-xs">
+        <div className="hidden sm:flex shrink-0 flex-nowrap items-center gap-3 font-mono text-xs">
           {sessionUser ? (
             <Link
               href="/dashboard"
-              className="px-4 py-2 rounded-xl font-bold transition-all text-xs hover:scale-105"
+              className="whitespace-nowrap px-4 py-2 rounded-xl font-bold transition-all text-xs hover:scale-105"
               style={ctaStyle}
             >
               Console Dashboard →
@@ -91,7 +93,7 @@ export function LandingNav() {
             <>
               <Link
                 href="/auth/signin"
-                className="px-3.5 py-2 rounded-xl transition-all font-semibold hover:border-cyan-400 text-xs"
+                className="whitespace-nowrap px-3.5 py-2 rounded-xl transition-all font-semibold hover:border-cyan-400 text-xs"
                 style={{
                   border: "1px solid rgba(255,255,255,0.18)",
                   color: "#e2e8f0",
@@ -102,7 +104,7 @@ export function LandingNav() {
               </Link>
               <Link
                 href="/auth/signin"
-                className="px-4 py-2 rounded-xl font-bold transition-all hover:scale-105 shadow-lg text-xs"
+                className="whitespace-nowrap px-4 py-2 rounded-xl font-bold transition-all hover:scale-105 shadow-lg text-xs"
                 style={ctaStyle}
               >
                 Start Deploying
@@ -111,7 +113,7 @@ export function LandingNav() {
           )}
         </div>
 
-        <div className="flex items-center lg:hidden">
+        <div className="flex shrink-0 items-center min-[1200px]:hidden">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -127,7 +129,7 @@ export function LandingNav() {
 
       {mobileMenuOpen && typeof document !== "undefined" && createPortal(
         <div
-          className="fixed inset-0 lg:hidden"
+          className="fixed inset-0 min-[1200px]:hidden"
           style={{ zIndex: 1000, background: "rgba(0,0,0,0.55)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}
           onClick={() => setMobileMenuOpen(false)}
         >
