@@ -7,6 +7,8 @@
  * `src/app/api/v1/{projects,services,deployments,databases,tokens}/route.ts`.
  */
 
+import { INSTANCE_TIER_IDS } from "@/lib/tiers";
+
 const jsonBody = (schema: Record<string, unknown>) => ({
   required: true,
   content: { "application/json": { schema } },
@@ -85,7 +87,7 @@ export function buildOpenApiSpec() {
             name: { type: "string" },
             sourceType: { type: "string" },
             branch: { type: ["string", "null"] },
-            instanceType: { type: "string" },
+            instanceType: { type: "string", enum: [...INSTANCE_TIER_IDS] },
             createdAt: { type: "string", format: "date-time" },
           },
         },
@@ -103,7 +105,7 @@ export function buildOpenApiSpec() {
             buildCommand: { type: "string" },
             startCommand: { type: "string" },
             port: { type: "integer", minimum: 1, maximum: 65535, default: 3000 },
-            instanceType: { type: "string", default: "lite" },
+            instanceType: { type: "string", enum: [...INSTANCE_TIER_IDS], default: "lite" },
           },
         },
         Deployment: {

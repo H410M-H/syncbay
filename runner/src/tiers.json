@@ -1,0 +1,30 @@
+{
+  "lite": {
+    "id": "lite",
+    "label": "Lite",
+    "vcpu": 0.25,
+    "memoryMb": 512,
+    "sellable": true
+  },
+  "standard-1": {
+    "id": "standard-1",
+    "label": "Standard-1",
+    "vcpu": 1.0,
+    "memoryMb": 1024,
+    "sellable": true
+  },
+  "standard-2": {
+    "id": "standard-2",
+    "label": "Standard-2",
+    "vcpu": 2.0,
+    "memoryMb": 2048,
+    "sellable": false
+  },
+  "standard-4": {
+    "id": "standard-4",
+    "label": "Standard-4",
+    "vcpu": 4.0,
+    "memoryMb": 4096,
+    "sellable": false
+  }
+}

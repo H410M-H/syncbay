@@ -16,6 +16,7 @@ import { logEventBus } from "../telemetry/event-bus";
 import { dockerVolumeArgs, type VolumePayload } from "@/lib/orchestrator/volume-payload";
 import { missingRunnerSecretMessage, missingRunnerUrlMessage, normalizeRunnerDriver, RunnerConfigError, unknownDriverMessage } from "./runner-config";
 import { readRunnerSecret } from "./runner-secret";
+import { resolveTierCaps, type InstanceType, type TierEnforcementMode } from "@/lib/tiers";
 
 const execAsync = promisify(exec);
 
@@ -90,6 +91,10 @@ export interface BuildDispatchParams {
   volumes?: VolumePayload[];
   subdomain?: string;
   callbackUrl?: string;
+  /** Instance tier + rollout flag; caps apply only under enforce (see tiers.ts). */
+  instanceType?: InstanceType;
+  tierEnforcement?: TierEnforcementMode;
+  tierGrandfathered?: boolean;
   onLog?: (line: string) => void;
 }
 
@@ -613,6 +618,9 @@ export class WebhookRunnerDriver implements RunnerDriver {
       volumes: params.volumes,
       subdomain: params.subdomain,
       callbackUrl: params.callbackUrl,
+      instanceType: params.instanceType,
+      tierEnforcement: params.tierEnforcement ?? "off",
+      tierGrandfathered: params.tierGrandfathered !== false,
     };
   }
 
@@ -1244,7 +1252,16 @@ export class SshRunnerDriver implements RunnerDriver {
 
     // Hardening mirrors runner/src/container-hardening.ts defaults: caps,
     // no capabilities, no privilege escalation, loopback-only publish.
-    return `docker run -d --name ${name} --restart unless-stopped --memory=1g --memory-swap=1g --cpus=1 --pids-limit=512 --cap-drop=ALL --security-opt=no-new-privileges:true -p 127.0.0.1:${safeHostPort}:${safeContainerPort} ${dockerVolumeArgs(params.volumes)} ${envFlags.join(" ")} ${tag}`.replace(/ {2,}/g, " ").trim();
+    // Tier caps replace the uniform caps only under enforce for
+    // non-grandfathered services; off/log/grandfathered stay 1g/1.
+    const caps = resolveTierCaps({
+      instanceType: params.instanceType,
+      mode: params.tierEnforcement ?? "off",
+      grandfathered: params.tierGrandfathered !== false,
+    });
+    const memory = caps.applied ? `${caps.memoryMb}m` : "1g";
+    const cpus = caps.applied ? String(caps.cpus) : "1";
+    return `docker run -d --name ${name} --restart unless-stopped --memory=${memory} --memory-swap=${memory} --cpus=${cpus} --pids-limit=512 --cap-drop=ALL --security-opt=no-new-privileges:true -p 127.0.0.1:${safeHostPort}:${safeContainerPort} ${dockerVolumeArgs(params.volumes)} ${envFlags.join(" ")} ${tag}`.replace(/ {2,}/g, " ").trim();
   }
 
   public async dispatchBuild(params: BuildDispatchParams): Promise<BuildDispatchResult> {
@@ -1427,6 +1444,9 @@ export class LocalRunnerDriver implements RunnerDriver {
         dockerfile: params.dockerfile,
         targetPort: params.targetPort || params.port || 3000,
         healthCheckPath: params.healthCheckPath,
+        instanceType: params.instanceType,
+        tierEnforcement: params.tierEnforcement ?? "off",
+        tierGrandfathered: params.tierGrandfathered !== false,
         cleanBuild: params.cleanBuild,
         environmentVariables: params.environmentVariables,
         volumes: params.volumes,

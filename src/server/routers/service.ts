@@ -9,6 +9,7 @@ import { restartServiceInstance, stopServiceInstances } from "@/lib/orchestrator
 import { setServicePaused } from "@/lib/orchestrator/service-actions";
 import { surfaceRunnerConfigErrors } from "@/server/runner-preflight";
 import { assertServiceLimit } from "@/lib/billing/plan-limits";
+import { instanceTypeSchema } from "@/lib/tiers";
 
 /** A directory inside the repository: relative, no "..", no NUL (the runner checks again). */
 export const repoRootDir = z
@@ -132,9 +133,7 @@ export const serviceRouter = createTRPCRouter({
         port: z.number().int().min(1).max(65535).optional(),
         buildCommand: z.string().optional(),
         startCommand: z.string().optional(),
-        instanceType: z
-          .enum(["lite", "standard-1", "standard-2", "standard-4"])
-          .default("lite"),
+        instanceType: instanceTypeSchema.default("lite"),
         // Services stay up around the clock unless the user opts into scale-to-zero.
         scaleToZero: z.boolean().default(false),
       })
@@ -190,7 +189,7 @@ export const serviceRouter = createTRPCRouter({
         rootDir: repoRootDir.optional().nullable(),
         dockerImage: z.string().optional().nullable(),
         port: z.number().int().min(1).max(65535).optional().nullable(),
-        instanceType: z.string().optional(),
+        instanceType: instanceTypeSchema.optional(),
         scaleToZero: z.boolean().optional(),
         autoDeployOnPush: z.boolean().optional(),
         idleTimeoutSecs: z.number().int().optional(),
@@ -306,7 +305,7 @@ export const serviceRouter = createTRPCRouter({
     .input(
       z.object({
         serviceId: z.string(),
-        instanceType: z.enum(["lite", "standard-1", "standard-2", "standard-4"]).optional(),
+        instanceType: instanceTypeSchema.optional(),
         scaleToZero: z.boolean().optional(),
         idleTimeoutSecs: z.number().int().min(60).max(86400).optional(),
       })

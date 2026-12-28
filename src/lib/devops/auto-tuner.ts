@@ -6,6 +6,7 @@
  * env presets. Nothing is applied to the service; `optimizationNotes` are
  * recommendations the user can adopt.
  */
+import type { InstanceType } from "@/lib/tiers";
 
 export interface FrameworkTuningResult {
   frameworkName: string;
@@ -14,7 +15,7 @@ export interface FrameworkTuningResult {
   startCommand: string;
   port: number;
   healthCheckUrl: string;
-  instanceType: "lite" | "standard-1" | "standard-2";
+  instanceType: InstanceType;
   scaleToZero: boolean;
   idleTimeoutSecs: number;
   cacheDirectories: string[];
