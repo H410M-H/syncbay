@@ -34,7 +34,7 @@ const WEEKLY_DROPS: WeeklyVersionDrop[] = [
       "Health-checked deploys; pause, delete, restart and rollback that really stop and start instances",
       "Persistent deployment logs, runner CPU/memory metrics, hourly usage metering and spending caps",
       "DNS-verified custom domains; Stripe cards, top-ups and invoices without card data on Syncbay (historical — billing has since moved to Polar only)",
-      "Cloudflare R2 buckets, cron jobs, WAF rules and canary routing; Query Studio read-only by default",
+      "Cloudflare R2 buckets, cron jobs, WAF rules and canary routing; Query Studio read-only by default (buckets and Query Studio currently unavailable until platform R2 configuration and the runner update are verified)",
     ],
     outcome: "Every dashboard action maps to a real operation on the runner, Cloudflare or Stripe (at the time; billing is now Polar only)",
     status: "RELEASED",
@@ -85,7 +85,7 @@ const WEEKLY_DROPS: WeeklyVersionDrop[] = [
       "Live apps probed every minute and restarted after two failed probes",
       "Generated Dockerfiles for Node/Next.js, static SPAs, Python, Go, Rust, PHP, Java, Ruby, Deno and Bun",
       "Data view: test connections and browse databases, buckets and volumes",
-      "Runner auto-updater with status in the dashboard",
+      "Runner auto-updater (status via runner health)",
     ],
     outcome: "Most repositories deploy without writing a Dockerfile",
     status: "RELEASED",
@@ -95,11 +95,11 @@ const WEEKLY_DROPS: WeeklyVersionDrop[] = [
     codename: "Runner HA",
     headline: "Runner high availability and health alerts",
     features: [
-      "Runner HA with two ECS instances behind a Caddy TLS proxy",
+      "Runner HA with two ECS instances behind a Caddy TLS proxy (historical — superseded; apps currently run on a single runner host)",
       "Health monitor email alerts when a service is auto-healed",
       "Build builder and detected stack shown in deployment details",
     ],
-    outcome: "A single runner host is no longer the only place your apps can run",
+    outcome: "At the time, a single runner host was no longer the only place apps could run; today apps run on a single runner host and HA is planned",
     status: "RELEASED",
   },
   {
@@ -109,9 +109,9 @@ const WEEKLY_DROPS: WeeklyVersionDrop[] = [
     features: [
       "Environment variable values encrypted at rest (AES-256-GCM)",
       "Per-service Docker networks, so tenants on one runner cannot reach each other",
-      "Scheduled database backups to Cloudflare R2",
+      "On-demand database backups to Cloudflare R2 (currently unavailable until platform R2 configuration is verified)",
     ],
-    outcome: "Secrets and tenant traffic are isolated, and databases are backed up",
+    outcome: "Secrets and tenant traffic are isolated; database backups are on-demand and currently unavailable until platform R2 configuration is verified",
     status: "RELEASED",
   },
   {
@@ -119,10 +119,10 @@ const WEEKLY_DROPS: WeeklyVersionDrop[] = [
     codename: "ECS Runners",
     headline: "ECS runner migration and CodeBuild pipeline",
     features: [
-      "Runners migrated to ECS tasks on dedicated EC2 hosts",
+      "Runners migrated to ECS tasks on dedicated EC2 hosts (historical — CDK/ECS migration superseded; current runner is single-host Compose + Caddy)",
       "CodeBuild pipeline for the runner image, with the infrastructure defined in CDK",
     ],
-    outcome: "Runner infrastructure is reproducible from code",
+    outcome: "Runner infrastructure was defined in CDK at the time; the current single-host Compose + Caddy runner is the supported deployment",
     status: "RELEASED",
   },
   {
@@ -140,10 +140,10 @@ const WEEKLY_DROPS: WeeklyVersionDrop[] = [
     codename: "Global Accelerator",
     headline: "NLB and Global Accelerator for runner ingress",
     features: [
-      "Network Load Balancer in front of the ECS runner instances",
-      "AWS Global Accelerator in front of the NLB; CDK stack deployed",
+      "Network Load Balancer in front of the ECS runner instances (historical — superseded; current ingress is Caddy on a single runner host)",
+      "AWS Global Accelerator in front of the NLB; CDK stack deployed (historical — no longer the current ingress path)",
     ],
-    outcome: "Runner ingress has a managed, health-checked front door",
+    outcome: "At the time, runner ingress had a managed front door; today ingress is Caddy TLS on a single runner host",
     status: "RELEASED",
   },
   {
