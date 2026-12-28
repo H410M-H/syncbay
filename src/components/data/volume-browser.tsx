@@ -65,6 +65,7 @@ export function VolumeBrowser({
               Mounted at <code>{volume.mountPath}</code> in {serviceName}
             </span>
             <span>Created {formatDate(volume.createdAt)}</span>
+            <span>{volume.usedBytes === null ? "Usage not measured yet — run Test connection" : `Used ${formatBytes(volume.usedBytes)} of ${volume.sizeGb} GB (${volume.enforcementState})`}</span>
           </div>
         </div>
         <div className={styles.actions}>
