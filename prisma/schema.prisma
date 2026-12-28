@@ -1141,7 +1141,7 @@ model TelemetryRollup {
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
 
-  @@unique([workspaceId, projectId, serviceId, granularity, bucketStart, kind, eventName])
+  @@unique([workspaceId, projectId, serviceId, granularity, bucketStart, kind, eventName], map: "telemetry_rollups_unique_key")
   @@index([workspaceId, granularity, bucketStart])
   @@index([granularity, bucketStart])
   @@map("telemetry_rollups")

@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS "telemetry_rollups" (
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "telemetry_rollups_pkey" PRIMARY KEY ("id")
 );
-CREATE UNIQUE INDEX IF NOT EXISTS "telemetry_rollups_workspaceId_projectId_serviceId_granularity_bucketStart_kind_eventName_key"
+CREATE UNIQUE INDEX IF NOT EXISTS "telemetry_rollups_unique_key"
     ON "telemetry_rollups"("workspaceId", "projectId", "serviceId", "granularity", "bucketStart", "kind", "eventName");
 CREATE INDEX IF NOT EXISTS "telemetry_rollups_workspaceId_granularity_bucketStart_idx"
     ON "telemetry_rollups"("workspaceId", "granularity", "bucketStart");
