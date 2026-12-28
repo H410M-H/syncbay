@@ -3,6 +3,7 @@ import { createTRPCRouter, protectedProcedure } from "@/server/trpc";
 import { listUserRepos, ensureRepoWebhook } from "@/lib/github";
 import { githubWebhookUrl } from "@/lib/github-webhook-url";
 import { TRPCError } from "@trpc/server";
+import { decryptNullableToken, encryptNullableToken } from "@/lib/crypto/account-tokens";
 
 export const githubRouter = createTRPCRouter({
   /** Returns the GitHub connection status for the current user */
@@ -22,10 +23,16 @@ export const githubRouter = createTRPCRouter({
       };
     }
 
+    let plainToken: string | null;
+    try {
+      plainToken = decryptNullableToken(account.access_token);
+    } catch {
+      return { isConnected: false, username: null, hasRepoScope: false };
+    }
     try {
       const res = await fetch("https://api.github.com/user", {
         headers: {
-          Authorization: `Bearer ${account.access_token}`,
+          Authorization: `Bearer ${plainToken}`,
           Accept: "application/vnd.github.v3+json",
           "User-Agent": "Syncbay-ControlPlane",
         },
@@ -142,7 +149,7 @@ export const githubRouter = createTRPCRouter({
         },
         update: {
           userId: ctx.session.user.id,
-          access_token: cleanToken,
+          access_token: encryptNullableToken(cleanToken),
           scope: scopes,
           token_type: "bearer",
         },
@@ -151,7 +158,7 @@ export const githubRouter = createTRPCRouter({
           type: "oauth",
           provider: "github",
           providerAccountId,
-          access_token: cleanToken,
+          access_token: encryptNullableToken(cleanToken),
           scope: scopes,
           token_type: "bearer",
         },

@@ -1,8 +1,9 @@
 /**
  * Backfill: encrypt legacy plaintext secrets at rest.
  *
- * Covers EnvironmentVariable.value and DatabaseInstance
- * connectionUrl / readonlyConnectionUrl rows written before encryption
+ * Covers EnvironmentVariable.value, DatabaseInstance
+ * connectionUrl / readonlyConnectionUrl, and Account
+ * access_token / refresh_token / id_token rows written before encryption
  * landed. Already-encrypted rows (prefix "v1:") are skipped — idempotent.
  *
  * Dry-run by default (counts only, never logs values):
@@ -67,6 +68,39 @@ export function planDatabaseUrlBackfill(rows: DbUrlRow[]): {
   return { updates, connectionUrl, readonlyConnectionUrl };
 }
 
+export interface AccountTokenRow {
+  id: string;
+  access_token: string | null;
+  refresh_token: string | null;
+  id_token: string | null;
+}
+
+export type AccountTokenField = "access_token" | "refresh_token" | "id_token";
+
+/** Pure plan for Account token rows: ids + field names only, never values. */
+export function planAccountTokenBackfill(rows: AccountTokenRow[]): {
+  updates: { id: string; fields: AccountTokenField[] }[];
+  access_token: BackfillCounts;
+  refresh_token: BackfillCounts;
+  id_token: BackfillCounts;
+} {
+  const counts: Record<AccountTokenField, BackfillCounts> = {
+    access_token: emptyCounts(),
+    refresh_token: emptyCounts(),
+    id_token: emptyCounts(),
+  };
+  const updates: { id: string; fields: AccountTokenField[] }[] = [];
+  for (const row of rows) {
+    const fields: AccountTokenField[] = [];
+    for (const field of ["access_token", "refresh_token", "id_token"] as const) {
+      tally(counts[field], row[field]);
+      if (classifyValue(row[field]) === "plaintext") fields.push(field);
+    }
+    if (fields.length > 0) updates.push({ id: row.id, fields });
+  }
+  return { updates, ...counts };
+}
+
 function formatCounts(label: string, c: BackfillCounts): string {
   return `${label}: scanned=${c.scanned} plaintext=${c.plaintext} alreadyEncrypted=${c.alreadyEncrypted} empty=${c.empty}`;
 }
@@ -88,6 +122,14 @@ async function main() {
     const plan = planDatabaseUrlBackfill(dbs);
     console.log(formatCounts("DatabaseInstance.connectionUrl", plan.connectionUrl));
     console.log(formatCounts("DatabaseInstance.readonlyConnectionUrl", plan.readonlyConnectionUrl));
+
+    const accounts = await db.account.findMany({
+      select: { id: true, access_token: true, refresh_token: true, id_token: true },
+    });
+    const accountPlan = planAccountTokenBackfill(accounts);
+    console.log(formatCounts("Account.access_token", accountPlan.access_token));
+    console.log(formatCounts("Account.refresh_token", accountPlan.refresh_token));
+    console.log(formatCounts("Account.id_token", accountPlan.id_token));
 
     if (!apply) {
       console.log("Dry-run only — no rows changed. Re-run with --apply to encrypt plaintext rows.");
@@ -112,7 +154,21 @@ async function main() {
       await db.databaseInstance.update({ where: { id: u.id }, data });
       encryptedDbFields += u.fields.length;
     }
-    console.log(`Done: ${encryptedVars} env vars encrypted, ${encryptedDbFields} database URL fields encrypted.`);
+    let encryptedTokenFields = 0;
+    const accountById = new Map(accounts.map((a) => [a.id, a]));
+    for (const u of accountPlan.updates) {
+      const row = accountById.get(u.id)!;
+      const data: Partial<Record<AccountTokenField, string>> = {};
+      for (const field of u.fields) {
+        const value = row[field];
+        if (value) data[field] = encrypt(value);
+      }
+      await db.account.update({ where: { id: u.id }, data });
+      encryptedTokenFields += u.fields.length;
+    }
+    console.log(
+      `Done: ${encryptedVars} env vars encrypted, ${encryptedDbFields} database URL fields encrypted, ${encryptedTokenFields} account token fields encrypted.`
+    );
   } finally {
     await db.$disconnect();
   }
