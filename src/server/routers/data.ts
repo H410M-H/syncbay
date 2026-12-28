@@ -73,7 +73,7 @@ export const dataRouter = createTRPCRouter({
               select: {
                 id: true,
                 name: true,
-                volumes: { orderBy: { createdAt: "asc" }, select: { id: true, name: true, mountPath: true, sizeGb: true, createdAt: true } },
+                volumes: { orderBy: { createdAt: "asc" }, select: { id: true, name: true, mountPath: true, sizeGb: true, usedBytes: true, usageMeasuredAt: true, enforcementState: true, createdAt: true } },
               },
             },
           },
@@ -103,7 +103,7 @@ export const dataRouter = createTRPCRouter({
           simulated: /\.syncbay-db\.internal\b/.test(maybeDecrypt(connectionUrl)),
           runnerManaged: Boolean(containerId && runnerConfigured),
         })),
-        services: env.services,
+        services: env.services.map((svc) => ({ ...svc, volumes: svc.volumes.map((v) => ({ ...v, usedBytes: v.usedBytes === null ? null : Number(v.usedBytes) })) })),
       })),
     };
   }),
