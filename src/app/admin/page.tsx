@@ -207,6 +207,31 @@ export default function AdminOverviewPage() {
         </>
       )}
 
+      <section className="card" aria-labelledby="exports-title">
+        <h2 id="exports-title" className={styles.sectionTitle}>
+          CSV exports
+        </h2>
+        <p className={styles.muted}>
+          Staff-only downloads, audited per export. Usage summary and staff audit default to the last 90 days.
+        </p>
+        <ul className={styles.list} aria-label="CSV exports">
+          {[
+            ["workspaces", "Workspaces / customers"],
+            ["invoices", "Invoices"],
+            ["credit-transactions", "Credit transactions"],
+            ["usage-summary", "Usage summary (aggregated)"],
+            ["staff-audit", "Staff audit events"],
+          ].map(([entity, label]) => (
+            <li key={entity} className={styles.listItem}>
+              <span>{label}</span>
+              <a href={`/api/admin/exports/${entity}`} download>
+                Download CSV
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+
       <section className="card" aria-labelledby="activity-title">
         <h2 id="activity-title" className={styles.sectionTitle}>
           Activity
