@@ -81,7 +81,7 @@ explicit approval for that exact action; billing is **Polar only** (Stripe code 
 - [x] Migration importer parsers (Railway/Render/Heroku/Compose/env export, redacted preview plan, `test:migration`) + authenticated preview API (`POST /api/v1/migration/preview`, env values always redacted, creates nothing)
 - [ ] Migration importer apply/execution (create services/databases/env from a previewed plan; needs its own design + UI), pricing calculator audit
 - [x] No dead "Coming soon" plan action: usage page joins a stored plan waitlist (`POST /api/v1/leads`) when a Polar product is unconfigured; enterprise form is a stored lead (same API, staff-notified when Resend is configured) instead of mailto-only. Interim storage reuses `abuse_reports` (OTHER/priority 3, `[LEAD:…]` prefix) — dedicated Lead model + staff inbox is the follow-up
-- [x] Marketing analytics stance: honest no-tracking (no third-party analytics/ad scripts on public pages, strictly-necessary cookies only, therefore no consent banner; see `src/lib/analytics/privacy.ts` + /privacy). Any future non-essential tracking needs opt-in consent first; cookieless customer pageviews are N2 below
+- [x] Marketing analytics stance: honest no-tracking (no third-party analytics/ad scripts on public pages, strictly-necessary cookies only, therefore no consent banner; see `src/lib/analytics/privacy.ts` and /privacy). Any future non-essential tracking needs opt-in consent first; cookieless customer pageviews are N2 below
 - [ ] Template gallery with live demos (MSNS, Executive Mochi, school/clinic/agency/SaaS starters)
 
 ### Phase B — Native services foundation (N0)
