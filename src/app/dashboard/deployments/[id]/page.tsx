@@ -7,10 +7,9 @@ import { trpc } from "@/lib/trpc-client";
 import { primaryServiceHostname } from "@/lib/domains/service-hosts";
 import { BackButton } from "@/components/ui/back-button";
 import { ActionMenu } from "@/components/ui/action-menu";
-import { deploymentStatus } from "@/lib/status";
+import { DeploymentStatus } from "@/components/dashboard/deployment-status";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
-const statusClass = (status: string) => deploymentStatus(status).badgeClass;
 
 interface LogEntry {
   id: string;
@@ -260,9 +259,7 @@ export default function DeploymentDetailPage() {
             <h1 style={{ margin: 0, fontSize: "1.75rem", fontWeight: 700 }}>
               Deployment <code style={{ fontSize: "1.35rem" }}>{deployment.id.slice(0, 8)}</code>
             </h1>
-            <span className={`badge ${statusClass(deployment.status)}`}>
-              {deployment.status}
-            </span>
+            <DeploymentStatus deployment={deployment} logs={allLogs} />
           </div>
           <p style={{ margin: "6px 0 0", color: "var(--text-secondary)", fontSize: "0.875rem" }}>
             Service: <strong>{deployment.service.name}</strong> · Environment: <strong>{deployment.service.environment.name}</strong>
@@ -428,7 +425,7 @@ export default function DeploymentDetailPage() {
             </div>
             <div>
               <div style={{ color: "var(--text-muted)", fontSize: "0.75rem", marginBottom: "3px", textTransform: "uppercase" }}>Status</div>
-              <span className={`badge ${statusClass(deployment.status)}`} style={{ fontSize: "0.75rem" }}>{deployment.status}</span>
+              <DeploymentStatus deployment={deployment} logs={allLogs} badgeFontSize="0.75rem" showLatestAction={false} />
             </div>
             <div>
               <div style={{ color: "var(--text-muted)", fontSize: "0.75rem", marginBottom: "3px", textTransform: "uppercase" }}>Created</div>

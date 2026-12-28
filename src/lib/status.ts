@@ -76,3 +76,107 @@ export function serviceStatus(service: {
   }
   return deploymentStatus(latest);
 }
+
+export interface DeploymentLike {
+  status?: DeploymentStatusLike | null;
+  createdAt?: string | Date | null;
+  startedAt?: string | Date | null;
+  completedAt?: string | Date | null;
+  errorMessage?: string | null;
+}
+
+export interface DeploymentLogLike {
+  message?: string | null;
+  timestamp?: string | Date | null;
+}
+
+export interface LatestDeploymentAction {
+  /** Human-readable description of the most recent known activity. */
+  label: string;
+  /** When that activity happened, if a trustworthy timestamp exists. */
+  at: Date | null;
+  source: "log" | "error" | "status";
+}
+
+export function isDeploymentInProgress(
+  status: DeploymentStatusLike | null | undefined
+): boolean {
+  return IN_PROGRESS.has((status ?? "").toUpperCase());
+}
+
+/** Local wall-clock time as HH:MM:SS (24-hour, zero-padded). */
+export function formatClockTime(
+  value: string | Date | number | null | undefined
+): string {
+  if (value == null) return "--:--:--";
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "--:--:--";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function toValidDate(value: string | Date | null | undefined): Date | null {
+  if (value == null) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function cleanActionText(text: string): string {
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  return collapsed.length > 180 ? `${collapsed.slice(0, 177)}…` : collapsed;
+}
+
+const STATUS_ACTION: Record<string, string> = {
+  QUEUED: "Queued — waiting for a runner",
+  BUILDING: "Building the deployment",
+  DEPLOYING: "Deploying the built artifact",
+  ACTIVE: "Deployment is live",
+  SUCCESS: "Deployment succeeded",
+  SUCCEEDED: "Deployment succeeded",
+  FAILED: "Deployment failed",
+  CRASHED: "Deployment crashed",
+  CANCELLED: "Deployment was cancelled",
+  SUPERSEDED: "Superseded by a newer deployment",
+};
+
+/**
+ * The latest known activity for a deployment: the newest log line when logs
+ * are available, otherwise the recorded error, otherwise a description
+ * derived from the status and its timestamps. Never invents activity that
+ * the payload does not support.
+ */
+export function latestDeploymentAction(
+  deployment: DeploymentLike,
+  logs?: DeploymentLogLike[] | null
+): LatestDeploymentAction {
+  let newest: { label: string; at: Date } | null = null;
+  for (const log of logs ?? []) {
+    const message = log?.message?.trim();
+    const at = toValidDate(log?.timestamp);
+    if (!message || !at) continue;
+    if (!newest || at.getTime() >= newest.at.getTime()) {
+      newest = { label: cleanActionText(message), at };
+    }
+  }
+  if (newest) return { ...newest, source: "log" };
+
+  const terminalAt =
+    toValidDate(deployment.completedAt) ??
+    toValidDate(deployment.startedAt) ??
+    toValidDate(deployment.createdAt);
+
+  const error = deployment.errorMessage?.trim();
+  if (error) {
+    return { label: cleanActionText(error), at: terminalAt, source: "error" };
+  }
+
+  const status = (deployment.status ?? "").toUpperCase();
+  const at = isDeploymentInProgress(status)
+    ? toValidDate(deployment.startedAt) ?? toValidDate(deployment.createdAt)
+    : terminalAt;
+  return {
+    label: STATUS_ACTION[status] ?? "No activity recorded yet",
+    at,
+    source: "status",
+  };
+}
