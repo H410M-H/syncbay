@@ -91,7 +91,7 @@ export interface RunnerHealth {
   version?: string | null;
   /** True when the runner is older than MIN_RUNNER_VERSION: the host must update its image. */
   outdated?: boolean;
-  /** Last result of the host's auto-updater, when one runs (AWS ECS task deployment). */
+  /** Last result of a host auto-updater, when one runs (legacy Alibaba rollback kit only; the live EC2 kit updates manually via deploy/aws/ec2/deploy.sh and does not report this). */
   update?: { result: string; checkedAt: string; commit?: string; message?: string } | null;
   /** Allowlisted tunnel state from /health (driver + status enum only; no endpoints/hosts). */
   tunnel?: { driver: string; status: string };
