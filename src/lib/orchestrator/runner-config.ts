@@ -203,7 +203,7 @@ export function runnerFallbackLocalEnabled(env: NodeJS.ProcessEnv = process.env)
   // Fail closed in production: an explicit RUNNER_FALLBACK_LOCAL=true (or legacy
   // RUNNER_FALLBACK=local) must not turn a failed remote dispatch into a simulated
   // in-process deployment on the production control plane.
-  if (env.NODE_ENV === "production") return false;
+  if ((env.NODE_ENV as string | undefined) === "production") return false;
   const explicit = (env.RUNNER_FALLBACK_LOCAL || "").trim().toLowerCase();
   if (explicit) return explicit !== "false" && explicit !== "0" && explicit !== "off" && explicit !== "no";
   const legacy = (env.RUNNER_FALLBACK || "").trim().toLowerCase();
