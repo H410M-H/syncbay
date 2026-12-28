@@ -181,7 +181,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     monthlyPriceCents: null, annualPriceCents: null,
     includedCreditsCents: null, annualIncludedCreditsCents: null,
     maxServices: null, maxMembers: null, customDomains: true,
-    supportLevel: "Dedicated SLA",
+    supportLevel: "Custom support terms",
   },
 ];
 

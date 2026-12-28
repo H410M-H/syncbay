@@ -17,6 +17,43 @@ import {
 /** Resources the hourly metering job records today (src/lib/usage/metering.ts). */
 const METERED: UsageResourceType[] = ["CPU_ACTIVE_SECONDS", "MEMORY_GIB_HOURS", "EGRESS_GB"];
 
+/** One-sentence billing explanation per plan (current truth; support is a target, not a guarantee). */
+const PLAN_BILLING_SENTENCE: Record<string, string> = {
+  free: "Free includes no credits: usage is metered from the first hour and invoiced monthly, so set a $0 spending cap if you want a hard stop instead of a bill.",
+  hobby: "Hobby is $5/month including $5 of usage credits — usage at or under $5 costs $5 total, usage above $5 is billed at the rate card on top (for example $6.26 of usage = $6.26 total), with no custom domains.",
+  pro: "Pro is $15/month including $15 of usage credits on the same terms, with custom domains with TLS and email support (48h target).",
+  max: "Max is $50/month including $50 of usage credits on the same terms, with custom domains and priority support (24h target).",
+};
+
+/**
+ * Worked bill examples, 28 Dec 2026. Examples, not quotes: a 730-hour month,
+ * always-on services, CPU is average active vCPU, taxes excluded (Polar adds
+ * applicable tax/VAT at checkout), database and object storage are not metered
+ * yet so they add $0 today. Cron calls are not separately metered; the service
+ * usage they cause is. Totals are recomputed from invoice math in
+ * tests/verify-pricing-calculator.ts.
+ */
+const WORKED_BILLS = [
+  {
+    title: "A. Small production app + database + daily cron — Hobby",
+    detail: "App 0.05 average active vCPU, 0.5 GiB memory, 20 GB egress.",
+    usage: "$6.26",
+    total: "$6.26 total ($5 plan including $5 credits + $1.26 usage above credits)",
+  },
+  {
+    title: "B. API + worker + cron — Pro",
+    detail: "API 0.10 vCPU / 0.5 GiB, worker 0.05 vCPU / 0.5 GiB, 50 GB egress.",
+    usage: "$16.05",
+    total: "$16.05 total ($15 plan including $15 credits + $1.05 usage above credits)",
+  },
+  {
+    title: "C. Growing app + worker + database + storage — Max",
+    detail: "App 0.25 vCPU / 1 GiB, worker 0.10 vCPU / 0.5 GiB, 200 GB egress.",
+    usage: "$41.88",
+    total: "$50 total (usage fully covered by the $50 included credits)",
+  },
+];
+
 export default function PricingPage() {
   // Estimator inputs: one always-on service.
   const [calcVcpu, setCalcVcpu] = useState<number>(0.25);
@@ -63,8 +100,7 @@ export default function PricingPage() {
           </h1>
 
           <p className="text-base sm:text-lg text-zinc-400 leading-relaxed font-sans mb-8">
-            Syncbay bills by usage from one rate card: compute, memory and network egress, invoiced monthly. Invite members within your plan&apos;s limit at no per-seat charge, and set a spending cap so a busy month never surprises you. Built in Pakistan,
-            Syncbay aims to cost less than US providers.
+            Syncbay bills by usage from one rate card: compute, memory and network egress, invoiced monthly. Invite members within your plan&apos;s limit at no per-seat charge, and set a spending cap so a busy month never surprises you. Built in Pakistan.
           </p>
         </div>
 
@@ -186,8 +222,11 @@ export default function PricingPage() {
           <div className="text-center mb-10">
             <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">Plans</h2>
             <p className="text-xs sm:text-sm text-zinc-400 mt-2">
-              Subscribe for included compute credits equal to the price paid, then pay usage-based rates above your allowance.
-              Annual billing is 10x monthly (two months free) and grants the full year of credits up front. Checkout and saved cards are handled by Polar.
+              Every plan bills the same metered rates — compute $0.00002/active vCPU-second, memory $0.005/GiB-hour,
+              egress $0.09/GB, recorded hourly — credits are applied first, usage above credits is invoiced monthly via
+              Polar (Merchant of Record; applicable tax/VAT added at checkout), and a workspace spending cap you set
+              emails owners/admins at 80% and pauses services at 100%. Annual billing is 10x monthly (two months free)
+              and grants the full year of credits up front.
             </p>
             <div role="group" aria-label="Billing interval" className="inline-flex mt-6 rounded-full border border-zinc-700 overflow-hidden">
               {(["monthly", "annual"] as const).map((interval) => (
@@ -265,6 +304,9 @@ export default function PricingPage() {
                     </div>
                     <div className="text-3xl font-black text-white font-sans mb-1">{priceLabel}</div>
                     <div className="text-xs text-zinc-400 font-mono mb-5">{creditsLabel} included{otherLabel ? ` · ${otherLabel}` : ""}</div>
+                    {PLAN_BILLING_SENTENCE[plan.key] && (
+                      <p className="text-xs text-zinc-400 font-sans leading-relaxed mb-5">{PLAN_BILLING_SENTENCE[plan.key]}</p>
+                    )}
 
                     <ul
                       className="space-y-2 text-xs font-sans border-t pt-5"
@@ -351,7 +393,7 @@ export default function PricingPage() {
           <div className="max-w-3xl mb-8">
             <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">Rate Card</h2>
             <p className="text-xs sm:text-sm text-zinc-400 mt-2">
-              The same rates power invoices, spending caps and the usage page. Rows marked “metered” are recorded today.
+              The same rates power invoices, spending caps and the usage page. Rows marked “metered” are recorded today. Disk, managed database storage and object storage are not metered yet as of 28 Dec 2026; the rates shown for them are the published future rates.
             </p>
           </div>
           <div className="overflow-x-auto">
@@ -483,6 +525,98 @@ export default function PricingPage() {
           </div>
         </section>
 
+        {/* ── PLAN COMPARISON ── */}
+        <section id="compare" className="rounded-3xl border border-zinc-800 bg-zinc-950/90 p-8 sm:p-12">
+          <div className="max-w-3xl mb-8">
+            <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">Compare Plans</h2>
+            <p className="text-xs sm:text-sm text-zinc-400 mt-2">
+              Verified plan limits only. Support times are targets, not guarantees.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs font-mono" style={{ minWidth: "560px" }}>
+              <thead>
+                <tr className="border-b border-zinc-800 text-zinc-400 uppercase">
+                  <th className="py-3 pr-4"></th>
+                  <th className="py-3 pr-4">Free</th>
+                  <th className="py-3 pr-4">Hobby $5/mo</th>
+                  <th className="py-3 pr-4">Pro $15/mo</th>
+                  <th className="py-3">Max $50/mo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[
+                  ["Included credits / month", "$0", "$5", "$15", "$50"],
+                  ["Services", "1", "5", "20", "50"],
+                  ["Workspace members", "1", "1", "5", "15"],
+                  ["Custom domains + TLS", "No", "No", "Yes", "Yes"],
+                  ["Support (target)", "Community", "Community", "Email, 48h target", "Priority, 24h target"],
+                  ["Spending cap + 80% email alert", "Yes", "Yes", "Yes", "Yes"],
+                  ["Log retention", "30 days", "30 days", "30 days", "30 days"],
+                ].map((row) => (
+                  <tr key={row[0]} className="border-b border-zinc-900">
+                    <td className="py-3 pr-4 text-zinc-400">{row[0]}</td>
+                    {row.slice(1).map((cell, i) => (
+                      <td key={i} className="py-3 pr-4 text-zinc-200">{cell}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* ── WORKED BILLS ── */}
+        <section id="worked-bills" className="rounded-3xl border border-zinc-800 bg-zinc-950/90 p-8 sm:p-12">
+          <div className="max-w-3xl mb-8">
+            <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">Worked Bill Examples</h2>
+            <p className="text-xs sm:text-sm text-zinc-400 mt-2">
+              Worked examples, 28 Dec 2026, at the rate card above — examples, not quotes. Assumptions: a 730-hour
+              month, always-on services, CPU is average active vCPU (not allocated), each line rounded to whole cents
+              as on invoices, taxes excluded, and database/object storage not metered yet so they add $0 today. Cron
+              calls are not separately metered; the service usage they cause is. Your bill follows what your services
+              actually use.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {WORKED_BILLS.map((bill) => (
+              <div key={bill.title} className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
+                <div className="text-sm font-bold text-white font-sans mb-2">{bill.title}</div>
+                <p className="text-xs text-zinc-400 font-sans leading-relaxed mb-4">{bill.detail}</p>
+                <div className="text-xs font-mono text-zinc-300">Usage: {bill.usage}</div>
+                <div className="text-xs font-mono text-cyan-300 font-bold mt-1">{bill.total}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* ── COMPETITOR COMPARISON ── */}
+        <section id="comparison" className="rounded-3xl border border-zinc-800 bg-zinc-950/90 p-8 sm:p-12">
+          <div className="max-w-3xl">
+            <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">How This Compares</h2>
+            <p className="text-xs sm:text-sm text-zinc-400 mt-2 leading-relaxed">
+              Compared 28 Dec 2026 against vendor pricing pages: Railway Free includes $5 of monthly usage credits with
+              sleeping services and no custom domains, Railway Hobby is $5/month including $5 of usage and 2 custom
+              domains, and Railway Pro is $20/month including $20 of usage. Syncbay Free includes no credits and
+              Syncbay Hobby includes no custom domains; Syncbay Pro is $15/month including $15 of credits with custom
+              domains. Self-hosting with Coolify (free self-hosted, or Cloud from $5/month for 2 servers) on your own
+              server is cheaper in cash and costs your ops time — Syncbay is the zero-ops option. Sources:{" "}
+              <a href="https://railway.com/pricing" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-zinc-200">railway.com/pricing</a>
+              {" · "}
+              <a href="https://coolify.io/pricing" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-zinc-200">coolify.io/pricing</a>
+              . Competitor pricing changes; check their pages for current terms.
+            </p>
+          </div>
+        </section>
+
+        {/* ── BILLING TERMS FOOTER ── */}
+        <p className="text-center text-xs text-zinc-500 font-mono">
+          Cancel anytime in Dashboard → Usage &amp; Billing (takes effect at period end; usage already incurred remains
+          payable). Refunds per our{" "}
+          <Link href="/refunds" className="hover:text-zinc-300 underline underline-offset-2">Refund &amp; Cancellation Policy</Link>
+          . If a renewal payment fails, services stop immediately with a 10-day grace period to restore the same plan.
+        </p>
+
         {/* ── WHO BUILDS SYNCBAY ── */}
         <section id="about" className="rounded-3xl border border-zinc-800 bg-zinc-950/90 p-8 sm:p-12 relative overflow-hidden">
           <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-gradient-to-l from-cyan-950/20 to-transparent pointer-events-none" />
@@ -498,8 +632,7 @@ export default function PricingPage() {
             </h2>
 
             <p className="text-sm text-zinc-300 leading-relaxed font-sans mb-6">
-              Syncbay is built by <strong>MSNS-DEV</strong>, a team in Pakistan. We aim to offer lower prices than US
-              providers while keeping the platform honest: the rates on this page are the rates on your invoice.
+              Syncbay is built by <strong>MSNS-DEV</strong>, a team in Pakistan. We keep the platform honest: the rates on this page are the rates on your invoice.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
