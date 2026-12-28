@@ -67,7 +67,7 @@ export function LandingNav() {
           <BrandLogo size="md" href="/" priority />
         </div>
 
-        <nav aria-label="Primary" className="hidden xl:flex flex-nowrap items-center gap-4 2xl:gap-6 text-xs font-semibold" style={{ color: "#94a3b8" }}>
+        <nav aria-label="Primary" className="hidden min-[1200px]:flex flex-nowrap items-center gap-4 2xl:gap-6 text-xs font-semibold" style={{ color: "#94a3b8" }}>
           {NAV_LINKS.map((item) => (
             <Link
               key={item.href}
@@ -113,7 +113,7 @@ export function LandingNav() {
           )}
         </div>
 
-        <div className="flex shrink-0 items-center xl:hidden">
+        <div className="flex shrink-0 items-center min-[1200px]:hidden">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -129,7 +129,7 @@ export function LandingNav() {
 
       {mobileMenuOpen && typeof document !== "undefined" && createPortal(
         <div
-          className="fixed inset-0 xl:hidden"
+          className="fixed inset-0 min-[1200px]:hidden"
           style={{ zIndex: 1000, background: "rgba(0,0,0,0.55)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}
           onClick={() => setMobileMenuOpen(false)}
         >
