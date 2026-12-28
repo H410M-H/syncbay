@@ -69,7 +69,8 @@
     "test:migration": "node node_modules/tsx/dist/cli.mjs tests/verify-migration-importers.ts",
     "test:polar-staff-billing": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-staff-billing.ts",
     "test:polar-dunning": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-dunning.ts",
-    "test:runner-db-ops": "node node_modules/tsx/dist/cli.mjs tests/verify-runner-db-ops.ts"
+    "test:runner-db-ops": "node node_modules/tsx/dist/cli.mjs tests/verify-runner-db-ops.ts",
+    "test:newsletter": "node node_modules/tsx/dist/cli.mjs tests/verify-newsletter.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"

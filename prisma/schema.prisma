@@ -1031,3 +1031,23 @@ model PolarWebhookEvent {
   @@index([status, receivedAt])
   @@map("polar_webhook_events")
 }
+
+/// Newsletter subscribers for product update emails (footer + changelog
+/// signup forms). Stores addresses only; sending is a separate step.
+/// The unsubscribe token is stored solely as a SHA-256 hash — the raw
+/// token is generated fresh when an update email is sent and embedded
+/// in that email's unsubscribe link.
+model NewsletterSubscriber {
+  id                   String    @id @default(cuid())
+  email                String    @unique // normalized: trimmed + lowercased
+  status               String    @default("SUBSCRIBED") // SUBSCRIBED | UNSUBSCRIBED
+  source               String? // "footer" | "changelog"
+  unsubscribeTokenHash String    @unique
+  subscribedAt         DateTime  @default(now())
+  unsubscribedAt       DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@map("newsletter_subscribers")
+}

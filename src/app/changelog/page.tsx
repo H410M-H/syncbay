@@ -3,6 +3,7 @@ import Link from "next/link";
 import { LandingFooter } from "@/components/marketing/landing-footer";
 import { LandingNav } from "@/components/marketing/landing-nav";
 import { CHANGELOG } from "@/components/marketing/changelog-data";
+import { NewsletterForm } from "@/components/marketing/newsletter-form";
 
 export const metadata: Metadata = {
   title: "Changelog",
@@ -88,16 +89,23 @@ export default function ChangelogPage() {
           ))}
         </ol>
 
-        <p className="mt-12 text-sm font-medium text-slate-400">
-          Want updates by email? There is no newsletter backend yet —{" "}
-          <a
-            href="mailto:support@syncbay.app?subject=Syncbay%20updates&body=Please%20email%20me%20when%20Syncbay%20ships%20something%20new."
-            className="font-bold text-cyan-400 underline"
-          >
-            email us and we will add you manually
-          </a>
-          , or watch the repository on GitHub.
-        </p>
+        <div
+          className="mt-12 rounded-3xl p-6 sm:p-8"
+          style={{
+            background: "rgba(15, 15, 30, 0.14)",
+            border: "1px solid rgba(6, 182, 212, 0.25)",
+            backdropFilter: "blur(16px)",
+          }}
+        >
+          <h2 className="text-lg font-black text-white mb-2">
+            Want updates by email?
+          </h2>
+          <p className="mb-4 text-sm font-medium leading-relaxed text-slate-400">
+            Subscribe and we will email you when Syncbay ships something new —
+            or watch the repository on GitHub.
+          </p>
+          <NewsletterForm source="changelog" />
+        </div>
       </main>
       <LandingFooter />
     </>
