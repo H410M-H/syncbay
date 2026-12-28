@@ -158,11 +158,19 @@ export async function releaseOrchestratorLease(deploymentId: string, client: Cli
   await quietly(() => model.updateMany({ where: { deploymentId }, data: { orchestratorLeaseUntil: null } }), null);
 }
 
-/** Records which driver/runner job is building this deployment (status RUNNING for push). */
+/**
+ * Records which driver/runner job is building this deployment (status RUNNING for push).
+ * On a recovery resume (`opts.resume`) the runner job is the same one already
+ * building, so `startedAt`/`heartbeatAt` are left alone: the stuck timeout reads
+ * both as progress, and refreshing them on every resume kept a hung runner job
+ * looking freshly active forever (resume/hand-off loop). Real progress still
+ * moves `heartbeatAt` via `recordJobProgress` when new runner output arrives.
+ */
 export async function markJobDispatched(
   deploymentId: string,
   driverType: string,
   runnerJobId: string,
+  opts: { resume?: boolean } = {},
   client: Client = db
 ): Promise<void> {
   const model = jobsModel(client);
@@ -176,8 +184,7 @@ export async function markJobDispatched(
           driverType,
           runnerJobId,
           ...(pull ? {} : { status: "RUNNING", mode: "push" }),
-          startedAt: new Date(),
-          heartbeatAt: new Date(),
+          ...(opts.resume ? {} : { startedAt: new Date(), heartbeatAt: new Date() }),
           orchestratorLeaseUntil: new Date(Date.now() + orchestratorLeaseMs()),
         },
       }),

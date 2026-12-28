@@ -119,6 +119,12 @@ export async function executeDeployment(
       log(`[syncbay] Deployment already ${settled}; not executing it again`, "system");
       return { status: settled, url: undefined, port: undefined, containerId: undefined };
     }
+    // A resume re-attaches to the runner job already building this deployment:
+    // it must not look like a fresh start. Resetting `startedAt` (or re-emitting
+    // the dispatch preamble below) on every recovery cycle fed the stuck
+    // timeout fresh "progress" each poll budget, so a hung runner job looped
+    // resume → hand-off → resume instead of failing as stuck.
+    const resuming = Boolean(options.resume);
     if (options.resume) {
       log(`[syncbay] Resuming deployment for service ${serviceId} (runner job ${options.resume.runnerJobId})`, "system");
     } else {
@@ -129,18 +135,21 @@ export async function executeDeployment(
     // Staff moderation: nothing of a suspended workspace or a taken-down service is started.
     await assertServiceMayRun(serviceId);
 
-    // Phase 1: Update to BUILDING
+    // Phase 1: Update to BUILDING (a resume keeps the original start times and
+    // does not flip DEPLOYING back to BUILDING)
     await db.build.update({
       where: { id: buildId },
-      data: { status: "RUNNING", startedAt: new Date() },
+      data: { status: "RUNNING", ...(resuming ? {} : { startedAt: new Date() }) },
     }).catch(() => null);
 
-    await db.deployment.update({
-      where: { id: deploymentId },
-      data: { status: "BUILDING", startedAt: new Date() },
-    }).catch(() => null);
+    if (!resuming) {
+      await db.deployment.update({
+        where: { id: deploymentId },
+        data: { status: "BUILDING", startedAt: new Date() },
+      }).catch(() => null);
 
-    log(`[build] Status updated to BUILDING`, "system");
+      log(`[build] Status updated to BUILDING`, "system");
+    }
 
     // Fetch service details and variables
     const service = await db.service.findUnique({
@@ -208,7 +217,7 @@ export async function executeDeployment(
 
     // Defer runtime detection and build plan generation to the runner
     // once the repository is actually cloned and analyzed.
-    log(`[syncbay] Awaiting runner allocation...`, "system");
+    if (!resuming) log(`[syncbay] Awaiting runner allocation...`, "system");
 
     // Resolve environment variables & cross-service references
     const rawVars = service?.variables?.map((v) => ({
@@ -228,7 +237,7 @@ export async function executeDeployment(
       databases: dbRefs,
       systemVariables: { ENVIRONMENT: envName },
     });
-    log(`[env] Injected ${resolved.length} environment variables into runtime container`, "stdout");
+    if (!resuming) log(`[env] Injected ${resolved.length} environment variables into runtime container`, "stdout");
 
     const envMap: Record<string, string> = {};
     for (const v of resolved) {
@@ -236,7 +245,7 @@ export async function executeDeployment(
     }
     // Managed databases: DATABASE_URL / REDIS_URL / <NAME>_URL, never overriding user-set keys
     const dbInjected = applyDatabaseEnv(envMap, service?.environment?.databases || []);
-    if (dbInjected.length) log(`[env] Linked managed database variables: ${dbInjected.join(", ")}`, "stdout");
+    if (dbInjected.length && !resuming) log(`[env] Linked managed database variables: ${dbInjected.join(", ")}`, "stdout");
 
     // Phase 2: Update to DEPLOYING
     await db.deployment.update({
@@ -248,7 +257,7 @@ export async function executeDeployment(
 
     // Phase 2.5: Dispatch to Runner Driver Subsystem
     let driver = getRunnerDriver((options.resume?.driverType as TriggerOptions["driverType"]) ?? options.driverType);
-    log(`[runner] Executing deployment via ${driver.type.toUpperCase()} runner driver...`, "system");
+    if (!resuming) log(`[runner] Executing deployment via ${driver.type.toUpperCase()} runner driver...`, "system");
 
     const dispatchOnLog = (line: string) => {
       let stream: "stdout" | "stderr" | "system" = "stdout";
@@ -330,7 +339,7 @@ export async function executeDeployment(
       }
     }
 
-    await markJobDispatched(deploymentId, driver.type, dispatchRes.jobId);
+    await markJobDispatched(deploymentId, driver.type, dispatchRes.jobId, { resume: resuming });
     const runnerMeta: Record<string, any> = { ...(dispatchRes.metadata || {}) };
     let finalStatus = dispatchRes.status;
     let assignedPort = dispatchRes.assignedPort || service?.port || 3000;
@@ -341,7 +350,7 @@ export async function executeDeployment(
       lastExitCode === undefined || /exit(?:ed with)? code \d+/i.test(msg) ? msg : `${msg} (exit code ${lastExitCode})`;
 
     if (finalStatus !== "ACTIVE" && finalStatus !== "FAILED" && finalStatus !== "CANCELLED") {
-      log(`[runner] Build job ${dispatchRes.jobId} enqueued/running. Awaiting completion...`, "system");
+      if (!resuming) log(`[runner] Build job ${dispatchRes.jobId} enqueued/running. Awaiting completion...`, "system");
       const pollStart = Date.now();
       const timeoutMs = options.pollBudgetMs ?? deployPollBudgetMs();
       let lastRenew = Date.now();
