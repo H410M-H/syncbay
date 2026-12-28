@@ -21,8 +21,8 @@ const sections = [
       ["projects", "Projects & workspaces", "Teams, environments, roles and audit log"],
       ["services", "Services", "Web services, always-on and scale-to-zero"],
       ["deployments", "Deployments", "Builds, releases, rollbacks and previews"],
-      ["databases", "Managed databases", "PostgreSQL, Redis/Valkey and MySQL on the runner"],
-      ["buckets", "Buckets & volumes", "Cloudflare R2 buckets and persistent volumes"],
+      ["databases", "Managed databases", "PostgreSQL, Redis/Valkey and MySQL (beta) on the runner"],
+      ["buckets", "Buckets & volumes", "Cloudflare R2 buckets (currently unavailable) and persistent volumes"],
       ["crons", "Cron jobs", "Scheduled HTTP calls to your services"],
       ["edge", "Domains & routing", "Hostnames, custom domains, TLS, WAF and canaries"],
     ],
@@ -136,13 +136,13 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
   databases: {
     eyebrow: "Platform / Databases",
     title: "Managed databases",
-    intro: "Create PostgreSQL 16 (optionally with pgvector), Redis 7 or Valkey 8, or MySQL 8. Databases are provisioned on the runner (Docker containers, or native Postgres/Redis where Docker is unavailable) and health-checked. Connection URLs are injected into your services without overriding variables you set.",
+    intro: "Create PostgreSQL 16 (optionally with pgvector), Redis 7 or Valkey 8, or MySQL 8 (beta, pending real-server verification). Databases are provisioned on the runner (Docker containers, or native Postgres/Redis where Docker is unavailable) and health-checked. Connection URLs are injected into your services without overriding variables you set.",
     code: "# injected variables (oldest database wins a shared key; your own keys always win)\nDATABASE_URL=postgresql://…   # PostgreSQL only\nREDIS_URL=redis://…           # Redis / Valkey only\n<NAME>_URL=…                  # every database, e.g. MAIN_DB_URL; the only key for MySQL",
     cards: [
       ["Connect", "Apps on the same runner reach the database over a private address (the URL is rewritten for them at deploy time); external tools use the public host and port in the URL.", "The Databases page shows how to connect pgAdmin/DBeaver/psql over an SSH tunnel. Viewers see the URL with the password masked."],
       ["Data view", "Test the connection (real SELECT 1 / VERSION() / PING plus the runner probe), see the server version, browse tables or keys and preview 50 rows read-only.", "Open it from a project's Data tab."],
-      ["Query Studio", "Read-only by default: SELECT/WITH/VALUES/TABLE/SHOW/EXPLAIN/DESCRIBE only, single statement, read-only transaction (read-only Postgres role when available), 10 s timeout, 1000-row cap, values truncated at 64 KiB. Redis read mode accepts read commands only.", "Write mode needs Owner or Admin; Safe Mode (on by default) blocks DROP, TRUNCATE, DELETE without WHERE, ALTER … DROP and FLUSHALL/FLUSHDB. Viewers cannot run queries or list Redis keys."],
-      ["Backups (PostgreSQL)", "Automated PostgreSQL backups (pg_dump to Cloudflare R2) run on a weekly schedule, and you can trigger a backup on demand from the Data view.", "Redis/Valkey and MySQL backups are not supported yet, and no backup retention period is guaranteed. Keep your own backups of critical data."],
+      ["Query Studio (currently unavailable)", "Currently unavailable until the runner update is verified. Read-only by default: SELECT/WITH/VALUES/TABLE/SHOW/EXPLAIN/DESCRIBE only, single statement, read-only transaction (read-only Postgres role when available), 10 s timeout, 1000-row cap, values truncated at 64 KiB. Redis read mode accepts read commands only.", "Write mode needs Owner or Admin; Safe Mode (on by default) blocks DROP, TRUNCATE, DELETE without WHERE, ALTER … DROP and FLUSHALL/FLUSHDB. Viewers cannot run queries or list Redis keys."],
+      ["Backups (PostgreSQL)", "On-demand PostgreSQL backups (pg_dump to Cloudflare R2) can be triggered from the Data view; backups are currently unavailable until platform R2 configuration is verified, and no scheduled backup is offered.", "Redis/Valkey and MySQL backups are not supported yet, and no backup retention period is guaranteed. Keep your own backups of critical data."],
       ["Restore", "One-click restore is not available yet: requesting a restore from the Data view records the request for our team to action; do not rely on it as a self-service restore.", "Restore requests need Owner or Admin and are audit-logged."],
       ["Delete", "Deleting a database asks you to type its name, tears down the runner container and volume, and removes injected variables that still point at it.", "Viewers cannot delete databases. There is no undo."],
     ],
@@ -150,7 +150,7 @@ const content: Record<string, { eyebrow: string; title: string; intro: string; c
   buckets: {
     eyebrow: "Platform / Storage",
     title: "Buckets & volumes",
-    intro: "Buckets are private Cloudflare R2 buckets. Volumes are persistent directories mounted into a service on its runner. No per-bucket credentials are issued; objects are shared through presigned URLs.",
+    intro: "Buckets are private Cloudflare R2 buckets and are currently unavailable until platform R2 configuration is verified. Volumes are persistent directories mounted into a service on its runner. No per-bucket credentials are issued; objects are shared through presigned URLs.",
     cards: [
       ["Buckets", "List objects by folder, upload and download through presigned URLs (default expiry 1 hour, configurable 60 seconds to 7 days).", "Viewers cannot download or upload objects. Reference a bucket in variables with ${{ Name.NAME }} and ${{ Name.ENDPOINT }}."],
       ["Volumes", "Attach a volume with an absolute mount path such as /data; it survives redeploys of the service. Names and mount paths must be unique per service.", "Volume size is recorded but not enforced yet, and there are no volume snapshots. Keep your own backups of critical files."],
