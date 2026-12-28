@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { LandingFooter } from "@/components/marketing/landing-footer";
 import { LandingNav } from "@/components/marketing/landing-nav";
 import { AsciiBackground } from "@/components/ui/ascii-background";
@@ -13,7 +13,10 @@ export default function EnterprisePage() {
   const [website, setWebsite] = useState("");
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [reference, setReference] = useState<string | null>(null);
-  const renderedAt = useRef(Date.now());
+  const renderedAt = useRef(0);
+  useEffect(() => {
+    renderedAt.current = Date.now();
+  }, []);
 
   // Stored lead intake (POST /api/v1/leads): the message is recorded
   // server-side and staff are notified; mailto remains only as a fallback
