@@ -976,7 +976,7 @@ export class BuildPipeline {
       });
     } else {
       const res = await this.executor.execute(spec.runCmd.replace("{{PORT}}", String(port)), {
-        env: stripRunnerSecretEnv({ ...spec.env }),
+        env: stripRunnerSecretEnv({ ...spec.env }) as NodeJS.ProcessEnv,
       });
       if (res.exitCode !== 0) {
         this.portManager.releasePort(port);
