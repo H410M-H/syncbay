@@ -29,8 +29,13 @@ export function readRunnerSecret(): string | null {
   return process.env.NODE_ENV === "production" ? null : DEV_RUNNER_SECRET;
 }
 
-/** Every secret accepted for verification, current first, duplicates removed. */
-export function readRunnerSecrets(): RunnerSecretEntry[] {
+/**
+ * Every configured secret accepted for verification, current first, duplicates removed.
+ * The dev fallback is excluded by default so "no secret configured" stays detectable
+ * (edge-register is open in dev only when nothing is configured); signed-request
+ * verification opts in because local signing uses that same fallback.
+ */
+export function readRunnerSecrets(includeDevFallback = false): RunnerSecretEntry[] {
   const entries: RunnerSecretEntry[] = [];
   const seen = new Set<string>();
   const push = (slot: RunnerSecretSlot, secret: string | null | undefined) => {
@@ -39,7 +44,7 @@ export function readRunnerSecrets(): RunnerSecretEntry[] {
       entries.push({ slot, secret });
     }
   };
-  push("current", readRunnerSecret());
+  push("current", includeDevFallback ? readRunnerSecret() : process.env.RUNNER_WEBHOOK_SECRET || process.env.RUNNER_SECRET || process.env.SYNCBAY_WEBHOOK_SECRET);
   push("next", process.env.RUNNER_SECRET_NEXT);
   push("previous", process.env.RUNNER_SECRET_PREVIOUS);
   return entries;

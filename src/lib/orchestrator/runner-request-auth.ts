@@ -16,7 +16,7 @@ const MAX_NONCES = 100_000;
 const seen = new Map<string, number>();
 
 export function verifyRunnerRequest(headers: Headers, method: string, pathname: string, body: string): boolean {
-  const secrets = readRunnerSecrets();
+  const secrets = readRunnerSecrets(true);
   if (secrets.length === 0) return false; // production without RUNNER_SECRET
   const signature = (headers.get("x-syncbay-signature") || "").replace(/^sha256=/, "").trim().toLowerCase();
   const timestamp = headers.get("x-syncbay-timestamp") || "";
