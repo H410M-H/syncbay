@@ -25,9 +25,8 @@ export const authOptions: NextAuthOptions = {
   // adapter would otherwise write access/refresh/id tokens in plaintext.
   adapter: {
     ...prismaAdapter,
-    linkAccount: async (account) => {
-      await prismaAdapter.linkAccount!(encryptAccountTokenFields(account));
-    },
+    linkAccount: async (account) =>
+      prismaAdapter.linkAccount!(encryptAccountTokenFields(account)),
   },
   session: {
     strategy: "jwt",
