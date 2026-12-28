@@ -64,18 +64,23 @@ export function containerHardeningFlags(env: NodeJS.ProcessEnv = process.env, ti
   let memory = pick(env, "RUNNER_CONTAINER_MEMORY", "1g", MEMORY_RE);
   let cpus = pick(env, "RUNNER_CONTAINER_CPUS", "1", CPUS_RE);
   if (tier?.instanceType && tier.tierEnforcement && tier.tierEnforcement !== "off") {
-    const caps = resolveTierCaps({
+    const capInput = {
       instanceType: tier.instanceType,
       mode: tier.tierEnforcement,
       grandfathered: tier.tierGrandfathered !== false,
       envMemoryCeilingMb: memoryToMb(env.RUNNER_CONTAINER_MEMORY),
       envCpuCeiling: Number(env.RUNNER_CONTAINER_CPUS) || undefined,
       hostMemoryMb: tier.hostMemoryMb,
-    });
+    };
+    const caps = resolveTierCaps(capInput);
     if (tier.tierEnforcement === "log") {
+      // resolveTierCaps returns today's uniform caps unless enforcing, so
+      // resolve the would-be tier caps separately for the log line. The
+      // flags themselves stay byte-identical to the defaults in log mode.
+      const wouldBe = resolveTierCaps({ ...capInput, mode: "enforce", grandfathered: false });
       tier.onLog?.(
-        `[tiers] log-only: tier=${tier.instanceType} would apply ${caps.memoryMb}m/${caps.cpus}cpu` +
-          `${caps.clamped ? " (clamped by operator/host ceiling)" : ""}` +
+        `[tiers] log-only: tier=${tier.instanceType} would apply ${wouldBe.memoryMb}m/${wouldBe.cpus}cpu` +
+          `${wouldBe.clamped ? " (clamped by operator/host ceiling)" : ""}` +
           `${tier.tierGrandfathered !== false ? " grandfathered=1g/1" : ""}`
       );
     } else if (caps.applied) {
