@@ -29,7 +29,7 @@ export interface RunnerSecretEntry {
 }
 
 /** Every environment variable that may carry a runner secret, in any slot. */
-export const RUNNER_SECRET_ENV_NAMES = [
+const RUNNER_SECRET_ENV_NAMES = [
   "RUNNER_WEBHOOK_SECRET",
   "RUNNER_SECRET",
   "SYNCBAY_WEBHOOK_SECRET",
@@ -102,7 +102,7 @@ export function secretFingerprint(secret: string): string {
 }
 
 /** Timing-safe secret comparison that also hides length (both sides hashed first). */
-export function timingSafeSecretEqual(candidate: string, secret: string): boolean {
+function timingSafeSecretEqual(candidate: string, secret: string): boolean {
   if (!candidate || !secret) return false;
   const a = crypto.createHash("sha256").update(candidate).digest();
   const b = crypto.createHash("sha256").update(secret).digest();
@@ -114,7 +114,7 @@ export function timingSafeSecretEqual(candidate: string, secret: string): boolea
  * verification), or null. Every slot is compared, so timing does not reveal
  * which slot matched.
  */
-export function matchRunnerSecret(
+function matchRunnerSecret(
   entries: readonly RunnerSecretEntry[],
   candidate: string | undefined | null
 ): RunnerSecretEntry | null {

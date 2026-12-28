@@ -49,7 +49,7 @@ interface ProbeResult {
 }
 
 /** Ask the runner which secret slot a signature made with `secret` matches. */
-export async function probeRunnerKey(secret: string): Promise<ProbeResult> {
+async function probeRunnerKey(secret: string): Promise<ProbeResult> {
   if (!getRunnerBaseUrl()) return { ok: false, error: "RUNNER_URL is not configured" };
   try {
     const res = await runnerFetch("/api/auth/verify-key", {
