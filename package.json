@@ -70,7 +70,8 @@
     "test:polar-staff-billing": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-staff-billing.ts",
     "test:polar-dunning": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-dunning.ts",
     "test:runner-db-ops": "node node_modules/tsx/dist/cli.mjs tests/verify-runner-db-ops.ts",
-    "test:newsletter": "node node_modules/tsx/dist/cli.mjs tests/verify-newsletter.ts"
+    "test:newsletter": "node node_modules/tsx/dist/cli.mjs tests/verify-newsletter.ts",
+    "test:runner-key-rotation": "node node_modules/tsx/dist/cli.mjs tests/verify-runner-key-rotation.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"

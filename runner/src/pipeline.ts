@@ -19,6 +19,7 @@ import { PortManager, defaultPortManager } from "./port-manager.ts";
 import { ensureBuildx, withBuildToolHint } from "./build-hints.ts";
 import { dockerBuildPrefix, ensureContainerBuilder, fallbackBuildCommand, isCacheExportUnsupported } from "./buildx-builder.ts";
 import { redactSecrets } from "./redact.ts";
+import { stripRunnerSecretEnv } from "./runner-secrets.ts";
 import { dockerVolumeFlags, prepareNativeVolumes, type VolumeMount } from "./volumes.ts";
 import { COMMON_APP_PORTS, Semaphore, containerEnv, parseListeningPorts, pickNodeVersion, shq, tailText } from "./launch.ts";
 import { containerHardeningFlags, nativeExecutionAllowed } from "./container-hardening.ts";
@@ -257,7 +258,12 @@ export class DefaultPipelineExecutor implements PipelineExecutor {
 
       const child = spawn(command, {
         cwd: options.cwd,
-        env: (options.replaceEnv ? { ...options.env } : { ...process.env, ...options.env }) as NodeJS.ProcessEnv,
+        // Runner secrets (current/next/previous) are stripped from every child
+        // environment, whether inherited from the daemon or supplied by the
+        // caller/customer: builds and CLIs never need them.
+        env: stripRunnerSecretEnv(
+          options.replaceEnv ? { ...options.env } : { ...process.env, ...options.env }
+        ) as NodeJS.ProcessEnv,
         shell: true,
         // Own process group so a timeout kills the whole tree (docker build, compilers), not the shell.
         detached: process.platform !== "win32",
@@ -540,7 +546,9 @@ const RUNNER_ONLY_ENV = /^(RUNNER_|SYNCBAY_|CLOUDFLARE_|TUNNEL_|R2_|AWS_|GITHUB_
 
 /** The runner's own environment minus its secrets and settings: the base for native app processes. */
 export function hostEnvForApps(): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !RUNNER_ONLY_ENV.test(key))) as NodeJS.ProcessEnv;
+  return stripRunnerSecretEnv(
+    Object.fromEntries(Object.entries(process.env).filter(([key]) => !RUNNER_ONLY_ENV.test(key)))
+  ) as NodeJS.ProcessEnv;
 }
 
 /**
@@ -936,7 +944,12 @@ export class BuildPipeline {
     let exitCode: number | null = null;
     const stderrTail: string[] = [];
     if (spec.kind === "process") {
-      const spawnEnv = { ...spec.env, PORT: String(port), HTTP_PORT: String(port), SERVER_PORT: String(port) } as NodeJS.ProcessEnv;
+      const spawnEnv = stripRunnerSecretEnv({
+        ...spec.env,
+        PORT: String(port),
+        HTTP_PORT: String(port),
+        SERVER_PORT: String(port),
+      }) as NodeJS.ProcessEnv;
       const child: ChildProcess = spawn(spec.runCmd, {
         cwd: spec.cwd || process.cwd(),
         env: spawnEnv,
@@ -962,7 +975,9 @@ export class BuildPipeline {
         this.activeProcessPorts.delete(newId);
       });
     } else {
-      const res = await this.executor.execute(spec.runCmd.replace("{{PORT}}", String(port)), { env: spec.env });
+      const res = await this.executor.execute(spec.runCmd.replace("{{PORT}}", String(port)), {
+        env: stripRunnerSecretEnv({ ...spec.env }),
+      });
       if (res.exitCode !== 0) {
         this.portManager.releasePort(port);
         return { restarted: false, containerId, error: `docker run failed: ${res.stderr || res.stdout}`, exitCode: res.exitCode };
@@ -1060,11 +1075,13 @@ export class BuildPipeline {
     /** (Re)creates the Docker container with the host port mapped to `appPort`; set by the Docker strategies. */
     let dockerLaunch: ((appPort: number) => Promise<string>) | null = null;
     const runtimeEnv = async (runtime: "docker" | "process"): Promise<Record<string, string>> => {
-      const base = { ...(options.environmentVariables || {}) };
+      // Reserved runner-secret names are dropped from service environment, so
+      // they cannot reach a container, build step or native app process.
+      const base = stripRunnerSecretEnv({ ...(options.environmentVariables || {}) });
       if (!options.rewriteEnv) return base;
       const { env, notes } = await options.rewriteEnv(base, runtime);
       for (const note of notes) log(note);
-      return env;
+      return stripRunnerSecretEnv(env);
     };
     let containerId: string | undefined;
     let strategy: BuildStrategy = "nixpacks";
@@ -1112,7 +1129,7 @@ export class BuildPipeline {
 
         // Customer variables are for the app, not for git on the runner host: GIT_CONFIG_* or
         // GIT_SSH_COMMAND from a service's environment would execute on this machine.
-        const gitEnv: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+        const gitEnv: NodeJS.ProcessEnv = stripRunnerSecretEnv({ ...process.env, GIT_TERMINAL_PROMPT: "0" });
 
         // Reuse the existing clone so dependency and build caches survive — even for a clean
         // rebuild, which purges artifacts and bypasses the layer cache but must not re-clone.
@@ -1559,12 +1576,12 @@ server.listen(port, "0.0.0.0", () => {
         const nmBin = path.join(sourceDir, "node_modules", ".bin");
         const currentPath = process.env.PATH || "/usr/bin:/bin";
         const processEnv = await runtimeEnv("process");
-        const execEnv: NodeJS.ProcessEnv = {
+        const execEnv: NodeJS.ProcessEnv = stripRunnerSecretEnv({
           ...hostEnvForApps(),
           ...processEnv,
           NODE_ENV: (processEnv.NODE_ENV as any) || "production",
           PATH: `${nmBin}:${currentPath}`,
-        };
+        });
 
         if (packageJsonExists) {
           // Install dependencies first if not already present
@@ -1783,7 +1800,7 @@ server.listen(port, "0.0.0.0");
         log(`Launching application process: ${runCmd} with PORT=${assignedPort}`);
         const nativeVolumes = prepareNativeVolumes(options.volumes, sourceDir);
         for (const m of nativeVolumes.mounts) log(`Volume ${m.id} bound at ${m.hostPath} (mountPath ${m.mountPath})`);
-        const childEnv: NodeJS.ProcessEnv = {
+        const childEnv: NodeJS.ProcessEnv = stripRunnerSecretEnv({
           ...hostEnvForApps(),
           ...processEnv,
           ...nativeVolumes.env,
@@ -1793,7 +1810,7 @@ server.listen(port, "0.0.0.0");
           SERVER_PORT: String(assignedPort),
           HOST: "0.0.0.0",
           NODE_ENV: "production",
-        };
+        });
 
         const child = spawn(runCmd, {
           cwd: sourceDir,

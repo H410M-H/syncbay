@@ -10,6 +10,8 @@
  * - `pickNodeVersion()` chooses a current Node.js for projects that do not pin one.
  */
 
+import { isRunnerSecretEnvName } from "./runner-secrets.ts";
+
 /** Quotes a value as one POSIX shell argument. */
 export function shq(value: string): string {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
@@ -34,7 +36,7 @@ export interface ContainerEnv {
   dockerFlags: string[];
   /** `--env KEY` flags (no values) for `nixpacks build`. */
   nixpacksFlags: string[];
-  /** Keys that were dropped because they are not valid environment variable names. */
+  /** Keys dropped as invalid environment variable names or reserved runner-secret names. */
   skipped: string[];
 }
 
@@ -50,7 +52,10 @@ export function containerEnv(
   const env: Record<string, string> = {};
   const skipped: string[] = [];
   for (const [key, value] of Object.entries({ ...defaults, ...(userEnv || {}), ...overrides })) {
-    if (!ENV_KEY.test(key)) {
+    // Runner secrets (current/next/previous) are reserved names: they must
+    // never reach a customer container or build step, even if supplied as
+    // service environment.
+    if (!ENV_KEY.test(key) || isRunnerSecretEnvName(key)) {
       skipped.push(key);
       continue;
     }

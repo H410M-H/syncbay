@@ -21,7 +21,7 @@ export function getRunnerBaseUrl(): string | null {
 
 export async function runnerFetch(
   pathname: string,
-  init: { method?: "GET" | "POST" | "DELETE"; body?: unknown; signal?: AbortSignal; timeoutMs?: number } = {}
+  init: { method?: "GET" | "POST" | "DELETE"; body?: unknown; signal?: AbortSignal; timeoutMs?: number; secret?: string } = {}
 ): Promise<Response> {
   const base = getRunnerBaseUrl();
   if (!base) throw new Error("RUNNER_URL is not configured");
@@ -35,7 +35,7 @@ export async function runnerFetch(
   const target = new URL(pathname, "http://runner.invalid");
   const barePath = target.pathname;
   const requestTarget = `${target.pathname}${target.search}`;
-  const { headers: signedHeaders } = signRequest(resolveRunnerSecret(), method, barePath, bodyStr ?? requestTarget);
+  const { headers: signedHeaders } = signRequest(init.secret ?? resolveRunnerSecret(), method, barePath, bodyStr ?? requestTarget);
 
   const controller = new AbortController();
   const timer = init.timeoutMs ? setTimeout(() => controller.abort(), init.timeoutMs) : null;

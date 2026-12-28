@@ -20,6 +20,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { execFile } from "node:child_process";
 import { runnerStateDir } from "./native-db.ts";
+import { stripRunnerSecretEnv } from "./runner-secrets.ts";
 
 export const VOLUME_LIST_LIMIT = 500;
 export const VOLUME_READ_LIMIT = 64 * 1024;
@@ -232,11 +233,16 @@ interface BufferResult {
 
 function runBuffer(cmd: string, args: string[], timeoutMs: number): Promise<BufferResult> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, encoding: "buffer" }, (err, stdout, stderr) => {
-      const raw = (err as { code?: unknown } | null)?.code;
-      const code = err ? (typeof raw === "number" ? raw : 1) : 0;
-      resolve({ code, stdout: stdout || Buffer.alloc(0), stderr: String(stderr || "") || (err ? err.message : "") });
-    });
+    execFile(
+      cmd,
+      args,
+      { env: stripRunnerSecretEnv(process.env), timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, encoding: "buffer" },
+      (err, stdout, stderr) => {
+        const raw = (err as { code?: unknown } | null)?.code;
+        const code = err ? (typeof raw === "number" ? raw : 1) : 0;
+        resolve({ code, stdout: stdout || Buffer.alloc(0), stderr: String(stderr || "") || (err ? err.message : "") });
+      }
+    );
   });
 }
 

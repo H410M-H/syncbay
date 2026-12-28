@@ -7,7 +7,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
  * production, with CRON_SECRET unset, is an unauthenticated call allowed (local dev).
  */
 export function isAuthorizedCronRequest(headers: Headers): boolean {
-  const secrets = [process.env.CRON_SECRET, process.env.RUNNER_SECRET].filter(Boolean) as string[];
+  const secrets = [process.env.CRON_SECRET, process.env.RUNNER_SECRET, process.env.RUNNER_SECRET_NEXT, process.env.RUNNER_SECRET_PREVIOUS].filter(Boolean) as string[];
   if (secrets.length === 0) return process.env.NODE_ENV !== "production";
   const header = headers.get("authorization") || "";
   if (!header.startsWith("Bearer ")) return false;

@@ -407,3 +407,24 @@ free-tier scheduling/alarms setup in
 [`aws-free-tier.md`](./aws-free-tier.md) (EventBridge Scheduler + Lambda
 for `/api/cron/dunning`, SSM SecureString for `CRON_SECRET`, Budgets/SNS
 alarms). No step in either document authorises spending by itself.
+
+## Runner HMAC key rotation (staged, dual-accept)
+
+Super admin only, Dashboard → Settings → Access Keys → Rotate Key. The new
+`sbr_ak_…` secret is shown once and never stored (only its SHA-256
+fingerprint is recorded). No 401 window: both sides verify against
+current + `RUNNER_SECRET_NEXT` + `RUNNER_SECRET_PREVIOUS`; signing always
+uses the current secret.
+
+1. Stage in the dashboard; copy the secret immediately.
+2. Set `RUNNER_SECRET_NEXT=<new>` on the runner host and the control plane
+   (Vercel Production); restart/redeploy both.
+3. Dashboard → Verify runner accepts next key (probes the runner signed
+   with the next secret; must match the staged fingerprint).
+4. Swap env on both sides: `RUNNER_SECRET=<new>`,
+   `RUNNER_SECRET_PREVIOUS=<old>`, remove `RUNNER_SECRET_NEXT`;
+   restart/redeploy both.
+5. Dashboard → Activate (probe must match as slot `current`).
+6. Remove `RUNNER_SECRET_PREVIOUS` everywhere and redeploy — until then the
+   old key is still accepted. Cancel abandons a staged/verified rotation;
+   also remove any deployed `RUNNER_SECRET_NEXT` when cancelling.

@@ -39,6 +39,7 @@ import { NativeDatabaseManager } from "./native-db.ts";
 import { parsePortRange, rewriteDatabaseUrls, type DatabaseTarget } from "./db-network.ts";
 import { VolumeAccessError, VolumeBrowser } from "./volume-files.ts";
 import { databaseContainerCapArgs } from "./container-hardening.ts";
+import { isRunnerSecretEnvName, stripRunnerSecretEnv } from "./runner-secrets.ts";
 
 export type SignatureVerifier = (
   payload: string,
@@ -151,7 +152,8 @@ interface ExecResult {
 
 function run(cmd: string, args: string[], env?: NodeJS.ProcessEnv, timeoutMs = 60000): Promise<ExecResult> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { env: env || process.env, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+    // Child CLIs (docker, psql, curl…) never inherit runner secrets.
+    execFile(cmd, args, { env: stripRunnerSecretEnv(env || process.env), timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as any).code === "number" ? (err as any).code : 1) : 0;
       resolve({ code, stdout: String(stdout || ""), stderr: String(stderr || (err && !stderr ? err.message : "")) });
     });
@@ -177,7 +179,7 @@ function parseJson(body: string): Record<string, any> | null {
 /** Run a command feeding `input` on stdin (SQL never travels in argv). */
 function runWithInput(cmd: string, args: string[], input: string, timeoutMs = 30000): Promise<ExecResult> {
   return new Promise((resolve) => {
-    const proc = spawn(cmd, args, { env: process.env });
+    const proc = spawn(cmd, args, { env: stripRunnerSecretEnv(process.env) });
     let stdout = "", stderr = "";
     const timer = setTimeout(() => proc.kill("SIGKILL"), timeoutMs);
     proc.stdout.on("data", (d) => { stdout += d; if (stdout.length > 8 * 1024 * 1024) proc.kill("SIGKILL"); });
@@ -894,7 +896,7 @@ export class RunnerServices {
     const userEnv: Record<string, string> = {};
     if (params.env && typeof params.env === "object") {
       for (const [k, v] of Object.entries(params.env)) {
-        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && typeof v === "string") userEnv[k] = v;
+        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && !isRunnerSecretEnvName(k) && typeof v === "string") userEnv[k] = v;
       }
     }
     const env: NodeJS.ProcessEnv = {

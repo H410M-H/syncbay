@@ -22,6 +22,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { execFile, spawn } from "node:child_process";
+import { stripRunnerSecretEnv } from "./runner-secrets.ts";
 
 export type NativeProvider = "POSTGRES" | "REDIS";
 
@@ -62,7 +63,7 @@ function exec(cmd: string, args: string[], opts: { env?: NodeJS.ProcessEnv; time
       cmd,
       args,
       {
-        env: opts.env || process.env,
+        env: stripRunnerSecretEnv(opts.env || process.env),
         timeout: opts.timeoutMs ?? 60000,
         maxBuffer: 4 * 1024 * 1024,
         cwd: opts.cwd,

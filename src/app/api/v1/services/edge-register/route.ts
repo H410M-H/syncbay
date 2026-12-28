@@ -11,12 +11,12 @@ import {
   normalizeHostname,
 } from "@/lib/edge/service-registry";
 import { hasValidRunnerSecret } from "@/lib/edge/runner-auth";
+import { readRunnerSecrets } from "@/lib/orchestrator/runner-secret";
 
 export const dynamic = "force-dynamic";
 
 function verifyRunnerAuth(req: NextRequest): boolean {
-  const configuredSecret = process.env.RUNNER_SECRET || process.env.SYNCBAY_WEBHOOK_SECRET;
-  if (!configuredSecret) {
+  if (readRunnerSecrets().length === 0) {
     // Open only in local dev / simulated test environments; production must configure a secret
     return process.env.NODE_ENV !== "production";
   }
