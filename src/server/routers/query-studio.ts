@@ -11,6 +11,7 @@ import { TRPCError } from "@trpc/server";
 import { executeQuery, getDatabaseSchema, type QueryProvider } from "@/lib/query-studio/engine";
 import { maskConnectionUrl } from "@/lib/query-studio/preview";
 import { maybeDecrypt } from "@/lib/crypto/env-encryption";
+import { shouldUseRunnerQuery, executeQueryViaRunner, getSchemaViaRunner } from "@/lib/query-studio/runner";
 
 const WRITE_ROLES = new Set(["OWNER", "ADMIN"]);
 
@@ -72,11 +73,13 @@ export const queryStudioRouter = createTRPCRouter({
           isReadOnlyQuery(input.query);
         const connectionUrl = maybeDecrypt(useReadonly ? (dbInstance.readonlyConnectionUrl as string) : dbInstance.connectionUrl);
 
-        const result = await executeQuery(
-          { provider: dbInstance.provider as QueryProvider, connectionUrl },
-          input.query,
-          { mode: input.mode, safeMode: input.safeMode }
-        );
+        const result = shouldUseRunnerQuery(dbInstance.provider, connectionUrl)
+          ? await executeQueryViaRunner(dbInstance.id, input.query, { mode: input.mode, safeMode: input.safeMode })
+          : await executeQuery(
+              { provider: dbInstance.provider as QueryProvider, connectionUrl },
+              input.query,
+              { mode: input.mode, safeMode: input.safeMode }
+            );
         return {
           ...result,
           databaseName: dbInstance.name,
@@ -100,10 +103,13 @@ export const queryStudioRouter = createTRPCRouter({
         throw new TRPCError({ code: "FORBIDDEN", message: "Viewers cannot list Redis keys; key names can contain tokens" });
       }
       try {
-        const tables = await getDatabaseSchema({
-          provider: dbInstance.provider as QueryProvider,
-          connectionUrl: maybeDecrypt(dbInstance.connectionUrl),
-        });
+        const schemaUrl = maybeDecrypt(dbInstance.connectionUrl);
+        const tables = shouldUseRunnerQuery(dbInstance.provider, schemaUrl)
+          ? await getSchemaViaRunner(dbInstance.id)
+          : await getDatabaseSchema({
+              provider: dbInstance.provider as QueryProvider,
+              connectionUrl: schemaUrl,
+            });
         return {
           databaseName: dbInstance.name,
           provider: dbInstance.provider,

@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { Client } from "pg";
 import { maybeDecrypt } from "@/lib/crypto/env-encryption";
+import { shouldUseRunnerQuery, seedViaRunner } from "@/lib/query-studio/runner";
 
 export const dynamic = "force-dynamic";
 
@@ -129,7 +130,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Unknown fixture key" }, { status: 400 });
   }
 
-  const client = new Client({ connectionString: maybeDecrypt(dbRecord.connectionUrl), ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 10000 });
+  const seedUrl = maybeDecrypt(dbRecord.connectionUrl);
+  if (shouldUseRunnerQuery(dbRecord.provider, seedUrl)) {
+    try {
+      await seedViaRunner(dbRecord.id, sql);
+      return NextResponse.json({ success: true, tablesCreated: tables, rowsInserted: expectedRows });
+    } catch (err: any) {
+      return NextResponse.json({ error: err.message || "Seed failed" }, { status: 500 });
+    }
+  }
+  const client = new Client({ connectionString: seedUrl, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 10000 });
   try {
     await client.connect();
     // Execute each statement individually

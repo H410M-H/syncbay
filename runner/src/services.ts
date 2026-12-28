@@ -173,6 +173,42 @@ function parseJson(body: string): Record<string, any> | null {
   }
 }
 
+
+/** Run a command feeding `input` on stdin (SQL never travels in argv). */
+function runWithInput(cmd: string, args: string[], input: string, timeoutMs = 30000): Promise<ExecResult> {
+  return new Promise((resolve) => {
+    const proc = spawn(cmd, args, { env: process.env });
+    let stdout = "", stderr = "";
+    const timer = setTimeout(() => proc.kill("SIGKILL"), timeoutMs);
+    proc.stdout.on("data", (d) => { stdout += d; if (stdout.length > 8 * 1024 * 1024) proc.kill("SIGKILL"); });
+    proc.stderr.on("data", (d) => { stderr += d; });
+    proc.on("error", (err) => { clearTimeout(timer); resolve({ code: 1, stdout, stderr: stderr || err.message }); });
+    proc.on("close", (code) => { clearTimeout(timer); resolve({ code: code ?? 1, stdout, stderr }); });
+    proc.stdin.end(input);
+  });
+}
+
+/** Minimal RFC4180 CSV parser for psql --csv output. */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = []; let row: string[] = [], field = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else quoted = false; }
+      else field += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { row.push(field); field = ""; }
+    else if (ch === "\n") { row.push(field.replace(/\r$/, "")); field = ""; if (row.length > 1 || row[0] !== "") rows.push(row); row = []; }
+    else field += ch;
+  }
+  if (field !== "" || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+export function isReadOnlySql(sql: string): boolean {
+  return /^\s*(SELECT|WITH|VALUES|TABLE|SHOW|EXPLAIN)\b/i.test(sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--.*$/gm, " "));
+}
+
 export class RunnerServices {
   private readonly portManager: PortManager;
   private readonly mode: "auto" | "docker" | "native" | "mock";
@@ -252,6 +288,8 @@ export class RunnerServices {
         if (method === "DELETE" && segments.length === 1) return await this.deleteDatabase(res, id), true;
         if (method === "GET" && segments.length === 2 && action === "health") return await this.databaseHealth(res, id), true;
         if (method === "POST" && segments.length === 2 && action === "backup") return await this.backupDatabase(res, id, body), true;
+        if (method === "POST" && segments.length === 2 && action === "restore") return await this.restoreDatabase(res, id, body), true;
+        if (method === "POST" && segments.length === 2 && action === "query") return await this.queryDatabase(res, id, body), true;
       } else {
         if (method === "POST" && segments.length === 0) return await this.createTerminal(res, body), true;
         if (method === "POST" && action === "input") return this.terminalInput(res, id, body), true;
@@ -651,6 +689,87 @@ export class RunnerServices {
       return sendJson(res, 500, { error: `pg_dump failed: ${result.stderr.trim().slice(0, 300)}` });
     }
     sendJson(res, 200, { id, backed_up: true });
+  }
+
+
+  private async restoreDatabase(res: http.ServerResponse, rawId: string, body: string): Promise<void> {
+    if (!SAFE_ID.test(rawId)) return sendJson(res, 400, { error: "Invalid database id" });
+    const id = rawId.toLowerCase();
+    const record = this.findRecord(id);
+    if (!record || record.provider !== "POSTGRES" || record.backend !== "docker")
+      return sendJson(res, 400, { error: "Only Docker-backed Postgres databases can be restored via the runner" });
+    const params = parseJson(body);
+    const presignedUrl = typeof params?.presignedUrl === "string" ? params.presignedUrl : null;
+    if (!presignedUrl || !/^https:\/\//.test(presignedUrl)) return sendJson(res, 400, { error: "presignedUrl (https) required" });
+    if (params?.confirmEmpty !== true) return sendJson(res, 400, { error: "confirmEmpty:true required — restore only into an empty target" });
+    const format = params?.format === "plain" ? "plain" : "gzip";
+    const containerName = record.containerName || `syncbay-db-${id}`;
+    if (!SAFE_ID.test(containerName)) return sendJson(res, 400, { error: "Invalid container name" });
+    // Empty-target guard: refuse if public schema already has tables.
+    const guard = await run("docker", ["exec", containerName, "psql", "-U", "postgres", "-d", "main", "-tAc",
+      "SELECT count(*) FROM pg_tables WHERE schemaname='public'"], undefined, 15000);
+    if (guard.code !== 0) return sendJson(res, 500, { error: `Empty-target check failed: ${guard.stderr.trim().slice(0, 300)}` });
+    const existing = Number.parseInt(guard.stdout.trim(), 10);
+    if (!Number.isFinite(existing) || existing > 0)
+      return sendJson(res, 409, { error: `Target is not empty (${existing} public tables); restore refused` });
+    // Presigned URL via env only, never argv/shell interpolation. ON_ERROR_STOP: first error aborts.
+    const pipe = format === "gzip"
+      ? 'curl -fsSL "$DOWNLOAD_URL" | gunzip -c | docker exec -i "$CONTAINER" psql -U postgres -d main -v ON_ERROR_STOP=1 -q'
+      : 'curl -fsSL "$DOWNLOAD_URL" | docker exec -i "$CONTAINER" psql -U postgres -d main -v ON_ERROR_STOP=1 -q';
+    const result = await run("sh", ["-c", `set -o pipefail; ${pipe}`],
+      { ...process.env, CONTAINER: containerName, DOWNLOAD_URL: presignedUrl }, 600_000);
+    if (result.code !== 0)
+      return sendJson(res, 500, { error: `Restore failed: ${(result.stderr || result.stdout).trim().slice(0, 500)}` });
+    sendJson(res, 200, { id, restored: true });
+  }
+
+  private async queryDatabase(res: http.ServerResponse, rawId: string, body: string): Promise<void> {
+    if (!SAFE_ID.test(rawId)) return sendJson(res, 400, { error: "Invalid database id" });
+    const id = rawId.toLowerCase();
+    const record = this.findRecord(id);
+    if (!record || record.provider !== "POSTGRES" || record.backend !== "docker")
+      return sendJson(res, 400, { error: "Only Docker-backed Postgres databases can be queried via the runner" });
+    const params = parseJson(body);
+    const sql = typeof params?.sql === "string" ? params.sql.trim() : "";
+    if (!sql || sql.length > 200_000) return sendJson(res, 400, { error: "sql required (max 200000 chars)" });
+    const mode = params?.mode === "write" ? "write" : "read";
+    const multi = params?.multiStatement === true;
+    if (mode === "read" && !isReadOnlySql(sql)) return sendJson(res, 400, { error: "Read mode runs SELECT/WITH/VALUES/TABLE/SHOW/EXPLAIN only" });
+    if (!multi && sql.replace(/;\s*$/, "").includes(";"))
+      return sendJson(res, 400, { error: "Runner query accepts a single statement" });
+    const timeoutMs = Math.min(Math.max(Number(params?.timeoutMs) || 10000, 100), 30000);
+    const rowLimit = Math.min(Math.max(Number(params?.rowLimit) || 1000, 1), 1000);
+    const containerName = record.containerName || `syncbay-db-${id}`;
+    if (!SAFE_ID.test(containerName)) return sendJson(res, 400, { error: "Invalid container name" });
+    const script = [
+      "\\set ON_ERROR_STOP on",
+      mode === "read" ? "BEGIN TRANSACTION READ ONLY;" : "BEGIN;",
+      `SET LOCAL statement_timeout = ${Math.floor(timeoutMs)};`,
+      ...(mode === "read" ? ["SET LOCAL ROLE pg_read_all_data;"] : []),
+      sql.replace(/;\s*$/, "") + ";",
+      mode === "read" ? "ROLLBACK;" : "COMMIT;",
+      "",
+    ].join("\n");
+    const started = Date.now();
+    const result = await runWithInput("docker",
+      ["exec", "-i", containerName, "psql", "-U", "postgres", "-d", "main", "-X", "-q", "--csv", "-P", "footer=off"],
+      script, timeoutMs + 15000);
+    if (result.code !== 0)
+      return sendJson(res, 400, { error: (result.stderr || "Query failed").trim().slice(0, 500) });
+    const parsed = parseCsv(result.stdout.trim());
+    const header = parsed.length ? parsed[0] : [];
+    const dataRows = parsed.slice(1);
+    const truncated = dataRows.length > rowLimit;
+    const rows = dataRows.slice(0, rowLimit).map((r) => {
+      const obj: Record<string, string> = {};
+      header.forEach((h, i) => { obj[h] = r[i] ?? ""; });
+      return obj;
+    });
+    sendJson(res, 200, {
+      columns: header.map((name) => ({ name, type: "text" })),
+      rows, rowCount: Math.min(dataRows.length, rowLimit),
+      durationMs: Date.now() - started, truncated,
+    });
   }
 
   private async deleteDatabase(res: http.ServerResponse, rawId: string): Promise<void> {
