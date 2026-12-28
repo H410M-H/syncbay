@@ -95,7 +95,7 @@ export async function getSchemaViaRunner(databaseId: string): Promise<TableSchem
            WHERE c.relkind IN ('r','p') AND n.nspname NOT IN ('pg_catalog','information_schema')`,
   });
   const pkSet = new Set((pks.rows ?? []).map((r: any) => `${r.table_schema}.${r.table_name}.${r.column_name}`));
-  const countMap = new Map((counts.rows ?? []).map((r: any) => [`${r.table_schema}.${r.table_name}`, Number(r.estimate) || 0]));
+  const countMap = new Map<string, number>((counts.rows ?? []).map((r: any) => [`${r.table_schema}.${r.table_name}`, Number(r.estimate) || 0] as [string, number]));
   const tables = new Map<string, TableSchema>();
   for (const r of cols.rows ?? []) {
     const key = `${r.table_schema}.${r.table_name}`;
@@ -108,7 +108,8 @@ export async function getSchemaViaRunner(databaseId: string): Promise<TableSchem
       };
       tables.set(key, table);
     }
-    table.columns.push({
+    const current: TableSchema = table;
+    current.columns.push({
       name: r.column_name, type: r.data_type,
       nullable: r.is_nullable === "YES",
       isPrimaryKey: pkSet.has(`${key}.${r.column_name}`),
