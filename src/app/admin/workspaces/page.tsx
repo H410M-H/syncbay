@@ -39,7 +39,7 @@ function WorkspacesList() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Workspaces</h1>
-          <p className="page-subtitle">Find a customer by email, workspace slug, hostname or Stripe customer id.</p>
+          <p className="page-subtitle">Find a customer by email, workspace slug, hostname or Polar customer id.</p>
         </div>
       </div>
 

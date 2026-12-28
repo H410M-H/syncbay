@@ -74,7 +74,7 @@ export function EdgeProxyConsole() {
           <div>
             <h4 className="text-sm font-bold text-white">Global Edge Network POPs (6 Datacenters)</h4>
             <p className="text-zinc-500 text-xs">
-              Syncbay edge proxy on Vercel with TLS termination to the runner host
+              Syncbay edge proxy on Vercel with TLS termination to the runner host. Latencies below are illustrative estimates from a static model, not live measurements.
             </p>
           </div>
           <button
@@ -83,7 +83,7 @@ export function EdgeProxyConsole() {
             disabled={pingsFetching}
             className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded text-xs transition-colors"
           >
-            {pingsFetching ? "Probing..." : "⚡ Re-probe Latencies"}
+            {pingsFetching ? "Refreshing..." : "⚡ Refresh Estimates"}
           </button>
         </div>
 
@@ -134,8 +134,8 @@ export function EdgeProxyConsole() {
 
                 <div className="space-y-1.5 text-[11px] text-zinc-400 border-t border-zinc-800/80 pt-2.5">
                   <div className="flex justify-between">
-                    <span>Edge Roundtrip:</span>
-                    <span className="text-white font-bold">{ping ? `${ping.latencyMs} ms` : `${reg.averageLatencyMs} ms`}</span>
+                    <span>Est. Roundtrip (illustrative):</span>
+                    <span className="text-white font-bold">{ping ? `~${ping.latencyMs} ms` : `~${reg.averageLatencyMs} ms`}</span>
                   </div>
                   <div className="flex justify-between">
                     <span>Distance:</span>

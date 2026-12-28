@@ -561,7 +561,7 @@ export default function SettingsPage() {
               </button>
             </div>
             <div style={{ marginTop: "12px", padding: "10px 12px", background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.3)", borderRadius: "var(--radius-sm)", fontSize: "0.8125rem", color: "#fbbf24" }}>
-              ⚠️ Rotating requires a full control-plane redeploy (<code style={{ fontFamily: "monospace" }}>aws amplifygen3 deploy</code>) plus runner restart to avoid webhook 401 errors during the switchover window.
+              ⚠️ Rotating requires updating the secret in the control plane environment (Vercel) and on the runner host, plus a runner restart, to avoid webhook 401 errors during the switchover window.
             </div>
           </div>
         </div>
