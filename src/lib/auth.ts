@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { serverEnv } from "@/lib/env";
+import { encryptAccountTokenFields, encryptNullableToken } from "@/lib/crypto/account-tokens";
 
 /** https://syncbay.app or any https://*.syncbay.app origin. */
 function isTrustedRedirect(url: URL): boolean {
@@ -17,8 +18,17 @@ function isTrustedRedirect(url: URL): boolean {
   return host === "syncbay.app" || host.endsWith(".syncbay.app");
 }
 
+const prismaAdapter = PrismaAdapter(db);
+
 export const authOptions: NextAuthOptions = {
-  adapter: PrismaAdapter(db),
+  // Wrap linkAccount so OAuth tokens are encrypted at rest; the stock
+  // adapter would otherwise write access/refresh/id tokens in plaintext.
+  adapter: {
+    ...prismaAdapter,
+    linkAccount: async (account) => {
+      await prismaAdapter.linkAccount!(encryptAccountTokenFields(account));
+    },
+  },
   session: {
     strategy: "jwt",
   },
@@ -146,10 +156,17 @@ export const authOptions: NextAuthOptions = {
               },
               update: {
                 userId: targetUserId,
-                access_token: account.access_token,
+                access_token: encryptNullableToken(account.access_token),
                 token_type: account.token_type,
                 scope: account.scope,
-                refresh_token: account.refresh_token,
+                // Preserve stored refresh/id tokens when the provider omits
+                // them on re-sign-in (Google only issues refresh on consent).
+                ...(account.refresh_token
+                  ? { refresh_token: encryptNullableToken(account.refresh_token) }
+                  : {}),
+                ...(account.id_token
+                  ? { id_token: encryptNullableToken(account.id_token) }
+                  : {}),
                 expires_at: account.expires_at,
               },
               create: {
@@ -157,10 +174,11 @@ export const authOptions: NextAuthOptions = {
                 type: account.type,
                 provider: account.provider,
                 providerAccountId: account.providerAccountId,
-                access_token: account.access_token,
+                access_token: encryptNullableToken(account.access_token),
                 token_type: account.token_type,
                 scope: account.scope,
-                refresh_token: account.refresh_token,
+                refresh_token: encryptNullableToken(account.refresh_token),
+                id_token: encryptNullableToken(account.id_token),
                 expires_at: account.expires_at,
               },
             });

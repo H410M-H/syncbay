@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { Octokit } from "@octokit/rest";
 import { planWebhookSync } from "./github-webhook-sync";
+import { decryptNullableToken, evaluateStoredToken } from "./crypto/account-tokens";
 
 type TokenCheck = (token: string) => Promise<"valid" | "revoked" | "unknown">;
 
@@ -53,12 +54,15 @@ export async function resolveGithubToken(
     for (const account of accounts) {
       if (!account.access_token || tried.has(account.id)) continue;
       tried.add(account.id);
-      const state = await check(account.access_token);
+      // Decrypt before check: ciphertext must never reach the 401-revoked
+      // path, and a decrypt failure must not delete the stored token.
+      const { state, token } = await evaluateStoredToken(account.access_token, check);
+      if (state === "decrypt-failed") continue;
       if (state === "revoked") {
         await db.account.update({ where: { id: account.id }, data: { access_token: null } }).catch(() => null);
         continue;
       }
-      return account.access_token;
+      return token;
     }
   }
   return null;
@@ -81,7 +85,7 @@ export async function getGitHubClientForUser(userId: string) {
     throw new Error("GitHub account not connected or access token missing");
   }
 
-  return new Octokit({ auth: account.access_token });
+  return new Octokit({ auth: decryptNullableToken(account.access_token) ?? undefined });
 }
 
 /**
