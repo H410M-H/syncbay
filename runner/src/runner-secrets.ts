@@ -58,7 +58,7 @@ export function stripRunnerSecretEnv<T extends Record<string, string | undefined
   return out as T;
 }
 
-export interface ResolveRunnerSecretsOptions {
+interface ResolveRunnerSecretsOptions {
   /** Explicit current secret (daemon config); wins over the current aliases. */
   current?: string;
   /** Explicit next secret; `undefined` reads `RUNNER_SECRET_NEXT`, `""` disables it. */

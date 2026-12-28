@@ -16,9 +16,9 @@
 /** Dev-only fallback secret. Never used when NODE_ENV=production. */
 const DEV_RUNNER_SECRET = "syncbay-runner-secret";
 
-export type RunnerSecretSlot = "current" | "next" | "previous";
+type RunnerSecretSlot = "current" | "next" | "previous";
 
-export interface RunnerSecretEntry {
+interface RunnerSecretEntry {
   slot: RunnerSecretSlot;
   secret: string;
 }
