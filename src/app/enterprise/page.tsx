@@ -1,22 +1,47 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { LandingFooter } from "@/components/marketing/landing-footer";
 import { LandingNav } from "@/components/marketing/landing-nav";
 import { AsciiBackground } from "@/components/ui/ascii-background";
+import { NO_TRACKING_NOTICE } from "@/lib/analytics/privacy";
 
 export default function EnterprisePage() {
   const [contactEmail, setContactEmail] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [details, setDetails] = useState("");
+  const [website, setWebsite] = useState("");
+  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [reference, setReference] = useState<string | null>(null);
+  const renderedAt = useRef(Date.now());
 
-  // No backend inbox: the form opens the visitor's email client with a prefilled message.
-  const handleContactSubmit = (e: React.FormEvent) => {
+  // Stored lead intake (POST /api/v1/leads): the message is recorded
+  // server-side and staff are notified; mailto remains only as a fallback
+  // link if the submission itself fails.
+  const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!contactEmail.trim()) return;
-    const subject = `Syncbay for ${companyName.trim() || "our team"}`;
-    const body = `${details.trim()}\n\nReply to: ${contactEmail.trim()}`;
-    window.location.href = `mailto:support@syncbay.app?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    if (!contactEmail.trim() || status === "sending") return;
+    setStatus("sending");
+    try {
+      const res = await fetch("/api/v1/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "enterprise",
+          email: contactEmail.trim(),
+          company: companyName.trim(),
+          details: details.trim(),
+          website,
+          renderedAt: renderedAt.current,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { reference?: string | null };
+      if (!res.ok) throw new Error("lead intake failed");
+      setReference(data.reference ?? null);
+      setStatus("sent");
+    } catch {
+      setStatus("error");
+    }
   };
 
   return (
@@ -151,11 +176,30 @@ RUNNER_SECRET=<shared secret>`}</pre>
           <div className="text-center mb-8">
             <h2 className="text-2xl font-bold text-white mb-2">Talk to Us</h2>
             <p className="text-sm text-zinc-400">
-              Tell us about your team or the server you want to connect. Submitting opens your email client with a message to support@syncbay.app.
+              Tell us about your team or the server you want to connect. Submitting stores your message with our team — we reply to your work email.
             </p>
           </div>
 
+          {status === "sent" ? (
+            <div role="status" className="p-6 rounded-xl border border-cyan-500/30 bg-cyan-950/10 text-center space-y-2">
+              <div className="text-white font-bold">Message received — thank you.</div>
+              <p className="text-xs text-zinc-400 font-mono">
+                We&apos;ll reply to {contactEmail.trim()}.
+                {reference ? ` Reference: ${reference}` : ""}
+              </p>
+            </div>
+          ) : (
             <form onSubmit={handleContactSubmit} className="space-y-4 font-mono text-xs">
+              {/* Honeypot: humans never fill this. */}
+              <input
+                type="text"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                style={{ position: "absolute", left: "-9999px", width: "1px", height: "1px", opacity: 0 }}
+              />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-zinc-400 mb-1">Company / Organization</label>
@@ -192,13 +236,23 @@ RUNNER_SECRET=<shared secret>`}</pre>
                 />
               </div>
 
+              {status === "error" && (
+                <p role="alert" className="text-xs text-red-400">
+                  Could not store your message just now. Please retry, or email{" "}
+                  <a className="underline" href="mailto:support@syncbay.app">support@syncbay.app</a> directly.
+                </p>
+              )}
+
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-bold font-mono transition-all shadow-[0_0_20px_rgba(6,182,212,0.3)]"
+                disabled={status === "sending"}
+                className="w-full py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-60 text-black font-bold font-mono transition-all shadow-[0_0_20px_rgba(6,182,212,0.3)]"
               >
-                Email Us →
+                {status === "sending" ? "Sending…" : "Send Message →"}
               </button>
+              <p className="text-[11px] text-zinc-500 text-center">{NO_TRACKING_NOTICE}</p>
             </form>
+          )}
         </div>
       </main>
 

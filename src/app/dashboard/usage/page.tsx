@@ -91,6 +91,44 @@ export default function UsagePage() {
   const [billingInterval, setBillingInterval] = useState<"monthly" | "annual">("monthly");
   const [highlightPlan, setHighlightPlan] = useState<string | null>(null);
 
+  // Waitlist for a plan whose Polar product is not configured yet: a stored
+  // lead (POST /api/v1/leads) with plan + workspace context, never a dead
+  // disabled "Coming soon" button.
+  const [waitlistState, setWaitlistState] = useState<Record<string, "sending" | "joined">>({});
+  const joinPlanWaitlist = async (planKey: string, planName: string) => {
+    const email = dashboard?.user?.email;
+    if (!email) {
+      setBillingNotice({ type: "error", message: "No email on your account to notify — contact support@syncbay.app and mention the plan." });
+      return;
+    }
+    const key = `${planKey}:${billingInterval}`;
+    setWaitlistState((s) => ({ ...s, [key]: "sending" }));
+    try {
+      const res = await fetch("/api/v1/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "plan_waitlist",
+          email,
+          planKey,
+          interval: billingInterval,
+          workspaceId,
+          details: `Notify me when the ${planName} plan (${billingInterval}) is available for checkout.`,
+        }),
+      });
+      if (!res.ok) throw new Error("waitlist failed");
+      setWaitlistState((s) => ({ ...s, [key]: "joined" }));
+      setBillingNotice({ type: "success", message: `You're on the ${planName} (${billingInterval}) waitlist — we'll email ${email} when checkout opens.` });
+    } catch {
+      setWaitlistState((s) => {
+        const next = { ...s };
+        delete next[key];
+        return next;
+      });
+      setBillingNotice({ type: "error", message: `Could not join the ${planName} waitlist. Email support@syncbay.app mentioning ${planName} ${billingInterval} and we'll record it manually.` });
+    }
+  };
+
   const costDollars = (usage?.estimatedCostCents ?? 0) / 100;
   const capDollars = activeWorkspace?.spendingCapCents ? activeWorkspace.spendingCapCents / 100 : null;
   const spendPercent = capDollars && capDollars > 0 ? Math.min(100, (costDollars / capDollars) * 100) : 0;
@@ -378,7 +416,18 @@ export default function UsagePage() {
                   Custom domains: {plan.customDomains ? "yes" : "no"} · {plan.supportLevel}
                 </div>
                 {plan.key === "enterprise" ? (
-                  <a href="mailto:sales@syncbay.app" className="btn btn-secondary btn-sm" style={{ width: "100%", justifyContent: "center", marginTop: "12px" }}>Contact Sales</a>
+                  <Link href="/enterprise#contact" className="btn btn-secondary btn-sm" style={{ width: "100%", justifyContent: "center", marginTop: "12px" }}>Contact Sales</Link>
+                ) : isPaid && !available && !isCurrent && !subscription?.staffOwnedUnlimited ? (
+                  <button type="button" className="btn btn-primary btn-sm"
+                    style={{ width: "100%", justifyContent: "center", marginTop: "12px" }}
+                    disabled={waitlistState[`${plan.key}:${billingInterval}`] !== undefined}
+                    onClick={() => void joinPlanWaitlist(plan.key, plan.name)}>
+                    {waitlistState[`${plan.key}:${billingInterval}`] === "joined"
+                      ? "On the waitlist ✓"
+                      : waitlistState[`${plan.key}:${billingInterval}`] === "sending"
+                        ? "Joining…"
+                        : `Notify me when ${plan.name} opens`}
+                  </button>
                 ) : hasLivePolar && !isCurrent ? (
                   <button type="button" className="btn btn-secondary btn-sm"
                     style={{ width: "100%", justifyContent: "center", marginTop: "12px" }}
@@ -391,7 +440,7 @@ export default function UsagePage() {
                     style={{ width: "100%", justifyContent: "center", marginTop: "12px" }}
                     disabled={isCurrent || !isPaid || !canManageBilling || !workspaceId || subscribeMutation.isPending || !available || subscription?.staffOwnedUnlimited}
                     onClick={() => workspaceId && subscribeMutation.mutate({ workspaceId, plan: plan.key as "hobby" | "pro" | "max" | "team", interval: billingInterval })}>
-                    {subscription?.staffOwnedUnlimited && isPaid ? "Staff unlimited" : isCurrent ? "Current plan" : !available ? "Coming soon" : subscribeMutation.isPending ? "Redirecting to Polar…" : `Upgrade to ${plan.name}`}
+                    {subscription?.staffOwnedUnlimited && isPaid ? "Staff unlimited" : isCurrent ? "Current plan" : !isPaid ? "Free tier" : subscribeMutation.isPending ? "Redirecting to Polar…" : `Upgrade to ${plan.name}`}
                   </button>
                 )}
               </div>
@@ -400,7 +449,7 @@ export default function UsagePage() {
         </div>
         {!canManageBilling && <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "10px" }}>Only workspace Owners and Admins can change the subscription.</p>}
         <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "10px" }}>
-          Plan subscriptions and prepaid credit packs check out securely via Polar. Saved cards live only in the Polar customer portal (Manage billing); Syncbay never stores card details. Included credits are granted once per billing period — annual grants the full year up front.
+          Plan subscriptions and prepaid credit packs check out securely via Polar. Saved cards live only in the Polar customer portal (Manage billing); Syncbay never stores card details. Included credits are granted once per billing period — annual grants the full year up front. If a plan has no Polar product configured yet, its button joins a stored waitlist instead of dead-ending — we email you when checkout opens.
         </p>
       </div>
 
