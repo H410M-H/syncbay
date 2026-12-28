@@ -37,7 +37,7 @@ import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { PortManager, defaultPortManager } from "./port-manager.ts";
 import { NativeDatabaseManager } from "./native-db.ts";
 import { parsePortRange, rewriteDatabaseUrls, type DatabaseTarget } from "./db-network.ts";
-import { VolumeAccessError, VolumeBrowser } from "./volume-files.ts";
+import { VolumeAccessError, VolumeBrowser, hostDiskBytes } from "./volume-files.ts";
 import { databaseContainerCapArgs } from "./container-hardening.ts";
 import { isRunnerSecretEnvName, stripRunnerSecretEnv } from "./runner-secrets.ts";
 
@@ -253,7 +253,8 @@ export class RunnerServices {
     const isDb = pathname === "/api/databases" || pathname.startsWith("/api/databases/");
     const isTerm = pathname === "/api/terminals" || pathname.startsWith("/api/terminals/");
     const isVol = pathname === "/api/volumes" || pathname.startsWith("/api/volumes/");
-    if (!isDb && !isTerm && !isVol) return false;
+    const isHost = pathname === "/api/host/disk";
+    if (!isDb && !isTerm && !isVol && !isHost) return false;
 
     const signature = req.headers["x-syncbay-signature"] as string | undefined;
     const timestamp = req.headers["x-syncbay-timestamp"] as string | undefined;
@@ -276,7 +277,11 @@ export class RunnerServices {
     const [id, action] = segments;
 
     try {
-      if (isVol) {
+      if (isHost) {
+        if (method === "GET") return sendJson(res, 200, hostDiskBytes(this.workspaceRoot)), true;
+        sendJson(res, 404, { error: "Unknown host route", code: "UNKNOWN_ROUTE", path: pathname });
+        return true;
+      } else if (isVol) {
         if (method === "GET" && segments.length === 2 && ["stat", "files", "file"].includes(action)) {
           return await this.volumeRoute(res, id, action, url.searchParams.get("path")), true;
         }
