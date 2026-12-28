@@ -23,11 +23,15 @@ export interface AccountTokenFields {
 
 /** Encrypt token fields null-safely; already-encrypted values pass through. */
 export function encryptAccountTokenFields<T extends AccountTokenFields>(account: T): T {
+  // Preserve null/undefined exactly (AdapterAccount fields are
+  // string | undefined; Prisma fields are string | null).
+  const enc = (v: string | null | undefined) =>
+    v ? (encryptNullableToken(v) ?? v) : v;
   return {
     ...account,
-    access_token: encryptNullableToken(account.access_token),
-    refresh_token: encryptNullableToken(account.refresh_token),
-    id_token: encryptNullableToken(account.id_token),
+    access_token: enc(account.access_token),
+    refresh_token: enc(account.refresh_token),
+    id_token: enc(account.id_token),
   };
 }
 

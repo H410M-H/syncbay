@@ -25,7 +25,7 @@ const enc = encryptAccountTokenFields({
 });
 assert.ok(enc.access_token && isEncrypted(enc.access_token));
 assert.equal(enc.refresh_token, null);
-assert.equal(enc.id_token, null);
+assert.equal(enc.id_token, undefined);
 assert.equal(decryptNullableToken(enc.access_token), "gho_plain");
 assert.equal(encryptNullableToken(enc.access_token), enc.access_token);
 assert.equal(encryptNullableToken(null), null);
