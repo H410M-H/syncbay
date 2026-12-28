@@ -203,11 +203,30 @@ const timeOf = (value: unknown): number => {
 };
 
 /**
- * Latest real progress for a deployment: its start, the runner heartbeat (pull mode),
- * or the newest persisted log line. Recovery's own "Resuming…" lines are excluded —
- * a sweep that resumes a hung build every minute must not keep resetting the clock.
- * `job.updatedAt` is deliberately not progress: lease renewals bump it while an
- * orchestrator polls a hung runner job.
+ * Control-plane lines emitted by every orchestrator pass over a deployment (the
+ * initial dispatch and each recovery resume). They describe the control plane
+ * re-attaching to a runner job, not the runner making progress, so they must
+ * never count as progress for the stuck timeout: a hung runner job that the
+ * sweep resumes every poll budget (~4 min) re-emitted this whole preamble each
+ * cycle, which kept resetting the no-progress clock and left the deployment
+ * DEPLOYING in a resume/hand-off loop until the 30-min hard cap. Runner output
+ * relayed into the log (`[pipeline] …`, build/app output, `[runner] Job …
+ * succeeded/failed`) is real progress and is not matched here.
+ */
+const ORCHESTRATOR_CYCLE_LINE =
+  /^(?:\[syncbay\] (?:Deployment initiated|Target commit:|Resuming deployment|Awaiting runner allocation)|\[build\] Status updated to BUILDING|\[env\] (?:Injected \d+ environment variables|Linked managed database variables:)|\[runner\] (?:Dispatching build |Executing deployment via |Build job \S+ (?:enqueued\/running\. Awaiting completion|still \S+; handing off to the recovery sweep))|\[runner:warn\] Status polling error)/;
+
+export function isOrchestratorCycleLogLine(line: string): boolean {
+  return ORCHESTRATOR_CYCLE_LINE.test(String(line || "").trim());
+}
+
+/**
+ * Latest real progress for a deployment: its start, the runner heartbeat (pull mode,
+ * or new runner output recorded by the engine), or the newest persisted log line
+ * that is not a control-plane cycle line (see above) — a sweep that resumes a hung
+ * build every poll budget must not keep resetting the clock. `job.updatedAt` is
+ * deliberately not progress: lease renewals bump it while an orchestrator polls a
+ * hung runner job.
  */
 async function lastProgressAt(client: Client, deployment: any): Promise<number> {
   let latest = Math.max(
@@ -217,7 +236,25 @@ async function lastProgressAt(client: Client, deployment: any): Promise<number> 
     timeOf(deployment.job?.heartbeatAt)
   );
   const logs = client.deploymentLog;
-  if (typeof logs?.findFirst === "function") {
+  if (typeof logs?.findMany === "function") {
+    // Bounded scan of the newest lines, skipping cycle lines in code (their
+    // shapes are suffix-dependent, so a prefix filter cannot express them).
+    // If every recent line is a cycle line, progress falls back to the start /
+    // heartbeat timestamps above, which a resume no longer refreshes.
+    const rows: any[] = await logs
+      .findMany({
+        where: { deploymentId: deployment.id },
+        orderBy: { ts: "desc" },
+        take: 100,
+        select: { line: true, ts: true },
+      })
+      .catch(() => []);
+    for (const row of rows) {
+      if (isOrchestratorCycleLogLine(row?.line)) continue;
+      latest = Math.max(latest, timeOf(row?.ts));
+      break; // newest real-progress line found; older ones cannot beat it
+    }
+  } else if (typeof logs?.findFirst === "function") {
     const row = await logs
       .findFirst({
         where: { deploymentId: deployment.id, NOT: { line: { startsWith: "[syncbay] Resuming" } } },

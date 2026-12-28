@@ -5,7 +5,9 @@
  * 1. BUILDING/DEPLOYING/QUEUED with no log/heartbeat progress >10 min ⇒ FAILED
  *    with a persisted errorMessage; previous ACTIVE deployment + route preserved.
  * 2. Recent log progress ⇒ untouched; >30 min in flight ⇒ FAILED even with logs.
- * 3. Recovery's own "Resuming…" lines do not count as progress.
+ * 3. Recovery's own resume-cycle lines (Resuming…, allocation, env injection,
+ *    driver/enqueued/hand-off preamble) do not count as progress, so a hung
+ *    runner job resumed every poll budget still fails as stuck.
  * 4. maybeFailStuckDeployments() is throttled/coalesced (opportunistic reads).
  * 5. recoverStaleDeployments() fails stuck deployments instead of resuming them,
  *    and an exhausted pull lease fails the deployment, not only its job.
@@ -109,6 +111,11 @@ function makeClient(seed: { deployments?: Row[]; builds?: Row[]; jobs?: Row[]; s
         logs
           .filter((l) => matches(l, where))
           .sort((a, b) => +new Date(b.ts) - +new Date(a.ts))[0] || null,
+      findMany: async ({ where, take }: any) =>
+        logs
+          .filter((l) => matches(l, where))
+          .sort((a, b) => +new Date(b.ts) - +new Date(a.ts))
+          .slice(0, take ?? 50),
     },
   };
   return { client, deployments, builds, jobs };
@@ -122,8 +129,24 @@ const serviceRow = {
 };
 
 async function main() {
-  const { failStuckDeployments, maybeFailStuckDeployments, recoverStaleDeployments } =
+  const { failStuckDeployments, maybeFailStuckDeployments, recoverStaleDeployments, isOrchestratorCycleLogLine } =
     await import("../src/lib/orchestrator/recovery");
+  // Cycle-line classification: control-plane preamble is not progress; runner output is.
+  for (const line of [
+    "[syncbay] Resuming deployment for service svc_web (runner job r7)",
+    "[build] Status updated to BUILDING",
+    "[syncbay] Awaiting runner allocation...",
+    "[env] Injected 0 environment variables into runtime container",
+    "[runner] Executing deployment via WEBHOOK runner driver...",
+    "[runner] Build job r7 enqueued/running. Awaiting completion...",
+    "[runner] Build job r7 still BUILDING; handing off to the recovery sweep",
+  ]) assert.strictEqual(isOrchestratorCycleLogLine(line), true, `cycle line: ${line}`);
+  for (const line of [
+    "[pipeline] Initiating automated build pipeline for job r7 (Service: web)",
+    "[runner] Build job r7 accepted by runner daemon",
+    "[build] compiling",
+    "npm run build",
+  ]) assert.strictEqual(isOrchestratorCycleLogLine(line), false, `progress line: ${line}`);
   const { normalizeRunnerDriver, getRunnerConfigStatus, runnerFallbackLocalEnabled, checkRunnerHealth } =
     await import("../src/lib/orchestrator/runner-config");
   const { getRunnerDriver } = await import("../src/lib/orchestrator/runner-driver");
@@ -144,11 +167,15 @@ async function main() {
         { id: "dep_queued", serviceId: "svc_web", buildId: "b4", status: "QUEUED", createdAt: ago(11 * MIN), startedAt: null },
         { id: "dep_fresh", serviceId: "svc_web", buildId: "b5", status: "DEPLOYING", createdAt: ago(5 * MIN), startedAt: ago(5 * MIN) },
         { id: "dep_resume_only", serviceId: "svc_web", buildId: "b6", status: "DEPLOYING", createdAt: ago(20 * MIN), startedAt: ago(20 * MIN) },
+        // Regression: hung webhook runner job resumed every poll budget. Its only
+        // recent lines are the control-plane resume preamble; none is progress.
+        { id: "dep_resume_loop", serviceId: "svc_web", buildId: "b7", status: "DEPLOYING", createdAt: ago(20 * MIN), startedAt: ago(20 * MIN) },
       ],
-      builds: ["b1", "b2", "b3", "b4", "b6"].map((id) => ({ id, status: "RUNNING" })),
+      builds: ["b1", "b2", "b3", "b4", "b6", "b7"].map((id) => ({ id, status: "RUNNING" })),
       jobs: [
         { id: "j1", deploymentId: "dep_stuck", buildId: "b1", serviceId: "svc_web", kind: "deploy", mode: "push", status: "RUNNING", driverType: "webhook", runnerJobId: "r1", payload: { secret: "x" }, heartbeatAt: null, startedAt: ago(29 * MIN), attempts: 0, maxAttempts: 3 },
         { id: "j6", deploymentId: "dep_resume_only", buildId: "b6", serviceId: "svc_web", kind: "deploy", mode: "push", status: "RUNNING", driverType: "webhook", runnerJobId: "r6", payload: null, heartbeatAt: null, startedAt: ago(20 * MIN), attempts: 0, maxAttempts: 3 },
+        { id: "j7", deploymentId: "dep_resume_loop", buildId: "b7", serviceId: "svc_web", kind: "deploy", mode: "push", status: "RUNNING", driverType: "webhook", runnerJobId: "r7", payload: null, heartbeatAt: ago(20 * MIN), startedAt: ago(20 * MIN), attempts: 0, maxAttempts: 3 },
       ],
       logs: [
         { deploymentId: "dep_stuck", line: "[build] cloning", ts: ago(29 * MIN) },
@@ -156,14 +183,28 @@ async function main() {
         { deploymentId: "dep_hardcap", line: "[build] still going", ts: ago(1 * MIN) },
         { deploymentId: "dep_resume_only", line: "[build] cloning", ts: ago(20 * MIN) },
         { deploymentId: "dep_resume_only", line: "[syncbay] Resuming deployment for service svc_web (runner job r6)", ts: ago(1 * MIN) },
+        { deploymentId: "dep_resume_loop", line: "[pipeline] Initiating automated build pipeline for job r7 (Service: web)", ts: ago(20 * MIN) },
+        { deploymentId: "dep_resume_loop", line: "[runner] Build job r7 still BUILDING; handing off to the recovery sweep", ts: ago(6 * MIN) },
+        { deploymentId: "dep_resume_loop", line: "[syncbay] Resuming deployment for service svc_web (runner job r7)", ts: ago(5 * MIN) },
+        { deploymentId: "dep_resume_loop", line: "[build] Status updated to BUILDING", ts: ago(5 * MIN) },
+        { deploymentId: "dep_resume_loop", line: "[syncbay] Awaiting runner allocation...", ts: ago(5 * MIN) },
+        { deploymentId: "dep_resume_loop", line: "[env] Injected 0 environment variables into runtime container", ts: ago(5 * MIN) },
+        { deploymentId: "dep_resume_loop", line: "[runner] Executing deployment via WEBHOOK runner driver...", ts: ago(5 * MIN) },
+        { deploymentId: "dep_resume_loop", line: "[runner] Build job r7 enqueued/running. Awaiting completion...", ts: ago(5 * MIN) },
+        { deploymentId: "dep_resume_loop", line: "[runner] Build job r7 still BUILDING; handing off to the recovery sweep", ts: ago(1 * MIN) },
       ],
     });
     const { failed, errors } = await failStuckDeployments({ client, now });
     assert.deepStrictEqual(errors, []);
     assert.deepStrictEqual(
       [...failed].sort(),
-      ["dep_hardcap", "dep_queued", "dep_resume_only", "dep_stuck"],
+      ["dep_hardcap", "dep_queued", "dep_resume_loop", "dep_resume_only", "dep_stuck"],
       `stuck set, got ${failed}`
+    );
+    assert.match(
+      deployments.find((d) => d.id === "dep_resume_loop")!.errorMessage,
+      /timed out: no build log or runner heartbeat progress for 20 min/,
+      "resume-cycle preamble lines do not reset the stuck clock"
     );
     const byId = Object.fromEntries(deployments.map((d) => [d.id, d]));
     assert.strictEqual(byId.dep_stuck.status, "FAILED");
