@@ -71,7 +71,8 @@
     "test:polar-dunning": "node node_modules/tsx/dist/cli.mjs tests/verify-polar-dunning.ts",
     "test:runner-db-ops": "node node_modules/tsx/dist/cli.mjs tests/verify-runner-db-ops.ts",
     "test:newsletter": "node node_modules/tsx/dist/cli.mjs tests/verify-newsletter.ts",
-    "test:runner-key-rotation": "node node_modules/tsx/dist/cli.mjs tests/verify-runner-key-rotation.ts"
+    "test:runner-key-rotation": "node node_modules/tsx/dist/cli.mjs tests/verify-runner-key-rotation.ts",
+    "test:fail-closed": "node node_modules/tsx/dist/cli.mjs tests/verify-fail-closed-simulation.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"

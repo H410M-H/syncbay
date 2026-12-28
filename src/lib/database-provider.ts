@@ -3,8 +3,9 @@
  * Provisions, parses, and manages PostgreSQL, Redis/Valkey, and MySQL database instances.
  * With RUNNER_URL set, the runner provisions the database: Docker containers (postgres:16-alpine,
  * redis:7-alpine, mysql:8; pgvector/pgvector:pg16 for `extensions: ["vector"]`, valkey/valkey:8-alpine
- * for `engine: "valkey"`) or, without Docker, native Postgres/Redis processes. Without a runner
- * a simulated `sb-db-*` instance is returned (it has no server; Query Studio refuses it).
+ * for `engine: "valkey"`) or, without Docker, native Postgres/Redis processes. Without a runner, outside production a simulated
+ * `sb-db-*` instance is returned (it has no server; Query Studio refuses it); in
+ * production provisioning fails closed instead of fabricating a database.
  */
 
 import type { PrismaClient } from "@prisma/client";
@@ -165,6 +166,16 @@ export async function provisionManagedDatabase(params: {
     };
   }
 
+  if (process.env.NODE_ENV === "production") {
+    // Fail closed: never fabricate a mock database in production. Without a runner
+    // (and no real partner path) there is no server behind the connection URL, so
+    // marking it ACTIVE/healthy and injecting it into services would be a fake claim.
+    throw new Error(
+      "Managed database provisioning requires a runner: RUNNER_URL is not configured in production, " +
+        "so no real database can be provisioned (simulated databases are disabled in production)"
+    );
+  }
+
   if (PARTNER_API_KEY) {
     // Cloud partner integration (Neon, Upstash, PlanetScale)
     throw new Error("External partner database provisioning requires cloud credentials");
@@ -206,10 +217,19 @@ export interface DatabaseHealthResult {
 
 /**
  * Probes a managed database. Runner-managed instances are checked with
- * pg_isready / redis-cli ping on the runner; simulated instances are always healthy.
+ * pg_isready / redis-cli ping on the runner; simulated instances are healthy only
+ * outside production (in production a simulated instance is never healthy).
  */
 export async function checkDatabaseHealth(ref: ManagedDatabaseRef): Promise<DatabaseHealthResult> {
   if (!isRunnerManaged(ref)) {
+    if (process.env.NODE_ENV === "production") {
+      return {
+        healthy: false,
+        status: "UNHEALTHY",
+        mode: "mock",
+        message: "Simulated database instance has no real server (simulated databases are disabled in production)",
+      };
+    }
     return { healthy: true, status: "ACTIVE", mode: "mock", latencyMs: 0 };
   }
   const runnerId = encodeURIComponent(ref.partnerDbId || ref.id);
@@ -397,6 +417,13 @@ export async function createManagedDatabase(
   } catch (err: any) {
     await client.databaseInstance.update({ where: { id: pending.id }, data: { status: "FAILED" } }).catch(() => null);
     throw new DatabaseProvisionError(`Database provisioning failed: ${err?.message || err}`);
+  }
+
+  if (provisionResult.mode === "mock" && process.env.NODE_ENV === "production") {
+    await client.databaseInstance.update({ where: { id: pending.id }, data: { status: "FAILED" } }).catch(() => null);
+    throw new DatabaseProvisionError(
+      "Database provisioning failed: simulated databases are disabled in production (RUNNER_URL is not configured)"
+    );
   }
 
   const instance = await client.databaseInstance.update({

@@ -200,6 +200,10 @@ function selectedDriver(): RunnerDriverName {
  */
 export function runnerFallbackLocalEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.RUNNER_FORCE_REMOTE === "true") return false;
+  // Fail closed in production: an explicit RUNNER_FALLBACK_LOCAL=true (or legacy
+  // RUNNER_FALLBACK=local) must not turn a failed remote dispatch into a simulated
+  // in-process deployment on the production control plane.
+  if (env.NODE_ENV === "production") return false;
   const explicit = (env.RUNNER_FALLBACK_LOCAL || "").trim().toLowerCase();
   if (explicit) return explicit !== "false" && explicit !== "0" && explicit !== "off" && explicit !== "no";
   const legacy = (env.RUNNER_FALLBACK || "").trim().toLowerCase();
@@ -302,17 +306,50 @@ export function getRunnerConfigStatus(): RunnerConfigStatus {
   const normalized = normalizeRunnerDriver(process.env.RUNNER_DRIVER);
   const base = { urlHost, secretConfigured, configuredDriver: normalized.raw, warnings: configWarnings() };
 
+  // Explicit local fallback in production is a misconfiguration, not a mode: it would
+  // mask a failed remote dispatch with a simulated deployment. It is ignored at
+  // runtime (runnerFallbackLocalEnabled) and reported here so it gets removed.
+  const fallbackExplicit =
+    ["true", "1", "yes", "on"].includes((process.env.RUNNER_FALLBACK_LOCAL || "").trim().toLowerCase()) ||
+    ["local", "in-process", "inprocess"].includes((process.env.RUNNER_FALLBACK || "").trim().toLowerCase());
+  if (prod && fallbackExplicit && process.env.RUNNER_FORCE_REMOTE !== "true") {
+    return {
+      mode: driver === "mock" ? "simulated" : driver,
+      ...base,
+      problem:
+        `Runner not configured: local fallback is enabled ${where()} (RUNNER_FALLBACK_LOCAL / RUNNER_FALLBACK=local), ` +
+        `which is disabled in production so failed dispatches cannot become simulated deployments. ` +
+        `Set RUNNER_FALLBACK_LOCAL=false ${apply()}`,
+    };
+  }
+
   // An unrecognised driver name must never silently select local/simulated deploys.
   if (normalized.unknown && normalized.raw) {
     return { mode: "simulated", ...base, problem: unknownDriverMessage(normalized.raw) };
   }
 
-  if (driver === "mock") return { mode: "simulated", ...base };
+  if (driver === "mock") {
+    const status: RunnerConfigStatus = { mode: "simulated", ...base };
+    if (prod) {
+      status.problem =
+        `Runner not configured: RUNNER_DRIVER=${normalized.raw || "mock"} selects the simulated mock driver, ` +
+        `which is disabled in production. Set RUNNER_DRIVER=webhook, RUNNER_URL to the runner's public URL ` +
+        `and the same RUNNER_SECRET on both sides (see ${RUNNER_DOC}) ${apply()}`;
+    }
+    return status;
+  }
   if (driver === "local") {
     // The in-process pipeline uses MockPipelineExecutor on serverless hosts without RUNNER_URL.
     const simulated = isServerless() && !process.env.RUNNER_URL;
     const status: RunnerConfigStatus = { mode: simulated ? "simulated" : "local", ...base };
-    if (simulated && prod && !normalized.raw && process.env.RUNNER_FORCE_LOCAL !== "true") {
+    if (prod && process.env.RUNNER_FORCE_LOCAL === "true") {
+      status.problem =
+        `Runner not configured: RUNNER_FORCE_LOCAL=true forces the in-process driver, which is disabled ` +
+        `in production. Unset RUNNER_FORCE_LOCAL and set RUNNER_DRIVER=webhook with RUNNER_URL and ` +
+        `RUNNER_SECRET (see ${RUNNER_DOC}) ${apply()}`;
+    } else if (simulated && prod) {
+      // Explicit RUNNER_DRIVER=local cannot bypass this: on a serverless production
+      // control plane the local driver only simulates deployments.
       status.problem =
         `Runner not configured: no runner is set ${where()}, so deployments would only be simulated. ` +
         `Set RUNNER_DRIVER=webhook, RUNNER_URL to the runner's public URL and the same RUNNER_SECRET on both sides (see ${RUNNER_DOC}) ${apply()}`;

@@ -1628,6 +1628,18 @@ export function getRunnerDriver(
   const { driver: normalized, raw, unknown } = normalizeRunnerDriver(driverType || process.env.RUNNER_DRIVER);
   if (unknown && raw) throw new RunnerConfigError(unknownDriverMessage(raw));
   if (normalized === "local" || normalized === "mock" || process.env.RUNNER_FORCE_LOCAL === "true") {
+    // Defense in depth (preflight in runner-config.ts reports the same): simulated
+    // drivers must never run on the production control plane, however selected.
+    const serverless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+    if (
+      process.env.NODE_ENV === "production" &&
+      (normalized === "mock" || process.env.RUNNER_FORCE_LOCAL === "true" || (serverless && !process.env.RUNNER_URL))
+    ) {
+      throw new RunnerConfigError(
+        "Runner not configured: simulated/local runner drivers (RUNNER_DRIVER=mock|local, RUNNER_FORCE_LOCAL) " +
+          "are disabled in production. Configure a remote runner (RUNNER_DRIVER=webhook with RUNNER_URL and RUNNER_SECRET)."
+      );
+    }
     return RunnerDriverFactory.createDriver("local", options);
   }
   const queueMode = (process.env.RUNNER_QUEUE_MODE || "").trim().toLowerCase();
@@ -1656,6 +1668,16 @@ export function getRunnerDriver(
       runnerSecret: options?.runnerSecret || resolveRunnerSecret(),
       ...options,
     });
+  }
+  if (
+    process.env.NODE_ENV === "production" &&
+    (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) &&
+    !process.env.RUNNER_URL
+  ) {
+    throw new RunnerConfigError(
+      "Runner not configured: no runner is set, so deployments would only be simulated. " +
+        "Configure a remote runner (RUNNER_DRIVER=webhook with RUNNER_URL and RUNNER_SECRET)."
+    );
   }
   return RunnerDriverFactory.createDriver("local", options);
 }

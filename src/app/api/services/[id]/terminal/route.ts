@@ -52,6 +52,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const latest = access.service.deployments[0];
     let runnerSessionId: string | undefined;
     let notice: string | undefined;
+    const production = process.env.NODE_ENV === "production";
+    if (production && !getRunnerBaseUrl()) {
+      // Fail closed: no simulated shell in production.
+      return NextResponse.json(
+        { error: "Runner terminal unavailable: RUNNER_URL is not configured" },
+        { status: 503 }
+      );
+    }
     if (getRunnerBaseUrl()) {
       try {
         const env: Record<string, string> = {};
@@ -63,6 +71,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         });
         runnerSessionId = created.sessionId;
       } catch (err: any) {
+        if (production) {
+          // Fail closed: a runner outage must not become a fake shell in production.
+          return NextResponse.json(
+            { error: `Runner terminal unavailable: ${err.message}` },
+            { status: 503 }
+          );
+        }
         notice = `[syncbay] Runner terminal unavailable (${err.message}); using simulated shell.`;
       }
     }
