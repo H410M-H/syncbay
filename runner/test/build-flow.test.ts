@@ -45,7 +45,19 @@ test("generated Dockerfiles carry per-service cache mounts and the heap cap", ()
   assert.match(df, /--mount=type=cache,id=syncbay-svc123-npm,target=\/root\/\.npm,sharing=locked/);
   assert.match(df, /--mount=type=cache,id=syncbay-svc123-next-cache,target=\/app\/\.next\/cache,sharing=locked/);
   assert.match(df, /npm ci --include=dev --prefer-offline/);
-  assert.match(df, /NODE_OPTIONS=\\"--max-old-space-size=640/);
+  // Runner heap cap wins: app NODE_OPTIONS heap sizes are stripped, cap is last.
+  assert.match(df, /sed -E 's\/--max-old-space-size/);
+  assert.match(df, /--max-old-space-size=640\\"/);
+  assert.ok(!df.includes("--max-old-space-size=640 $NODE_OPTIONS"), "cap must not precede app NODE_OPTIONS");
+  // A literal heap override in the build command is rewritten to the cap, other flags kept.
+  const overridden = generateDockerfile(stack, {
+    port: 3000,
+    buildMemoryMb: 640,
+    buildCommand: "NODE_OPTIONS='--max-old-space-size=2560 --trace-warnings' next build",
+  });
+  assert.ok(!overridden.includes("2560"), "app heap override must not survive");
+  assert.match(overridden, /--max-old-space-size=640 --trace-warnings/);
+  assert.match(df, /sed -i -E 's\/--max-old-space-size.*package\.json/);
   // A different service gets a different cache namespace (no cross-tenant cache sharing).
   const other = generateDockerfile(stack, { port: 3000, cacheKey: "svc999" });
   assert.ok(!other.includes("syncbay-svc123-"));

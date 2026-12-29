@@ -115,12 +115,23 @@ function nodeBuildSteps(stack: DetectedStack, opts: DockerfileOptions): string[]
     // Framework incremental caches (.next/cache, .turbo, vite) + a heap cap on small runners so
     // `next build` swaps instead of OOM-killing the daemon beside it.
     const mounts = cacheMount(opts, "next-cache", "/app/.next/cache") + cacheMount(opts, "node-cache", "/app/node_modules/.cache");
-    const heap =
-      opts.buildMemoryMb && opts.buildMemoryMb > 0 ? `NODE_OPTIONS="--max-old-space-size=${Math.floor(opts.buildMemoryMb)} $NODE_OPTIONS" ` : "";
+    // The cap must win: strip any app-supplied --max-old-space-size from NODE_OPTIONS and put
+    // the runner cap last (Node honours the last occurrence), and rewrite a literal heap size in
+    // the build command itself (e.g. NODE_OPTIONS='--max-old-space-size=2560' next build), which
+    // would otherwise override the environment entirely and defeat the cap on a small runner.
+    // Other NODE_OPTIONS flags are preserved.
+    const capMb = opts.buildMemoryMb && opts.buildMemoryMb > 0 ? Math.floor(opts.buildMemoryMb) : 0;
+    const heap = capMb
+      ? `NODE_OPTIONS="$(printf %s "$NODE_OPTIONS" | sed -E 's/--max-old-space-size(=[0-9]+|[[:space:]]+[0-9]+)?//g') --max-old-space-size=${capMb}" `
+      : "";
+    const buildCmd = capMb ? build.replace(/--max-old-space-size(?:=\d+|\s+\d+)?/g, `--max-old-space-size=${capMb}`) : build;
     const threads = opts.buildCpus && opts.buildCpus > 0 ? `UV_THREADPOOL_SIZE=${Math.min(8, Math.max(2, Math.floor(opts.buildCpus) * 2))} ` : "";
     // Production build env (frameworks branch on it; install above still includes dev deps),
     // no colour/progress chatter in the streamed log.
-    lines.push(runUser(`NODE_ENV=production FORCE_COLOR=0 ${threads}${heap}${build}`, mounts));
+    // A heap size baked into package.json scripts overrides the environment when the script
+    // runs, so rewrite it in the build stage too (source repo untouched).
+    if (capMb) lines.push(`RUN if [ -f package.json ]; then sed -i -E 's/--max-old-space-size(=[0-9]+|[[:space:]]+[0-9]+)/--max-old-space-size=${capMb}/g' package.json; fi`);
+    lines.push(runUser(`NODE_ENV=production FORCE_COLOR=0 ${threads}${heap}${buildCmd}`, mounts));
   }
   return lines;
 }
