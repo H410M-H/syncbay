@@ -91,7 +91,7 @@ export interface JobState {
   logs: string[];
   containerId?: string;
   assignedPort?: number;
-  strategy?: "dockerfile" | "template" | "nixpacks" | "prebuilt";
+  strategy?: "dockerfile" | "template" | "nixpacks" | "prebuilt" | "prebuilt-tarball";
   stack?: string;
   startedAt: string;
   /** Last log/progress time; exposed so the control plane can tell building from hung. */
