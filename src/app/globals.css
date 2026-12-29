@@ -384,6 +384,8 @@ a:hover { color: #67e8f9; }
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .badge-active    { background: rgba(34,197,94,0.12);  color: #4ade80; border: 1px solid rgba(34,197,94,0.25); }
@@ -540,6 +542,10 @@ table {
   width: 100%;
   border-collapse: collapse;
 }
+/* Wide tables scroll inside their wrapper instead of squeezing columns
+   into vertical letter stacks on narrow screens. */
+.table-wrapper > table { min-width: 680px; }
+th, td { overflow-wrap: break-word; }
 th {
   background: var(--bg-elevated);
   padding: 10px 16px;
@@ -1135,8 +1141,36 @@ textarea:focus-visible, [tabindex]:focus-visible {
 .btn { min-height: 36px; }
 @media (max-width: 768px) {
   .btn { min-height: 40px; }
-  .card { max-width: 100%; overflow-wrap: anywhere; }
-  table { display: block; overflow-x: auto; max-width: 100%; }
+  /* break-word, not anywhere: anywhere broke every word into vertical
+     letters inside squeezed table columns on mobile. */
+  .card { max-width: 100%; overflow-wrap: break-word; }
+  th, td { padding: 10px 12px; }
+  /* Deployment History: stack each row as a card instead of a table. */
+  .table-wrapper > table.deployment-history { min-width: 0; }
+  table.deployment-history, table.deployment-history tbody,
+  table.deployment-history tr, table.deployment-history td { display: block; width: 100%; }
+  table.deployment-history thead { display: none; }
+  table.deployment-history tr {
+    border-bottom: 1px solid var(--border-subtle);
+    padding: 10px 4px;
+  }
+  table.deployment-history tr:last-child { border-bottom: none; }
+  table.deployment-history td {
+    border-bottom: none;
+    padding: 5px 12px;
+    text-align: left !important;
+  }
+  table.deployment-history td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    margin-bottom: 2px;
+  }
+  table.deployment-history td .btn { white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   .app-shell, .sidebar, .mobile-drawer { transition: none; }
