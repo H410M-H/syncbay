@@ -12,7 +12,7 @@ const str=(b:Buffer,o:number,n:number)=>b.subarray(o,o+n).toString("utf8").repla
 const oct=(b:Buffer,o:number,n:number)=>{const s=str(b,o,n);return s?parseInt(s,8):0};
 export async function extractStandaloneTarball(gz:Buffer,dest:string,opts:{maxFiles?:number;maxUncompressed?:number}={}){
  const maxFiles=opts.maxFiles??50000,maxUncompressed=opts.maxUncompressed??2*1024*1024*1024;
- let tar:Buffer; try{tar=gunzipSync(gz,{maxOutputLength:maxUncompressed})}catch{throw new Error("tarball gunzip failed or uncompressed size cap exceeded")}
+ let tar:Buffer; try{tar=gunzipSync(gz,{maxOutputLength:maxUncompressed} as any)}catch{throw new Error("tarball gunzip failed or uncompressed size cap exceeded")}
  await fs.mkdir(dest,{recursive:true}); const root=path.resolve(dest); let files=0,total=0; const seen=new Set<string>();
  for(let off=0;off+512<=tar.length;){
   const h=tar.subarray(off,off+512); if(h.every(x=>x===0))break;
