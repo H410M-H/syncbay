@@ -18,11 +18,18 @@ test("concurrency and heap cap scale with host memory (micro = 1 build, capped h
   assert.strictEqual(defaultConcurrentBuilds(1 * GB), 1);
   assert.strictEqual(defaultConcurrentBuilds(2 * GB), 1);
   assert.strictEqual(defaultConcurrentBuilds(8 * GB), 2);
-  assert.strictEqual(buildMemoryMb(1 * GB, {}), 640);
+  assert.strictEqual(buildMemoryMb(1 * GB, {}), 512);
   assert.strictEqual(buildMemoryMb(2 * GB, {}), 1536);
   assert.strictEqual(buildMemoryMb(8 * GB, {}), 0);
-  assert.strictEqual(buildMemoryMb(1 * GB, { RUNNER_BUILD_MEMORY_MB: "0" }), 0);
+  // Micro heap is validated into 384-512: overrides tune inside the window, never uncap.
+  assert.strictEqual(buildMemoryMb(1 * GB, { RUNNER_BUILD_MEMORY_MB: "0" }), 512);
+  assert.strictEqual(buildMemoryMb(1 * GB, { RUNNER_BUILD_MEMORY_MB: "2560" }), 512);
+  assert.strictEqual(buildMemoryMb(1 * GB, { RUNNER_BUILD_MEMORY_MB: "128" }), 384);
+  assert.strictEqual(buildMemoryMb(1 * GB, { RUNNER_BUILD_MEMORY_MB: "448" }), 448);
+  assert.strictEqual(buildMemoryMb(1 * GB, { RUNNER_BUILD_MEMORY_MB: "junk" }), 512);
   assert.strictEqual(buildMemoryMb(8 * GB, { RUNNER_BUILD_MEMORY_MB: "512" }), 512);
+  assert.strictEqual(buildMemoryMb(8 * GB, { RUNNER_BUILD_MEMORY_MB: "0" }), 0);
+  assert.strictEqual(buildMemoryMb(2 * GB, { RUNNER_BUILD_MEMORY_MB: "99999" }), 1536, "override clamps to 75% of RAM");
 });
 
 function mem(files: Record<string, string>): StackFiles {
@@ -41,26 +48,50 @@ test("generated Dockerfiles carry per-service cache mounts and the heap cap", ()
       "package-lock.json": "{}",
     })
   )!;
-  const df = generateDockerfile(stack, { port: 3000, cacheKey: "svc123", buildMemoryMb: 640 });
+  const df = generateDockerfile(stack, { port: 3000, cacheKey: "svc123", buildMemoryMb: 512 });
   assert.match(df, /--mount=type=cache,id=syncbay-svc123-npm,target=\/root\/\.npm,sharing=locked/);
   assert.match(df, /--mount=type=cache,id=syncbay-svc123-next-cache,target=\/app\/\.next\/cache,sharing=locked/);
   assert.match(df, /npm ci --include=dev --prefer-offline/);
   // Runner heap cap wins: app NODE_OPTIONS heap sizes are stripped, cap is last.
   assert.match(df, /sed -E 's\/--max-old-space-size/);
-  assert.match(df, /--max-old-space-size=640\\"/);
-  assert.ok(!df.includes("--max-old-space-size=640 $NODE_OPTIONS"), "cap must not precede app NODE_OPTIONS");
+  assert.match(df, /--max-old-space-size=512\\"/);
+  assert.ok(!df.includes("--max-old-space-size=512 $NODE_OPTIONS"), "cap must not precede app NODE_OPTIONS");
   // A literal heap override in the build command is rewritten to the cap, other flags kept.
   const overridden = generateDockerfile(stack, {
     port: 3000,
-    buildMemoryMb: 640,
+    buildMemoryMb: 512,
     buildCommand: "NODE_OPTIONS='--max-old-space-size=2560 --trace-warnings' next build",
   });
   assert.ok(!overridden.includes("2560"), "app heap override must not survive");
-  assert.match(overridden, /--max-old-space-size=640 --trace-warnings/);
+  assert.match(overridden, /--max-old-space-size=512 --trace-warnings/);
   assert.match(df, /sed -i -E 's\/--max-old-space-size.*package\.json/);
   // A different service gets a different cache namespace (no cross-tenant cache sharing).
   const other = generateDockerfile(stack, { port: 3000, cacheKey: "svc999" });
   assert.ok(!other.includes("syncbay-svc123-"));
+});
+
+test("micro Dockerfiles cap threads and heap on install, build and prune", () => {
+  const stack = detectStack(
+    mem({
+      "package.json": JSON.stringify({ name: "app", scripts: { build: "next build", start: "next start" }, dependencies: { next: "15" } }),
+      "package-lock.json": "{}",
+    })
+  )!;
+  const df = generateDockerfile(stack, { port: 3000, cacheKey: "svc123", buildMemoryMb: 512, buildCpus: 8 });
+  // Install and prune run capped even though the host reports 8 CPUs.
+  assert.match(df, /UV_THREADPOOL_SIZE=2 RAYON_NUM_THREADS=2; export NODE_OPTIONS=.*--max-old-space-size=512.*npm ci/);
+  assert.match(df, /UV_THREADPOOL_SIZE=2 RAYON_NUM_THREADS=2; export NODE_OPTIONS=.*--max-old-space-size=512.*npm prune/);
+  // Build step pins both pools to 2 instead of scaling with CPUs.
+  assert.match(df, /NODE_ENV=production FORCE_COLOR=0 UV_THREADPOOL_SIZE=2 RAYON_NUM_THREADS=2/);
+  assert.ok(!df.includes("UV_THREADPOOL_SIZE=8"));
+  // A stale 640 cap is validated down to the micro window.
+  const stale = generateDockerfile(stack, { port: 3000, buildMemoryMb: 640 });
+  assert.ok(!stale.includes("--max-old-space-size=640"));
+  assert.match(stale, /--max-old-space-size=512/);
+  // Uncapped hosts keep plain install/prune steps.
+  const big = generateDockerfile(stack, { port: 3000, buildCpus: 8 });
+  assert.ok(!big.includes("RAYON_NUM_THREADS"));
+  assert.match(big, /UV_THREADPOOL_SIZE=8/);
 });
 
 test("artifact reuse: same-commit redeploy retags the existing image and skips docker build", async () => {

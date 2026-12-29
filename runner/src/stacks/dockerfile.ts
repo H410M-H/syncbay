@@ -68,6 +68,42 @@ const header = (stack: DetectedStack) => [
 
 const NODE_ENV_LINE = "ENV NEXT_TELEMETRY_DISABLED=1 NUXT_TELEMETRY_DISABLED=1 ASTRO_TELEMETRY_DISABLED=1 npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false npm_config_progress=false npm_config_loglevel=error";
 
+/**
+ * Effective Node heap cap for this build. A small-host cap (<= 640 MB, i.e. a micro
+ * runner) is validated into the 384-512 MB window even if the caller passed a stale
+ * value; larger caps pass through, 0/undefined stays uncapped.
+ */
+function effectiveHeapCapMb(opts: DockerfileOptions): number {
+  const raw = opts.buildMemoryMb && opts.buildMemoryMb > 0 ? Math.floor(opts.buildMemoryMb) : 0;
+  if (!raw) return 0;
+  return raw <= 640 ? Math.min(512, Math.max(384, raw)) : raw;
+}
+
+/** True on a micro runner, where install/build/prune also get thread caps. */
+const isMicroBuild = (opts: DockerfileOptions) => {
+  const cap = effectiveHeapCapMb(opts);
+  return cap > 0 && cap <= 512;
+};
+
+/**
+ * Shell prefix capping a Node step on a micro runner: libuv and rayon thread pools
+ * pinned to 2 (native tooling otherwise spawns a thread per host CPU and multiplies
+ * memory), and the heap cap appended last to NODE_OPTIONS after stripping any
+ * app-supplied heap size, so the cap wins while other flags survive.
+ */
+function microStepPrefix(opts: DockerfileOptions): string {
+  const cap = effectiveHeapCapMb(opts);
+  return (
+    `export UV_THREADPOOL_SIZE=2 RAYON_NUM_THREADS=2; ` +
+    `export NODE_OPTIONS="$(printf %s "$NODE_OPTIONS" | sed -E 's/--max-old-space-size(=[0-9]+|[[:space:]]+[0-9]+)?//g') --max-old-space-size=${cap}"; `
+  );
+}
+
+/** A Node RUN step, thread/heap-capped in exec form on micro runners, plain otherwise. */
+function nodeRunStep(opts: DockerfileOptions, command: string, mounts = ""): string {
+  return isMicroBuild(opts) ? runUser(`${microStepPrefix(opts)}${command}`, mounts) : `RUN ${mounts}${command}`;
+}
+
 function nodeImage(plan: StackPlan, opts: DockerfileOptions): string {
   if (plan.packageManager === "bun") return "oven/bun:1";
   const major = /^\d+$/.test(opts.nodeMajor || "") ? opts.nodeMajor : plan.nodeMajor || "22";
@@ -80,17 +116,45 @@ function nodeInstall(plan: StackPlan, opts: DockerfileOptions): string[] {
       return [];
     case "pnpm":
       return [
-        `RUN ${cacheMount(opts, "npm", "/root/.npm")}npm install -g pnpm@${plan.pnpmVersion || "10"} --no-audit --no-fund`,
-        `RUN ${cacheMount(opts, "pnpm", "/pnpm-store")}if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile --prod=false --store-dir /pnpm-store; else pnpm install --prod=false --store-dir /pnpm-store; fi`,
+        nodeRunStep(opts, `npm install -g pnpm@${plan.pnpmVersion || "10"} --no-audit --no-fund`, cacheMount(opts, "npm", "/root/.npm")),
+        nodeRunStep(
+          opts,
+          `if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile --prod=false --store-dir /pnpm-store; else pnpm install --prod=false --store-dir /pnpm-store; fi`,
+          cacheMount(opts, "pnpm", "/pnpm-store")
+        ),
       ];
     case "yarn":
-      return [`RUN ${cacheMount(opts, "yarn", "/usr/local/share/.cache/yarn")}if [ -f yarn.lock ]; then yarn install --frozen-lockfile --production=false; else yarn install --production=false; fi`];
+      return [
+        nodeRunStep(
+          opts,
+          `if [ -f yarn.lock ]; then yarn install --frozen-lockfile --production=false; else yarn install --production=false; fi`,
+          cacheMount(opts, "yarn", "/usr/local/share/.cache/yarn")
+        ),
+      ];
     case "yarn-berry":
-      return [`RUN ${cacheMount(opts, "yarn-berry", "/app/.yarn/cache")}corepack enable && if [ -f yarn.lock ]; then yarn install --immutable; else yarn install; fi`];
+      return [
+        nodeRunStep(
+          opts,
+          `corepack enable && if [ -f yarn.lock ]; then yarn install --immutable; else yarn install; fi`,
+          cacheMount(opts, "yarn-berry", "/app/.yarn/cache")
+        ),
+      ];
     case "bun":
-      return [`RUN ${cacheMount(opts, "bun", "/root/.bun/install/cache")}if [ -f bun.lockb ] || [ -f bun.lock ]; then bun install --frozen-lockfile; else bun install; fi`];
+      return [
+        nodeRunStep(
+          opts,
+          `if [ -f bun.lockb ] || [ -f bun.lock ]; then bun install --frozen-lockfile; else bun install; fi`,
+          cacheMount(opts, "bun", "/root/.bun/install/cache")
+        ),
+      ];
     default:
-      return [`RUN ${cacheMount(opts, "npm", "/root/.npm")}if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then npm ci --include=dev --prefer-offline --no-audit --no-fund; else npm install --include=dev --prefer-offline --no-audit --no-fund; fi`];
+      return [
+        nodeRunStep(
+          opts,
+          `if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then npm ci --include=dev --prefer-offline --no-audit --no-fund; else npm install --include=dev --prefer-offline --no-audit --no-fund; fi`,
+          cacheMount(opts, "npm", "/root/.npm")
+        ),
+      ];
   }
 }
 
@@ -120,12 +184,17 @@ function nodeBuildSteps(stack: DetectedStack, opts: DockerfileOptions): string[]
     // the build command itself (e.g. NODE_OPTIONS='--max-old-space-size=2560' next build), which
     // would otherwise override the environment entirely and defeat the cap on a small runner.
     // Other NODE_OPTIONS flags are preserved.
-    const capMb = opts.buildMemoryMb && opts.buildMemoryMb > 0 ? Math.floor(opts.buildMemoryMb) : 0;
+    const capMb = effectiveHeapCapMb(opts);
     const heap = capMb
       ? `NODE_OPTIONS="$(printf %s "$NODE_OPTIONS" | sed -E 's/--max-old-space-size(=[0-9]+|[[:space:]]+[0-9]+)?//g') --max-old-space-size=${capMb}" `
       : "";
     const buildCmd = capMb ? build.replace(/--max-old-space-size(?:=\d+|\s+\d+)?/g, `--max-old-space-size=${capMb}`) : build;
-    const threads = opts.buildCpus && opts.buildCpus > 0 ? `UV_THREADPOOL_SIZE=${Math.min(8, Math.max(2, Math.floor(opts.buildCpus) * 2))} ` : "";
+    // Micro runners pin both thread pools to 2; bigger hosts scale libuv with CPUs.
+    const threads = isMicroBuild(opts)
+      ? "UV_THREADPOOL_SIZE=2 RAYON_NUM_THREADS=2 "
+      : opts.buildCpus && opts.buildCpus > 0
+        ? `UV_THREADPOOL_SIZE=${Math.min(8, Math.max(2, Math.floor(opts.buildCpus) * 2))} `
+        : "";
     // Production build env (frameworks branch on it; install above still includes dev deps),
     // no colour/progress chatter in the streamed log.
     // A heap size baked into package.json scripts overrides the environment when the script
@@ -150,7 +219,7 @@ function pruneStep(stack: DetectedStack, opts: DockerfileOptions): string[] {
         ? "pnpm prune --prod"
         : null;
   if (!prune) return [];
-  return [`RUN ${prune} && rm -rf .next/cache node_modules/.cache .turbo .cache`];
+  return [nodeRunStep(opts, `${prune} && rm -rf .next/cache node_modules/.cache .turbo .cache`)];
 }
 
 function nodeServer(stack: DetectedStack, opts: DockerfileOptions): string[] {

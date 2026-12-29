@@ -13,7 +13,7 @@ import * as http from "node:http";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { BuildPipeline, DefaultPipelineExecutor, prewarmBaseImages, type PipelineResult } from "./pipeline.ts";
+import { BuildPipeline, DefaultPipelineExecutor, buildConcurrencySnapshot, buildMemoryMb, prewarmBaseImages, type PipelineResult } from "./pipeline.ts";
 import { PortManager, defaultPortManager } from "./port-manager.ts";
 import { createTunnelDriver, type TunnelDriver, type TunnelDriverConfig } from "./tunnel-driver.ts";
 import { isValidIngressHostname } from "./tunnel-config.ts";
@@ -54,6 +54,7 @@ import { RunnerServices } from "./services.ts";
 import { RUNNER_VERSION } from "./version.ts";
 import { readUpdateStatus } from "./update-status.ts";
 import { handleMetricsRequest } from "./metrics.ts";
+import { hostResources } from "./health-resources.ts";
 import { TrafficStats, getDefaultTrafficStats, handleTrafficRequest, identityForPort } from "./traffic.ts";
 import { sanitizeVolumes } from "./volumes.ts";
 import { ensureBuildx, getToolchainStatus } from "./build-hints.ts";
@@ -626,6 +627,7 @@ export class RunnerDaemon {
           startedAt: new Date(Date.now() - process.uptime() * 1000).toISOString(),
           uptime: process.uptime(),
           activeJobs: Array.from(this.jobs.values()).filter((j) => j.status === "BUILDING").length,
+          resources: hostResources({ heapCapMb: buildMemoryMb(), concurrency: buildConcurrencySnapshot() }),
           allocatedPorts: this.portManager.getAllocatedPorts(),
           toolchain: getToolchainStatus(),
           update: this.cachedUpdateStatus(),

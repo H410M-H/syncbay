@@ -163,13 +163,40 @@ const buildSlots = new Semaphore(envInt("RUNNER_MAX_CONCURRENT_BUILDS", defaultC
 export const buildTimeoutMs = () => envInt("RUNNER_BUILD_TIMEOUT_MS", 20 * 60_000, 1000);
 const cloneTimeoutMs = () => envInt("RUNNER_CLONE_TIMEOUT_MS", 5 * 60_000, 1000);
 
-/** Node heap cap for framework builds on small hosts (0 = uncapped); swap absorbs the rest. */
+/** Micro hosts (<= 1.5 GiB) keep the build heap inside this window: below it Next.js
+ *  builds thrash, above it the heap plus BuildKit/native tooling OOMs the daemon. */
+export const MICRO_HEAP_MIN_MB = 384;
+export const MICRO_HEAP_MAX_MB = 512;
+
+/**
+ * Node heap cap for framework builds on small hosts (0 = uncapped); swap absorbs the rest.
+ * On a micro host the cap is validated into 384-512 MB: an env override can tune it inside
+ * that window but cannot uncap it (0/invalid falls back to 512) or raise it past the window.
+ * On larger hosts an override is honoured (0 = uncapped) but clamped to 75% of RAM so a
+ * typo cannot hand the build a heap bigger than the host.
+ */
 export function buildMemoryMb(totalMemBytes: number = os.totalmem(), env: NodeJS.ProcessEnv = process.env): number {
-  const fromEnv = Number(env.RUNNER_BUILD_MEMORY_MB);
-  if (Number.isFinite(fromEnv) && fromEnv >= 0) return Math.floor(fromEnv);
-  if (totalMemBytes <= 1.5 * 1024 ** 3) return 640;
+  const micro = totalMemBytes <= 1.5 * 1024 ** 3;
+  const raw = (env.RUNNER_BUILD_MEMORY_MB || "").trim();
+  const fromEnv = raw ? Number(raw) : NaN;
+  if (Number.isFinite(fromEnv)) {
+    if (micro) {
+      if (fromEnv <= 0) return MICRO_HEAP_MAX_MB;
+      return Math.min(MICRO_HEAP_MAX_MB, Math.max(MICRO_HEAP_MIN_MB, Math.floor(fromEnv)));
+    }
+    if (fromEnv >= 0) {
+      const ceiling = Math.max(MICRO_HEAP_MAX_MB, Math.floor((totalMemBytes / 1024 ** 2) * 0.75));
+      return Math.min(Math.floor(fromEnv), ceiling);
+    }
+  }
+  if (micro) return MICRO_HEAP_MAX_MB;
   if (totalMemBytes <= 3 * 1024 ** 3) return 1536;
   return 0;
+}
+
+/** Build-slot occupancy for /health: limit, builds running, builds queued. */
+export function buildConcurrencySnapshot(): { limit: number; active: number; waiting: number } {
+  return { limit: buildSlots.limitValue, active: buildSlots.activeCount, waiting: buildSlots.waiting };
 }
 
 /** Safe single token for a BuildKit cache attribute value (bucket/region/prefix/key). */
