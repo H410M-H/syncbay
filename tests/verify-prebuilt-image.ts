@@ -1,0 +1,14 @@
+import assert from "node:assert";
+import { readFileSync } from "node:fs";
+import { isDigestPinnedImageRef } from "../src/lib/prebuilt-image";
+const digest = "sha256:" + "c".repeat(64);
+assert.equal(isDigestPinnedImageRef(`ghcr.io/msns-dev/emochipk@${digest}`), true);
+assert.equal(isDigestPinnedImageRef("ghcr.io/msns-dev/emochipk:latest"), false);
+assert.equal(isDigestPinnedImageRef(undefined), false);
+const engine = readFileSync("src/lib/orchestrator/engine.ts", "utf8");
+assert.match(engine, /prebuiltImage: service\?\.sourceType === "prebuilt-image"/);
+const pipeline = readFileSync("runner/src/pipeline.ts", "utf8");
+assert.match(pipeline, /docker pull/);
+assert.match(pipeline, /verifyInspectedImage/);
+assert.match(readFileSync("templates/github-actions-prebuilt-image.yml", "utf8"), /linux\/amd64/);
+console.log("prebuilt image verify passed");

@@ -286,7 +286,7 @@ model Service {
   id                 String    @id @default(cuid())
   environmentId      String
   name               String
-  sourceType         String // "github" | "docker" | "empty"
+  sourceType         String // "github" | "docker" | "empty" | "prebuilt-image" (dockerImage = digest-pinned ref)
   repoUrl            String?
   branch             String?
   rootDir            String?

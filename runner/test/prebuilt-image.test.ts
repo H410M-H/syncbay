@@ -1,0 +1,15 @@
+import assert from "node:assert";
+import { parsePrebuiltImageRef, verifyInspectedImage, buildAdmission } from "../src/prebuilt-image.ts";
+const digest = "sha256:" + "a".repeat(64);
+const parsed = parsePrebuiltImageRef(`ghcr.io/msns-dev/emochipk:abc@${digest}`);
+assert.equal(parsed.ref, `ghcr.io/msns-dev/emochipk@${digest}`);
+assert.throws(() => parsePrebuiltImageRef("ghcr.io/msns-dev/emochipk:latest"), /pinned by digest/);
+assert.throws(() => parsePrebuiltImageRef(`ghcr.io/x/y@sha256:${"A".repeat(64)}`), /digest/);
+assert.throws(() => parsePrebuiltImageRef(`ghcr.io/x/y;rm@${digest}`), /Invalid/);
+assert.equal(verifyInspectedImage(parsed, { RepoDigests: [`ghcr.io/msns-dev/emochipk@${digest}`], Architecture: "amd64", Size: 123 }).sizeBytes, 123);
+assert.throws(() => verifyInspectedImage(parsed, { RepoDigests: [`ghcr.io/msns-dev/emochipk@sha256:${"b".repeat(64)}`], Architecture: "amd64", Size: 1 }), /digest mismatch/);
+assert.throws(() => verifyInspectedImage(parsed, { RepoDigests: [`ghcr.io/msns-dev/emochipk@${digest}`], Architecture: "arm64", Size: 1 }, { expectedArch: "amd64" }), /architecture/);
+assert.throws(() => verifyInspectedImage(parsed, { RepoDigests: [`ghcr.io/msns-dev/emochipk@${digest}`], Architecture: "amd64", Size: 10 }, { maxBytes: 5 }), /exceeds limit/);
+assert.equal(buildAdmission({ totalMemBytes: 1e9, freeMemBytes: 1e8, load1: 2, cpus: 2 }).admit, false);
+assert.equal(buildAdmission({ totalMemBytes: 1e9, freeMemBytes: 9e8, load1: 0.1, cpus: 2 }).admit, true);
+console.log("prebuilt-image tests passed");
