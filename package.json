@@ -80,7 +80,8 @@
     "test:volume-usage": "node node_modules/tsx/dist/cli.mjs tests/verify-volume-usage.ts",
     "test:runner-update-path": "node node_modules/tsx/dist/cli.mjs tests/verify-runner-update-path.ts",
     "test:staff-csv": "node node_modules/tsx/dist/cli.mjs tests/verify-staff-csv-exports.ts",
-    "test:runner-polling": "node node_modules/tsx/dist/cli.mjs tests/verify-runner-status-polling.ts"
+    "test:runner-polling": "node node_modules/tsx/dist/cli.mjs tests/verify-runner-status-polling.ts",
+    "test:prebuilt": "node node_modules/tsx/dist/cli.mjs tests/verify-prebuilt-image.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"

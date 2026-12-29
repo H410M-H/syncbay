@@ -23,6 +23,7 @@ import { stripRunnerSecretEnv } from "./runner-secrets.ts";
 import { dockerVolumeFlags, prepareNativeVolumes, type VolumeMount } from "./volumes.ts";
 import { COMMON_APP_PORTS, Semaphore, containerEnv, parseListeningPorts, pickNodeVersion, shq, tailText } from "./launch.ts";
 import { containerHardeningFlags, nativeExecutionAllowed } from "./container-hardening.ts";
+import { buildAdmission, parsePrebuiltImageRef, verifyInspectedImage } from "./prebuilt-image.ts";
 import type { TierEnforcementMode } from "./tiers.ts";
 import {
   BUILD_CA_FILE,
@@ -67,6 +68,8 @@ export interface PipelineOptions {
   buildCommand?: string;
   startCommand?: string;
   dockerfile?: string;
+  /** Digest-pinned OCI image built outside the runner (repository@sha256:...). */
+  prebuiltImage?: string;
   targetPort?: number;
   environmentVariables?: Record<string, string>;
   workDir?: string;
@@ -93,7 +96,7 @@ export interface PipelineOptions {
 }
 
 /** How the image was built: the user's Dockerfile, a Syncbay stack template, or Nixpacks (also the native fallback). */
-export type BuildStrategy = "dockerfile" | "template" | "nixpacks";
+export type BuildStrategy = "dockerfile" | "template" | "nixpacks" | "prebuilt";
 
 export interface PipelineResult {
   success: boolean;
@@ -1096,8 +1099,8 @@ export class BuildPipeline {
       log(`Setting up build workspace at: ${baseWorkDir}`);
       let sourceDir = baseWorkDir;
 
-      // Step 2: Git checkout if repoUrl provided
-      if (options.repoUrl) {
+      // Step 2: Git checkout if repoUrl provided (prebuilt images need no source)
+      if (options.repoUrl && !options.prebuiltImage) {
         if (typeof options.repoUrl !== "string" || !options.repoUrl.trim()) {
           throw new Error("Invalid git repoUrl: repository URL must be a non-empty string");
         }
@@ -1220,7 +1223,7 @@ export class BuildPipeline {
       const starterMarker = path.join(sourceDir, STARTER_MARKER);
       let provisionedStarter = !options.repoUrl && fsSync.existsSync(starterMarker);
       // A workspace that already holds a recognised project (go.mod, requirements.txt …) is never overwritten.
-      if (!hasPkg && !hasDf && !hasIdx && !hasHtml && !options.repoUrl && !detectStack(stackFilesFor(sourceDir))) {
+      if (!options.prebuiltImage && !hasPkg && !hasDf && !hasIdx && !hasHtml && !options.repoUrl && !detectStack(stackFilesFor(sourceDir))) {
         provisionedStarter = true;
         await writeOwnFile(starterMarker, "Starter app written by the Syncbay runner\n").catch(() => null);
         const starter = `const http = require("http");
@@ -1281,10 +1284,15 @@ server.listen(port, "0.0.0.0", () => {
       stack = provisionedStarter ? null : detectStack(stackFilesFor(sourceDir));
       const forced = builder.preference === "auto" ? "" : ` (${builder.source}=${builder.preference})`;
       let chosen: BuildStrategy | null = null;
+      const prebuilt = options.prebuiltImage ? parsePrebuiltImageRef(options.prebuiltImage) : null;
       if (builder.preference !== "auto" && !hasDocker) {
         throw new PipelineStepError(`${builder.source}=${builder.preference} needs Docker, which is not available on this runner`, 1);
       }
-      switch (builder.preference) {
+      if (prebuilt) {
+        if (!hasDocker) throw new PipelineStepError("Prebuilt image deployment needs Docker, which is not available on this runner", 1);
+        chosen = "prebuilt";
+      }
+      switch (prebuilt ? "auto" : builder.preference) {
         case "dockerfile":
           if (!hasDockerfile) throw new PipelineStepError(`${builder.source}=dockerfile, but there is no Dockerfile at ${dockerfilePath}`, 1);
           chosen = "dockerfile";
@@ -1303,7 +1311,7 @@ server.listen(port, "0.0.0.0", () => {
           chosen = "nixpacks";
           break;
         default:
-          chosen = !hasDocker ? null : hasDockerfile ? "dockerfile" : stack ? "template" : hasNixpacks ? "nixpacks" : null;
+          if (!prebuilt) chosen = !hasDocker ? null : hasDockerfile ? "dockerfile" : stack ? "template" : hasNixpacks ? "nixpacks" : null;
       }
       if (!chosen && stack) log(`Detected ${describeStack(stack)} from ${stack.reason}, but Docker is not available on this runner; running it as a native process`);
       // A customer repository is never run unsandboxed on a host that has Docker: with no Dockerfile,
@@ -1317,7 +1325,7 @@ server.listen(port, "0.0.0.0", () => {
 
       if (chosen) {
         strategy = chosen;
-        const label = chosen === "dockerfile" ? "Docker" : chosen === "template" ? `Syncbay ${stack!.id} template` : "Nixpacks";
+        const label = chosen === "prebuilt" ? "Prebuilt image" : chosen === "dockerfile" ? "Docker" : chosen === "template" ? `Syncbay ${stack!.id} template` : "Nixpacks";
         const appEnv = await runtimeEnv("docker");
         // Without an explicit service port, a template image listens on its stack's conventional port.
         const appPort = chosen === "template" && !options.targetPort ? stack!.port : targetPort;
@@ -1340,7 +1348,10 @@ server.listen(port, "0.0.0.0", () => {
         // the clone) must never reach an image, and a repo file of that name could be a symlink that
         // copyFile would write through. Remove whatever is there before any build.
         await fs.rm(path.join(sourceDir, BUILD_CA_FILE), { force: true }).catch(() => null);
-        if (chosen === "dockerfile") {
+        if (chosen === "prebuilt") {
+          log(`[prebuilt] pull ${prebuilt!.ref}`);
+          buildCmd = `docker pull ${prebuilt!.ref}`;
+        } else if (chosen === "dockerfile") {
           log(`Dockerfile detected at ${dockerfilePath} — using Docker build strategy${forced}`);
           if (stack) log(`(Detected ${describeStack(stack)}; set SYNCBAY_BUILDER=template to build with the Syncbay ${stack.id} template instead)`);
           buildCmd = `${buildPrefix} -t ${imageTag} -f ${shq(dockerfilePath)}`;
@@ -1427,7 +1438,7 @@ server.listen(port, "0.0.0.0", () => {
         // image on this runner — retag and launch it instead of rebuilding. Clean rebuilds and
         // custom build commands always build (their inputs are not just the commit).
         const reusableTag =
-          !options.cleanBuild && !options.buildCommand && chosen !== "nixpacks"
+          chosen !== "prebuilt" && !options.cleanBuild && !options.buildCommand && chosen !== "nixpacks"
             ? (await this.executor.execute(`docker image inspect ${imageTag}`)).exitCode === 0
               ? imageTag
               : commitTag && (await this.executor.execute(`docker image inspect ${commitTag}`)).exitCode === 0
@@ -1441,6 +1452,19 @@ server.listen(port, "0.0.0.0", () => {
           if (reusableTag !== imageTag) await this.executor.execute(`docker tag ${reusableTag} ${imageTag}`);
           buildRes = { stdout: "", stderr: "", exitCode: 0 };
           for (const file of cleanupAfterBuild) await fs.rm(file, { force: true }).catch(() => null);
+        } else if (chosen === "prebuilt") {
+          const admission = buildAdmission({ totalMemBytes: os.totalmem(), freeMemBytes: os.freemem(), load1: os.loadavg()[0], cpus: os.cpus().length });
+          log(`[prebuilt] admission ${admission.admit ? "ok" : "pressure"}: ${admission.reason}`);
+          buildRes = await this.executor.execute(buildCmd, { onLog: log, timeoutMs: 10 * 60_000, signal: options.signal });
+          if (buildRes.exitCode === 0) {
+            const insp = await this.executor.execute(`docker image inspect ${prebuilt!.ref} --format '{{json .}}'`);
+            if (insp.exitCode !== 0) throw new PipelineStepError(`Prebuilt image inspect failed: ${tailText(insp.stderr || insp.stdout, 5)}`, insp.exitCode);
+            let parsed: any; try { parsed = JSON.parse(insp.stdout.trim().split("\n").pop() || "{}"); } catch { throw new PipelineStepError("Prebuilt image inspect returned invalid JSON", 1); }
+            const verified = verifyInspectedImage(prebuilt!, parsed);
+            log(`[prebuilt] verify ok digest=${prebuilt!.digest} arch=${verified.architecture} sizeBytes=${verified.sizeBytes}`);
+            const tagRes = await this.executor.execute(`docker tag ${prebuilt!.ref} ${imageTag}`);
+            if (tagRes.exitCode !== 0) throw new PipelineStepError(`Prebuilt image tag failed: ${tailText(tagRes.stderr || tagRes.stdout, 5)}`, tagRes.exitCode);
+          }
         } else {
           if (chosen !== "nixpacks" && process.env.RUNNER_BUILDX_CACHE !== "false") {
             const builder = await ensureContainerBuilder(this.executor, log);
@@ -1507,7 +1531,7 @@ server.listen(port, "0.0.0.0", () => {
         log(`${label} build succeeded for image ${imageTag} in ${((Date.now() - buildStartedAt) / 1000).toFixed(1)}s`);
         // Update the per-service cache tag (next build's --cache-from) and the commit tag
         // (artifact reuse for redeploys of this commit).
-        if (chosen !== "nixpacks") {
+        if (chosen !== "nixpacks" && chosen !== "prebuilt") {
           await this.executor.execute(`docker tag ${imageTag} ${cacheTag}`).catch(() => null);
           if (commitTag && commitTag !== imageTag) await this.executor.execute(`docker tag ${imageTag} ${commitTag}`).catch(() => null);
         }
@@ -1517,7 +1541,7 @@ server.listen(port, "0.0.0.0", () => {
 
         // A Dockerfile image gets a custom start command as its CMD; Nixpacks and template images
         // already have it baked in (Nixpacks' bash entrypoint would also mis-parse extra arguments).
-        const startArgs = chosen === "dockerfile" && options.startCommand ? ` sh -c ${shq(options.startCommand)}` : "";
+        const startArgs = (chosen === "dockerfile" || chosen === "prebuilt") && options.startCommand ? ` sh -c ${shq(options.startCommand)}` : "";
         // Per-service Docker network: isolates this service's containers from other tenants.
         const svcNetworkName = options.serviceId ? `syncbay-svc-${options.serviceId}` : null;
         if (svcNetworkName) {

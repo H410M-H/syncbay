@@ -10,6 +10,7 @@ import { setServicePaused } from "@/lib/orchestrator/service-actions";
 import { surfaceRunnerConfigErrors } from "@/server/runner-preflight";
 import { assertServiceLimit } from "@/lib/billing/plan-limits";
 import { instanceTypeSchema } from "@/lib/tiers";
+import { isDigestPinnedImageRef } from "@/lib/prebuilt-image";
 
 /** A directory inside the repository: relative, no "..", no NUL (the runner checks again). */
 export const repoRootDir = z
@@ -125,7 +126,7 @@ export const serviceRouter = createTRPCRouter({
       z.object({
         environmentId: z.string(),
         name: z.string().min(1).max(64),
-        sourceType: z.enum(["github", "docker", "empty"]),
+        sourceType: z.enum(["github", "docker", "empty", "prebuilt-image"]),
         repoUrl: z.string().url().optional(),
         branch: z.string().optional(),
         rootDir: repoRootDir.optional(),
@@ -154,6 +155,9 @@ export const serviceRouter = createTRPCRouter({
       });
       if (!env) throw new TRPCError({ code: "NOT_FOUND", message: "Environment not found or insufficient permissions" });
       await assertServiceLimit(ctx.db, env.project.workspaceId);
+      if (input.sourceType === "prebuilt-image" && !isDigestPinnedImageRef(input.dockerImage)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Prebuilt image services require dockerImage pinned by digest (repository@sha256:<64 hex>)" });
+      }
 
       const service = await ctx.db.service.create({
         data: {
@@ -208,7 +212,9 @@ export const serviceRouter = createTRPCRouter({
         },
       });
       if (!service) throw new TRPCError({ code: "NOT_FOUND" });
-
+      if (service.sourceType === "prebuilt-image" && input.dockerImage !== undefined && !isDigestPinnedImageRef(input.dockerImage)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Prebuilt image must be pinned by digest (repository@sha256:<64 hex>)" });
+      }
       return ctx.db.service.update({
         where: { id: input.serviceId },
         data: {

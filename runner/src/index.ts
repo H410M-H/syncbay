@@ -90,7 +90,7 @@ export interface JobState {
   logs: string[];
   containerId?: string;
   assignedPort?: number;
-  strategy?: "dockerfile" | "template" | "nixpacks";
+  strategy?: "dockerfile" | "template" | "nixpacks" | "prebuilt";
   stack?: string;
   startedAt: string;
   /** Last log/progress time; exposed so the control plane can tell building from hung. */
@@ -1195,6 +1195,7 @@ export class RunnerDaemon {
         buildCommand: params.buildCommand,
         startCommand: params.startCommand,
         dockerfile: params.dockerfile,
+        prebuiltImage: typeof params.prebuiltImage === "string" ? params.prebuiltImage : undefined,
         targetPort: params.targetPort || params.port || 3000,
         healthCheckPath: sanitizeHealthPath(params.healthCheckPath),
         instanceType: typeof params.instanceType === "string" ? params.instanceType : undefined,

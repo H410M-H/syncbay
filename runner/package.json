@@ -19,7 +19,8 @@
     "test:stacks": "tsx test/stacks-e2e.test.ts",
     "start:dist": "node dist/index.js",
     "test:build-flow": "tsx test/build-flow.test.ts",
-    "test:buildx-builder": "tsx test/buildx-builder.test.ts"
+    "test:buildx-builder": "tsx test/buildx-builder.test.ts",
+    "test:prebuilt": "tsx test/prebuilt-image.test.ts"
   },
   "engines": {
     "node": ">=20.0.0"

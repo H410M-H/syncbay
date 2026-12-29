@@ -1,0 +1,21 @@
+# Syncbay prebuilt image: build in GitHub Actions, deploy by digest.
+# Copy to .github/workflows/syncbay-prebuilt.yml in the app repo.
+name: syncbay-prebuilt-image
+on: { push: { branches: [main] }, workflow_dispatch: {} }
+permissions: { contents: read, packages: write }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs: { digest: "${{ steps.push.outputs.digest }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository }}:${{ github.sha }}
+      - run: echo "Deploy image ghcr.io/${{ github.repository }}@${{ steps.push.outputs.digest }} (commit ${{ github.sha }})"
