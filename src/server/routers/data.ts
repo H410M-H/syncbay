@@ -266,7 +266,7 @@ export const dataRouter = createTRPCRouter({
       if (!resolved) throw new TRPCError({ code: "FORBIDDEN", message: "Only workspace owners and admins can upload artifacts" });
       const result = await createTarballUpload(input.serviceId, input);
       if (!result.ok) throw new TRPCError({ code: "BAD_REQUEST", message: result.error });
-      await ctx.db.service.update({ where: { id: input.serviceId }, data: { sourceType: "prebuilt-tarball", artifactKey: result.upload.artifactKey, artifactSha256: result.upload.checksumSha256, artifactSizeBytes: result.upload.sizeBytes, artifactCommitSha: result.upload.commitSha, artifactNodeMajor: result.upload.nodeMajor, artifactArch: result.upload.arch } });
+      await (ctx.db.service as any).update({ where: { id: input.serviceId }, data: { sourceType: "prebuilt-tarball", artifactKey: result.upload.artifactKey, artifactSha256: result.upload.checksumSha256, artifactSizeBytes: result.upload.sizeBytes, artifactCommitSha: result.upload.commitSha, artifactNodeMajor: result.upload.nodeMajor, artifactArch: result.upload.arch } });
       await ctx.db.auditLogEntry.create({ data: { workspaceId: resolved.workspaceId, actorUserId: userId, action: "service.tarball_ingress_requested", metadata: { serviceId: input.serviceId, artifactKey: result.upload.artifactKey, sizeBytes: input.sizeBytes, checksumSha256: input.checksumSha256.toLowerCase(), commitSha: input.commitSha } } });
       return result.upload;
     }),
