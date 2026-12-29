@@ -292,9 +292,9 @@ export async function executeDeployment(
 
     let prebuiltTarball: BuildDispatchParams["prebuiltTarball"];
     if (service?.sourceType === "prebuilt-tarball") {
-      if (!service.artifactKey || !service.artifactSha256 || !service.artifactSizeBytes) throw new Error("Prebuilt tarball service has no uploaded artifact; request a tarball upload first");
-      const meta = { sizeBytes: service.artifactSizeBytes, checksumSha256: service.artifactSha256, commitSha: service.artifactCommitSha || "", nodeMajor: service.artifactNodeMajor || 22, arch: service.artifactArch || "amd64" };
-      prebuiltTarball = { url: await presignTarballDownload(serviceId, service.artifactKey, meta), sha256: meta.checksumSha256, sizeBytes: meta.sizeBytes, commitSha: meta.commitSha, nodeMajor: meta.nodeMajor, arch: meta.arch };
+      if (!(service as any).artifactKey || !(service as any).artifactSha256 || !(service as any).artifactSizeBytes) throw new Error("Prebuilt tarball service has no uploaded artifact; request a tarball upload first");
+      const meta = { sizeBytes: (service as any).artifactSizeBytes, checksumSha256: (service as any).artifactSha256, commitSha: (service as any).artifactCommitSha || "", nodeMajor: (service as any).artifactNodeMajor || 22, arch: (service as any).artifactArch || "amd64" };
+      prebuiltTarball = { url: await presignTarballDownload(serviceId, (service as any).artifactKey, meta), sha256: meta.checksumSha256, sizeBytes: meta.sizeBytes, commitSha: meta.commitSha, nodeMajor: meta.nodeMajor, arch: meta.arch };
     }
     const dispatchParams: BuildDispatchParams = {
       deploymentId,
@@ -628,9 +628,9 @@ export async function executeDeployment(
     });
     await requestTunnelReload(`deploy:${deploymentId}:active`); // no-op unless a tunnel is configured; never throws
 
-    if (service?.sourceType === "prebuilt-tarball" && service.artifactKey) {
-      const del = await deleteTarballObject(serviceId, service.artifactKey);
-      if (del.ok) await db.service.update({ where: { id: serviceId }, data: { artifactKey: null } }).catch(() => null);
+    if (service?.sourceType === "prebuilt-tarball" && (service as any).artifactKey) {
+      const del = await deleteTarballObject(serviceId, (service as any).artifactKey);
+      if (del.ok) await db.service.update({ where: { id: serviceId }, data: { artifactKey: null } as any }).catch(() => null);
       log(`[tarball] artifact delete after ACTIVE: ${del.ok ? "ok" : del.error}`, "system");
     }
     log(`[syncbay] Deployment ${deploymentId} is ACTIVE and serving traffic 🚀`, "system");
