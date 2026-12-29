@@ -131,8 +131,9 @@ function writeBuildkitdConfig(name: string, caps: BuilderCaps, log: (line: strin
     const file = path.join(os.tmpdir(), `syncbay-buildkitd-${name}.toml`);
     fs.writeFileSync(file, buildkitdConfig(caps));
     return file;
-  } catch (err: any) {
-    log(`[buildx] could not write buildkitd config (${err?.code || err?.message || err}); max-parallelism cap not applied`);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    log(`[buildx] could not write buildkitd config (${detail}); max-parallelism cap not applied`);
     return null;
   }
 }
