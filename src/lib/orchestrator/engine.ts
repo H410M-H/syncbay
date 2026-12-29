@@ -384,13 +384,21 @@ export async function executeDeployment(
         }
         let check: BuildStatusResult;
         try {
-          check = await driver.checkStatus(dispatchRes.jobId);
+          check = await driver.checkStatus(dispatchRes.jobId, { sinceLogCount: lastLogCount });
           consecutivePollErrors = 0;
         } catch (pollErr: any) {
+          // A status endpoint that stops answering mid-build (heavy build
+          // saturating the small runner host: fetch failed / resets) does not
+          // mean the build failed — the runner may still finish it. Failing
+          // the deployment here (the old 10-error cap) killed builds the
+          // recovery sweep could have resumed. Keep polling until the poll
+          // budget ends, then hand off PENDING; the stuck timeout (10 min
+          // with no real progress) is the verdict if it never recovers.
+          // Polling-error lines are cycle lines in recovery.ts, so they do
+          // not reset that clock. Log throttled to avoid flooding the log.
           consecutivePollErrors += 1;
-          log(`[runner:warn] Status polling error (${consecutivePollErrors}/10): ${pollErr.message}. Retrying...`, "system");
-          if (consecutivePollErrors >= 10) {
-            throw new Error(`Runner status check failed after 10 consecutive attempts: ${pollErr.message}`);
+          if (consecutivePollErrors === 1 || consecutivePollErrors % 10 === 0) {
+            log(`[runner:warn] Status polling error (${consecutivePollErrors} consecutive): ${pollErr.message}. Retrying until poll budget ends...`, "system");
           }
           continue;
         }
@@ -401,9 +409,15 @@ export async function executeDeployment(
         if (typeof check.exitCode === "number") lastExitCode = check.exitCode;
         if (check.metadata) Object.assign(runnerMeta, check.metadata);
 
-        // Relay remote runner daemon logs to event bus
-        if (check.logs && Array.isArray(check.logs) && check.logs.length > lastLogCount) {
-          for (let i = lastLogCount; i < check.logs.length; i++) {
+        // Relay remote runner daemon logs to event bus. Webhook runners
+        // return only lines after `sinceLogCount` plus `totalLogs` (the full
+        // log re-sent every second is itself load on a saturated runner);
+        // other drivers return the whole log, relayed from lastLogCount.
+        if (check.logs && Array.isArray(check.logs) && check.logs.length > 0) {
+          const totalLogs = typeof check.metadata?.totalLogs === "number" ? check.metadata.totalLogs : undefined;
+          const start = totalLogs === undefined ? lastLogCount : 0;
+          let relayedAny = false;
+          for (let i = start; i < check.logs.length; i++) {
             const key = redactSecrets(check.logs[i]);
             const seen = relayed.get(key);
             if (seen) {
@@ -411,9 +425,11 @@ export async function executeDeployment(
               continue;
             }
             dispatchOnLog(check.logs[i]);
+            relayedAny = true;
           }
-          lastLogCount = check.logs.length;
-          await recordJobProgress(deploymentId);
+          const newCount = totalLogs ?? check.logs.length;
+          if (newCount > lastLogCount) lastLogCount = newCount;
+          if (relayedAny) await recordJobProgress(deploymentId);
         }
         if (check.status !== lastSeenStatus) {
           lastSeenStatus = check.status;

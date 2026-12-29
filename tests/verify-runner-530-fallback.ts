@@ -9,7 +9,7 @@
  * 5. Edge Service Registry records isLocal: true flag and health probe correctly probes 127.0.0.1 (not unreachable RUNNER_URL).
  * 6. Edge Middleware preserves local routing when isLocal: true despite RUNNER_URL env var.
  * 7. Serverless AWS Lambda fallback simulation in LocalRunnerDriver and full end-to-end executeDeployment without loopback probe hang.
- * 8. Status check error count cap preventing infinite polling loops.
+ * 8. Status polling errors hand off to recovery instead of failing the deployment.
  * 9. Canonical re-signed retries, backoff schedule, production secret enforcement.
  * 10. No local fallback on AuthenticationError or with RUNNER_FALLBACK_LOCAL=false.
  * 11. Runner exitCode is included in the recorded deployment error.
@@ -436,7 +436,7 @@ async function runTests() {
   }
 
   // ─── TEST 7: Consecutive Status Polling Error Safety ─────────────────────────
-  console.log("\n[7] Testing Status Polling Failure Cap...");
+  console.log("\n[7] Testing Status Polling Failure Hand-off...");
   {
     const mockDriverWithFailingStatus: any = {
       type: "webhook",
@@ -471,18 +471,17 @@ async function runTests() {
     RunnerDriverFactory.createDriver = (() => mockDriverWithFailingStatus) as any;
 
     try {
-      let threw = false;
-      try {
-        await executeDeployment(dep.id, bld.id, srv.id, {
-          serviceId: srv.id,
-          driverType: "webhook",
-        });
-      } catch (err: any) {
-        threw = true;
-        assert.ok(err.message.includes("10 consecutive attempts"), `Error must mention attempt limit, got: ${err.message}`);
-      }
-      assert.strictEqual(threw, true, "Must abort status polling after 10 consecutive failures");
-      console.log("  ✔ Status polling loop cleanly aborted after 10 consecutive failures rather than hanging");
+      // Polling errors no longer fail the deployment: a runner that stops
+      // answering mid-build may still finish it. The engine polls until its
+      // budget ends and hands off PENDING to the recovery sweep, whose
+      // stuck timeout is the verdict if progress never resumes.
+      const result = await executeDeployment(dep.id, bld.id, srv.id, {
+        serviceId: srv.id,
+        driverType: "webhook",
+        pollBudgetMs: 2500,
+      });
+      assert.strictEqual(result.status, "PENDING", "Polling failure must hand off PENDING, not fail the deployment");
+      console.log("  ✔ Status polling failures hand off PENDING to recovery instead of failing the deployment");
     } finally {
       RunnerDriverFactory.createDriver = origCreate;
     }

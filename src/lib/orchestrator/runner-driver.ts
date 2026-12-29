@@ -152,7 +152,7 @@ export interface RestartContainerResult {
 export interface RunnerDriver {
   readonly type: RunnerDriverType;
   dispatchBuild(params: BuildDispatchParams): Promise<BuildDispatchResult>;
-  checkStatus(jobId: string): Promise<BuildStatusResult>;
+  checkStatus(jobId: string, options?: { sinceLogCount?: number }): Promise<BuildStatusResult>;
   stopContainer(containerId: string, options?: Partial<StopContainerParams>): Promise<StopContainerResult>;
   /** Stops then starts the same image/process (also revives a stopped instance when the runner kept its launch spec). */
   restartContainer?(containerId: string): Promise<RestartContainerResult>;
@@ -512,13 +512,29 @@ export interface WebhookRunnerDriverConfig {
 
 interface SignedRequestSpec {
   method: "GET" | "POST";
-  /** Runner API pathname, e.g. `/api/builds`. Signed verbatim. */
+  /** Runner API pathname, e.g. `/api/builds`. Signed verbatim unless `signPath` is set. */
   path: string;
+  /** Pathname used in the signature when `path` carries a query string (the runner verifies the pathname). */
+  signPath?: string;
+  /** Per-request attempt cap (status polls retry less: the engine poll loop is the retry). */
+  maxAttempts?: number;
+  /** Per-request timeout override (status polls fail fast instead of stacking 15 s attempts). */
+  timeoutMs?: number;
   /** Request body sent on the wire (POST only). */
   body?: string;
   /** Body used in the canonical signature; defaults to `body` (GET: the job id). */
   signBody?: string;
   onRetry?: (message: string) => void;
+}
+
+/** Undici collapses network failures to "fetch failed"; surface the cause code (ECONNRESET etc.). */
+export function describeFetchError(err: any): string {
+  const cause = err?.cause;
+  const code = cause?.code || err?.code;
+  const causeMessage = cause?.message && cause.message !== err?.message ? cause.message : undefined;
+  const base = err?.message || "runner request failed";
+  const detail = [code, causeMessage].filter(Boolean).join(": ");
+  return detail ? `${base} (${detail})` : base;
 }
 
 export class WebhookRunnerDriver implements RunnerDriver {
@@ -560,11 +576,13 @@ export class WebhookRunnerDriver implements RunnerDriver {
     const signBody = spec.signBody ?? spec.body ?? "";
     let lastError = "";
 
-    for (let attempt = 0; attempt < this.maxAttempts; attempt += 1) {
-      const isLastAttempt = attempt === this.maxAttempts - 1;
-      const { headers } = signRequest(this.webhookSecret, spec.method, spec.path, signBody);
+    const maxAttempts = Math.max(1, spec.maxAttempts ?? this.maxAttempts);
+    const timeoutMs = spec.timeoutMs ?? this.timeoutMs;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const isLastAttempt = attempt === maxAttempts - 1;
+      const { headers } = signRequest(this.webhookSecret, spec.method, spec.signPath ?? spec.path, signBody);
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const response = await this.fetchFn(`${this.runnerUrl}${spec.path}`, {
           method: spec.method,
@@ -579,14 +597,14 @@ export class WebhookRunnerDriver implements RunnerDriver {
         lastError = sanitizeErrorText(rawErr, response.status);
       } catch (err: any) {
         if (isLastAttempt) throw err;
-        lastError = err?.name === "AbortError" ? `timed out after ${this.timeoutMs}ms` : err?.message || "runner request failed";
+        lastError = err?.name === "AbortError" ? `timed out after ${timeoutMs}ms` : describeFetchError(err);
       } finally {
         clearTimeout(timeout);
       }
 
       const delay = computeBackoffDelay(attempt, this.retryBaseDelayMs);
       spec.onRetry?.(
-        `[runner:warn] ${spec.method} ${spec.path} attempt ${attempt + 1}/${this.maxAttempts} failed (${lastError}); retrying in ${delay}ms`
+        `[runner:warn] ${spec.method} ${spec.path} attempt ${attempt + 1}/${maxAttempts} failed (${lastError}); retrying in ${delay}ms`
       );
       await sleep(delay);
     }
@@ -674,19 +692,26 @@ export class WebhookRunnerDriver implements RunnerDriver {
     }
   }
 
-  public async checkStatus(jobId: string): Promise<BuildStatusResult> {
+  public async checkStatus(jobId: string, options?: { sinceLogCount?: number }): Promise<BuildStatusResult> {
     let response: Response;
+    const pathname = `/api/builds/${encodeURIComponent(jobId)}`;
+    const since = options?.sinceLogCount;
     try {
       response = await this.signedRequest({
         method: "GET",
-        path: `/api/builds/${encodeURIComponent(jobId)}`,
+        // Only new log lines: re-sending the whole build log every poll is
+        // load on exactly the saturated runner that is failing to answer.
+        path: since && since > 0 ? `${pathname}?since=${Math.floor(since)}` : pathname,
+        signPath: pathname,
         signBody: jobId,
+        maxAttempts: 2,
+        timeoutMs: Math.min(this.timeoutMs, 8000),
       });
     } catch (err: any) {
       if (err?.name === "AbortError") {
-        throw new TimeoutError(`Status check timed out after ${this.timeoutMs}ms`);
+        throw new TimeoutError(`Status check timed out after ${Math.min(this.timeoutMs, 8000)}ms`);
       }
-      throw new RunnerDriverError(`Status check error: ${err?.message}`, "STATUS_CHECK_FAILED", "webhook");
+      throw new RunnerDriverError(`Status check error: ${describeFetchError(err)}`, "STATUS_CHECK_FAILED", "webhook");
     }
 
     if (!response.ok) {
@@ -713,7 +738,7 @@ export class WebhookRunnerDriver implements RunnerDriver {
       completedAt: data.completedAt,
       errorMessage: data.errorMessage || data.error,
       logs: data.logs,
-      metadata: { ...(data.metadata || {}), ...(data.lastProgressAt ? { lastProgressAt: data.lastProgressAt } : {}), ...(data.simulated !== undefined ? { simulated: Boolean(data.simulated) } : {}) },
+      metadata: { ...(data.metadata || {}), ...(data.lastProgressAt ? { lastProgressAt: data.lastProgressAt } : {}), ...(typeof data.totalLogs === "number" ? { totalLogs: data.totalLogs } : {}), ...(data.simulated !== undefined ? { simulated: Boolean(data.simulated) } : {}) },
     };
   }
 

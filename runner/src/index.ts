@@ -95,6 +95,8 @@ export interface JobState {
   startedAt: string;
   /** Last log/progress time; exposed so the control plane can tell building from hung. */
   lastProgressAt?: string;
+  /** Log lines dropped from the ring buffer; totalLogs = logLinesDropped + logs.length. */
+  logLinesDropped?: number;
   completedAt?: string;
   error?: string;
   exitCode?: number;
@@ -273,6 +275,11 @@ export function sanitizeProxyLocation(location: string, targetPort: number): str
 
 /** Persisted job logs are capped so the synchronous disk save stays small and fast. */
 export const MAX_PERSISTED_LOG_LINES = 1000;
+/** In-memory job logs are a ring buffer: an unbounded log (verbose Next build)
+ *  makes every status poll stringify megabytes on a saturated micro host,
+ *  which is how status polling starts failing with fetch errors mid-build. */
+export const MAX_JOB_LOG_LINES = 5000;
+export const MAX_LOG_LINE_CHARS = 4000;
 
 export class RequestBodyError extends Error {
   constructor(
@@ -701,7 +708,8 @@ export class RunnerDaemon {
         return;
       }
 
-      this.handleGetBuild(jobId, res);
+      const sinceRaw = Number(url.searchParams.get("since"));
+      this.handleGetBuild(jobId, res, Number.isFinite(sinceRaw) && sinceRaw > 0 ? Math.floor(sinceRaw) : 0);
       return;
     }
 
@@ -1148,7 +1156,12 @@ export class RunnerDaemon {
     let logCounter = 0;
     let lastSaveAt = 0;
     const log = (msg: string) => {
-      job.logs.push(msg);
+      job.logs.push(msg.length > MAX_LOG_LINE_CHARS ? `${msg.slice(0, MAX_LOG_LINE_CHARS)}…[truncated]` : msg);
+      if (job.logs.length > MAX_JOB_LOG_LINES) {
+        const dropped = job.logs.length - MAX_JOB_LOG_LINES;
+        job.logs.splice(0, dropped);
+        job.logLinesDropped = (job.logLinesDropped ?? 0) + dropped;
+      }
       job.lastProgressAt = new Date().toISOString();
       logCounter++;
       // At most one synchronous save per 2 s (or 200 lines): persistence is a
@@ -1244,7 +1257,7 @@ export class RunnerDaemon {
     }
   }
 
-  private handleGetBuild(jobId: string, res: http.ServerResponse): void {
+  private handleGetBuild(jobId: string, res: http.ServerResponse, sinceLogCount = 0): void {
     const job = this.jobs.get(jobId) || this.loadJobFromDisk(jobId);
     if (!job) {
       res.writeHead(404, { "Content-Type": "application/json" });
@@ -1268,7 +1281,9 @@ export class RunnerDaemon {
         exitCode: job.exitCode,
         simulated: Boolean(job.simulated),
         metadata: { simulated: Boolean(job.simulated), ...(job.containerPort ? { containerPort: job.containerPort } : {}), ...(job.strategy ? { strategy: job.strategy } : {}), ...(job.stack ? { stack: job.stack } : {}) },
-        logs: job.logs,
+        // Only lines after the caller's offset; totalLogs lets it advance.
+        totalLogs: (job.logLinesDropped ?? 0) + job.logs.length,
+        logs: job.logs.slice(Math.max(0, sinceLogCount - (job.logLinesDropped ?? 0))),
       })
     );
   }
