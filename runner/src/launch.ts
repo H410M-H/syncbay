@@ -186,6 +186,14 @@ export class Semaphore {
     return this.waiters.length;
   }
 
+  public get activeCount(): number {
+    return this.active;
+  }
+
+  public get limitValue(): number {
+    return this.limit;
+  }
+
   public async run<T>(task: () => Promise<T>, onWait?: (ahead: number) => void): Promise<T> {
     if (this.active >= this.limit) {
       onWait?.(this.waiters.length + 1);

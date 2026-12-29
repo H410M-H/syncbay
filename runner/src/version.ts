@@ -18,5 +18,8 @@
  *        strategy + stack exposed in GET /api/builds/:id metadata
  * 1.8.0  runner-mediated database operations: POST /api/databases/:id/{query,restore}
  *        for Query Studio / seed / restore on loopback-published managed databases (PR #107)
+ * 1.9.0  small-host build caps: BuildKit builder memory/swap/CPU/max-parallelism caps with
+ *        fingerprint drift recreate, micro heap validated to 384-512 MB with thread caps on
+ *        install/build/prune, /health resources (RAM/swap/heap/concurrency/builder limits)
  */
-export const RUNNER_VERSION = "1.8.0";
+export const RUNNER_VERSION = "1.9.0";

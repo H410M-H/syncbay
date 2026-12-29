@@ -95,6 +95,30 @@ export interface RunnerHealth {
   update?: { result: string; checkedAt: string; commit?: string; message?: string } | null;
   /** Allowlisted tunnel state from /health (driver + status enum only; no endpoints/hosts). */
   tunnel?: { driver: string; status: string };
+  /** Host resources from /health (runner >= 1.9.0): RAM/swap, heap cap, build concurrency, builder limits. */
+  resources?: RunnerResources;
+}
+
+export interface RunnerResources {
+  ramTotalMb: number;
+  ramFreeMb: number;
+  ramUsedMb: number;
+  swapTotalMb: number | null;
+  swapFreeMb: number | null;
+  swapUsedMb: number | null;
+  cpus: number;
+  load1: number;
+  heapCapMb: number;
+  concurrency: { limit: number; active: number; waiting: number };
+  builder: {
+    name: string;
+    capsEnabled: boolean;
+    memoryMb: number | null;
+    memorySwapMb: number | null;
+    cpuLimit: number | null;
+    maxParallelism: number | null;
+    fingerprint: string | null;
+  };
 }
 
 const TUNNEL_STATUSES = new Set(["RUNNING", "RECONNECTING", "DEGRADED", "STARTING", "STOPPED", "ERROR"]);
@@ -106,8 +130,41 @@ function parseTunnel(value: unknown): RunnerHealth["tunnel"] {
   return { driver: typeof t.driver === "string" ? t.driver.slice(0, 32) : "unknown", status: t.status };
 }
 
+/** Allowlisted numeric resource snapshot from /health; anything malformed is dropped. */
+function parseResources(value: unknown): RunnerResources | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const r = value as Record<string, unknown>;
+  const num = (v: unknown): number | null =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : null;
+  const req = (v: unknown): number => num(v) ?? 0;
+  const concurrency = (r.concurrency && typeof r.concurrency === "object" ? r.concurrency : {}) as Record<string, unknown>;
+  const builder = (r.builder && typeof r.builder === "object" ? r.builder : {}) as Record<string, unknown>;
+  if (num(r.ramTotalMb) === null) return undefined;
+  return {
+    ramTotalMb: req(r.ramTotalMb),
+    ramFreeMb: req(r.ramFreeMb),
+    ramUsedMb: req(r.ramUsedMb),
+    swapTotalMb: num(r.swapTotalMb),
+    swapFreeMb: num(r.swapFreeMb),
+    swapUsedMb: num(r.swapUsedMb),
+    cpus: req(r.cpus),
+    load1: req(r.load1),
+    heapCapMb: req(r.heapCapMb),
+    concurrency: { limit: req(concurrency.limit), active: req(concurrency.active), waiting: req(concurrency.waiting) },
+    builder: {
+      name: typeof builder.name === "string" ? builder.name.slice(0, 64) : "syncbay-builder",
+      capsEnabled: builder.capsEnabled === true,
+      memoryMb: num(builder.memoryMb),
+      memorySwapMb: num(builder.memorySwapMb),
+      cpuLimit: num(builder.cpuLimit),
+      maxParallelism: num(builder.maxParallelism),
+      fingerprint: typeof builder.fingerprint === "string" ? builder.fingerprint.slice(0, 32) : null,
+    },
+  };
+}
+
 /** Oldest runner release this control plane is written for (see runner/src/version.ts). */
-export const MIN_RUNNER_VERSION = "1.8.0";
+export const MIN_RUNNER_VERSION = "1.9.0";
 
 /** Compares dotted versions ("1.3.0" < "1.4.0"); a missing version counts as older. */
 export function isRunnerOutdated(version: string | null | undefined, min = MIN_RUNNER_VERSION): boolean {
@@ -469,6 +526,7 @@ export async function checkRunnerHealth(): Promise<RunnerHealth> {
       outdated: isRunnerOutdated(version),
       update: parseUpdate(body.update),
       tunnel: parseTunnel(body.tunnel),
+      resources: parseResources(body.resources),
       ...meta,
     };
   } catch (err) {
