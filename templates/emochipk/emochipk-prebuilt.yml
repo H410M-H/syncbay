@@ -1,0 +1,91 @@
+name: emochipk-prebuilt-image
+
+# Workaround for MSNS-DEV/emochipk write access: build the public emochipk
+# repo from the Syncbay repo and publish a digest-pinned image to GHCR.
+# Deploy the printed ghcr.io/h410m-h/emochipk@sha256:<digest> reference via
+# Syncbay's prebuilt-image source type. No secrets beyond GITHUB_TOKEN.
+on:
+  workflow_dispatch:
+    inputs:
+      emochipk_ref:
+        description: "Exact MSNS-DEV/emochipk commit SHA to build"
+        required: true
+        default: "50d3fb8e6b2659bac95bc77f63ca52ddfe5b1c97"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/emochipk-prebuilt.yml"
+      - "templates/emochipk/**"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: emochipk-prebuilt
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EMOCHIPK_REF: ${{ github.event.inputs.emochipk_ref || '50d3fb8e6b2659bac95bc77f63ca52ddfe5b1c97' }}
+      IMAGE: ghcr.io/h410m-h/emochipk
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+      image: ${{ env.IMAGE }}
+    steps:
+      - name: Checkout Syncbay (Dockerfile template)
+        uses: actions/checkout@v4
+        with:
+          path: syncbay
+          persist-credentials: false
+
+      - name: Checkout emochipk at exact commit
+        uses: actions/checkout@v4
+        with:
+          repository: MSNS-DEV/emochipk
+          ref: ${{ env.EMOCHIPK_REF }}
+          path: emochipk
+          persist-credentials: false
+
+      - name: Verify exact emochipk commit
+        run: |
+          actual="$(git -C emochipk rev-parse HEAD)"
+          echo "emochipk HEAD: $actual"
+          test "$actual" = "$EMOCHIPK_REF"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: emochipk
+          file: syncbay/templates/emochipk/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.EMOCHIPK_REF }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/MSNS-DEV/emochipk
+            org.opencontainers.image.revision=${{ env.EMOCHIPK_REF }}
+          cache-from: type=gha,scope=emochipk
+          cache-to: type=gha,scope=emochipk,mode=max
+
+      - name: Print deploy digest
+        run: |
+          echo "Deploy image: ${IMAGE}@${{ steps.push.outputs.digest }}"
+          echo "Source commit: ${EMOCHIPK_REF}"
+          {
+            echo "## Emochipk prebuilt image"
+            echo ""
+            echo "- Deploy image: \`${IMAGE}@${{ steps.push.outputs.digest }}\`"
+            echo "- Source: MSNS-DEV/emochipk@${EMOCHIPK_REF}"
+            echo "- Platform: linux/amd64"
+          } >> "$GITHUB_STEP_SUMMARY"
