@@ -22,4 +22,4 @@
  *        fingerprint drift recreate, micro heap validated to 384-512 MB with thread caps on
  *        install/build/prune, /health resources (RAM/swap/heap/concurrency/builder limits)
  */
-export const RUNNER_VERSION = "1.9.0";
+export const RUNNER_VERSION = "1.10.0";

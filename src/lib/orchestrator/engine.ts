@@ -28,6 +28,7 @@ import { runnerFallbackLocalEnabled } from "@/lib/orchestrator/runner-config";
 import { coerceInstanceType, isTierGrandfathered, tierEnforcementMode } from "@/lib/tiers";
 import { deployPollBudgetMs, markJobDispatched, recordJobProgress, releaseOrchestratorLease, renewOrchestratorLease } from "@/lib/orchestrator/job-queue";
 import { redactSecrets } from "@/lib/telemetry/redact";
+import { presignTarballDownload, deleteTarballObject } from "@/lib/prebuilt-tarball";
 
 export interface TriggerOptions {
   serviceId: string;
@@ -289,12 +290,18 @@ export async function executeDeployment(
       log(line, stream);
     };
 
+    let prebuiltTarball: BuildDispatchParams["prebuiltTarball"];
+    if (service?.sourceType === "prebuilt-tarball") {
+      if (!service.artifactKey || !service.artifactSha256 || !service.artifactSizeBytes) throw new Error("Prebuilt tarball service has no uploaded artifact; request a tarball upload first");
+      const meta = { sizeBytes: service.artifactSizeBytes, checksumSha256: service.artifactSha256, commitSha: service.artifactCommitSha || "", nodeMajor: service.artifactNodeMajor || 22, arch: service.artifactArch || "amd64" };
+      prebuiltTarball = { url: await presignTarballDownload(serviceId, service.artifactKey, meta), sha256: meta.checksumSha256, sizeBytes: meta.sizeBytes, commitSha: meta.commitSha, nodeMajor: meta.nodeMajor, arch: meta.arch };
+    }
     const dispatchParams: BuildDispatchParams = {
       deploymentId,
       buildId,
       serviceId,
       serviceName,
-      repoUrl: service?.sourceType === "prebuilt-image" ? undefined : resolvedRepoUrl,
+      repoUrl: service?.sourceType === "prebuilt-image" || service?.sourceType === "prebuilt-tarball" ? undefined : resolvedRepoUrl,
       branch: service?.branch || undefined,
       commitSha: options.commitSha,
       commitMessage: message,
@@ -303,6 +310,7 @@ export async function executeDeployment(
       startCommand: service?.startCommand || undefined,
       dockerfile: service?.sourceType === "prebuilt-image" ? undefined : undefined,
       prebuiltImage: service?.sourceType === "prebuilt-image" ? service?.dockerImage || undefined : undefined,
+      prebuiltTarball,
       port: service?.port || 3000,
       targetPort: service?.port || 3000,
       healthCheckPath: service?.healthCheckUrl || undefined,
@@ -620,6 +628,11 @@ export async function executeDeployment(
     });
     await requestTunnelReload(`deploy:${deploymentId}:active`); // no-op unless a tunnel is configured; never throws
 
+    if (service?.sourceType === "prebuilt-tarball" && service.artifactKey) {
+      const del = await deleteTarballObject(serviceId, service.artifactKey);
+      if (del.ok) await db.service.update({ where: { id: serviceId }, data: { artifactKey: null } }).catch(() => null);
+      log(`[tarball] artifact delete after ACTIVE: ${del.ok ? "ok" : del.error}`, "system");
+    }
     log(`[syncbay] Deployment ${deploymentId} is ACTIVE and serving traffic 🚀`, "system");
 
     return { status: "ACTIVE", url: `https://${defaultUrl}`, port: targetPort, containerId };

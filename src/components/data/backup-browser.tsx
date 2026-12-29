@@ -5,7 +5,7 @@
  * Queries data.listBackups, shows a table with a Restore button (OWNER/ADMIN only).
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { trpc } from "@/lib/trpc-client";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToasts, ToastStack } from "@/components/ui/toast";
@@ -27,6 +27,28 @@ export function BackupBrowser({ serviceId, serviceName, canRestore }: Props) {
   const { toasts, push, dismiss } = useToasts();
   const [pendingKey, setPendingKey] = useState<string | null>(null);
 
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const createUpload = trpc.data.createRestoreUpload.useMutation();
+  async function uploadDump(file: File) {
+    setUploading(true);
+    try {
+      const buf = await file.arrayBuffer();
+      const digest = await crypto.subtle.digest("SHA-256", buf);
+      const checksumSha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+      const up = await createUpload.mutateAsync({ serviceId, sizeBytes: file.size, checksumSha256 });
+      const res = await fetch(up.uploadUrl, { method: "PUT", headers: up.requiredHeaders, body: buf });
+      if (!res.ok) throw new Error(`Upload failed (HTTP ${res.status})`);
+      setPendingKey(up.backupKey);
+      push("info", "Dump uploaded. Confirm restore to apply it.");
+    } catch (err) { push("error", errorText(err)); } finally { setUploading(false); }
+  }
+  const uploadControl = canRestore ? (
+    <>
+      <input ref={fileRef} type="file" accept=".sql.gz,application/gzip" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadDump(f); e.target.value = ""; }} />
+      <button type="button" className="btn btn-sm" disabled={uploading} onClick={() => fileRef.current?.click()}>{uploading ? "Uploading…" : "Upload dump & restore"}</button>
+    </>
+  ) : null;
   const restore = trpc.data.restoreBackup.useMutation({
     onSuccess: (res) => {
       push("info", res.message);
@@ -71,15 +93,19 @@ export function BackupBrowser({ serviceId, serviceName, canRestore }: Props) {
 
   if (data.backups.length === 0) {
     return (
+      <>
       <div className={`card ${styles.resource}`}>
         <div className={styles.resourceHead}>
           <p className={styles.resourceName}>
             <span aria-hidden="true">💾</span> {serviceName}
           </p>
         </div>
-        <p className={styles.muted}>No backups yet for {serviceName}.</p>
+        <p className={styles.muted}>No backups yet for {serviceName}. Upload a .sql.gz dump to restore it (empty target only).</p>
+        {uploadControl}
       </div>
-    );
+      <ConfirmDialog open={pendingKey !== null} title="Restore uploaded dump?" description={<p style={{ margin: 0 }}>Restoring will overwrite the current database contents of <strong>{serviceName}</strong>. Logged; cannot be automatically undone.</p>} confirmLabel="Request restore" danger busy={restore.isPending} error={restore.error ? errorText(restore.error) : null} onConfirm={() => { if (pendingKey) restore.mutate({ serviceId, backupKey: pendingKey }); }} onCancel={() => { if (!restore.isPending) setPendingKey(null); }} />
+      <ToastStack toasts={toasts} onDismiss={dismiss} />
+    </>);
   }
 
   return (
@@ -89,7 +115,7 @@ export function BackupBrowser({ serviceId, serviceName, canRestore }: Props) {
           <p className={styles.resourceName}>
             <span aria-hidden="true">💾</span> {serviceName}
           </p>
-          <span className={styles.muted}>{data.backups.length} backup{data.backups.length === 1 ? "" : "s"}</span>
+          <span className={styles.muted}>{data.backups.length} backup{data.backups.length === 1 ? "" : "s"}</span>{uploadControl}
         </div>
         <div className={styles.tableScroll}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8125rem" }}>
