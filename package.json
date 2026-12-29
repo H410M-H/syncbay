@@ -79,7 +79,8 @@
     "test:key-rotation": "node node_modules/tsx/dist/cli.mjs tests/verify-key-rotation.ts",
     "test:volume-usage": "node node_modules/tsx/dist/cli.mjs tests/verify-volume-usage.ts",
     "test:runner-update-path": "node node_modules/tsx/dist/cli.mjs tests/verify-runner-update-path.ts",
-    "test:staff-csv": "node node_modules/tsx/dist/cli.mjs tests/verify-staff-csv-exports.ts"
+    "test:staff-csv": "node node_modules/tsx/dist/cli.mjs tests/verify-staff-csv-exports.ts",
+    "test:runner-polling": "node node_modules/tsx/dist/cli.mjs tests/verify-runner-status-polling.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"
