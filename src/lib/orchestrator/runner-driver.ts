@@ -356,6 +356,67 @@ export function computeBackoffDelay(
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Status-poll timing, aligned with the engine's 15 s lease-renew cadence and the
+ * 90 s orchestrator lease: one poll is at most 2 attempts x 5 s (body included,
+ * see boundResponseBody) + one jittered backoff, so a poll can never starve the
+ * lease renewal that shares its loop.
+ */
+export const STATUS_POLL_TIMEOUT_MS = 5000;
+export const STATUS_POLL_MAX_ATTEMPTS = 2;
+
+/** Engine-level delay before the next status poll after `consecutiveErrors` failures: 1 s, 2 s, 4 s ... capped at 15 s, equal-jittered so resumes spread out instead of hammering a saturated runner every second. */
+export function pollBackoffDelay(consecutiveErrors: number, random: () => number = Math.random): number {
+  return computeBackoffDelay(Math.max(0, consecutiveErrors - 1), 1000, 15_000, random);
+}
+
+/**
+ * Poll failures that retrying cannot fix (bad HMAC, unknown job, malformed
+ * request): the engine must fail fast instead of polling a terminal error
+ * until the poll budget / stuck timeout. Transient gateway/tunnel/network
+ * errors are NOT terminal.
+ */
+export function isTerminalPollError(err: any): boolean {
+  if (!err) return false;
+  if (err instanceof AuthenticationError || err.code === "AUTHENTICATION_ERROR") return true;
+  const m = /\(HTTP (400|401|403|404|410|422)\)/.exec(String(err.message || ""));
+  return Boolean(m);
+}
+
+/**
+ * Bounds response-body reads by the same deadline as the fetch itself. The
+ * abort timer used to be cleared as soon as headers arrived, so a runner that
+ * sent headers then stalled the body hung the poll (and its heartbeat/lease
+ * renewal) indefinitely. Wrapping the body readers races them against the
+ * deadline and aborts the underlying request when it passes.
+ */
+export function boundResponseBody<T extends Response>(response: T, controller: AbortController, deadlineAt: number): T {
+  const remaining = Math.max(0, deadlineAt - Date.now());
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      const err = new Error("response body timed out");
+      err.name = "AbortError";
+      reject(err);
+    }, remaining);
+    (timer as any)?.unref?.();
+  });
+  deadline.catch(() => undefined); // a body nobody reads must not reject unhandled
+  for (const method of ["text", "json", "arrayBuffer", "blob"] as const) {
+    const original = (response as any)[method];
+    if (typeof original !== "function") continue;
+    (response as any)[method] = async (...args: any[]) => {
+      try {
+        return await Promise.race([original.apply(response, args), deadline]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+  }
+  return response;
+}
+
 // Cloudflare tunnel errors (520-530) and gateway errors (408, 429, 502, 503, 504)
 // are transient while a tunnel connection or worker is being allocated.
 const TRANSIENT_STATUS_CODES = new Set([408, 429, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530]);
@@ -583,6 +644,7 @@ export class WebhookRunnerDriver implements RunnerDriver {
       const isLastAttempt = attempt === maxAttempts - 1;
       const { headers } = signRequest(this.webhookSecret, spec.method, spec.signPath ?? spec.path, signBody);
       const controller = new AbortController();
+      const deadlineAt = Date.now() + timeoutMs;
       const timeout = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const response = await this.fetchFn(`${this.runnerUrl}${spec.path}`, {
@@ -591,6 +653,8 @@ export class WebhookRunnerDriver implements RunnerDriver {
           body: spec.method === "POST" ? spec.body : undefined,
           signal: controller.signal,
         });
+        // The deadline covers the body too, not just the headers.
+        boundResponseBody(response, controller, deadlineAt);
         if (!TRANSIENT_STATUS_CODES.has(response.status) || isLastAttempt) {
           return response;
         }
@@ -706,12 +770,12 @@ export class WebhookRunnerDriver implements RunnerDriver {
         path: since && since > 0 ? `${pathname}?since=${Math.floor(since)}` : pathname,
         signPath: pathname,
         signBody: jobId,
-        maxAttempts: 2,
-        timeoutMs: Math.min(this.timeoutMs, 8000),
+        maxAttempts: STATUS_POLL_MAX_ATTEMPTS,
+        timeoutMs: Math.min(this.timeoutMs, STATUS_POLL_TIMEOUT_MS),
       });
     } catch (err: any) {
       if (err?.name === "AbortError") {
-        throw new TimeoutError(`Status check timed out after ${Math.min(this.timeoutMs, 8000)}ms`);
+        throw new TimeoutError(`Status check timed out after ${Math.min(this.timeoutMs, STATUS_POLL_TIMEOUT_MS)}ms`);
       }
       throw new RunnerDriverError(`Status check error: ${describeFetchError(err)}`, "STATUS_CHECK_FAILED", "webhook");
     }

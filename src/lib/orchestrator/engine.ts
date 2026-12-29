@@ -17,6 +17,8 @@ import {
   getRunnerDriver,
   RunnerDriverFactory,
   AuthenticationError,
+  isTerminalPollError,
+  pollBackoffDelay,
   type BuildDispatchParams,
   type BuildDispatchResult,
   type BuildStatusResult,
@@ -362,15 +364,28 @@ export async function executeDeployment(
       let lastLogCount = 0;
       // Resumed by the recovery sweep: the runner returns its whole log again, and the lines relayed
       // before the hand-off are already stored. Skip each of those once (stored lines are redacted).
+      // Bounded: only the newest 2000 stored lines can still be in the runner's
+      // ring buffer, so dedupe state (and this query) stays capped however
+      // chatty the build was; entries are deleted as they are consumed.
       const relayed = new Map<string, number>();
       if (options.resume) {
-        const rows = await db.deploymentLog.findMany({ where: { deploymentId }, select: { line: true } }).catch(() => [] as Array<{ line: string }>);
+        const rows = await db.deploymentLog
+          .findMany({ where: { deploymentId }, orderBy: { ts: "desc" }, take: 2000, select: { line: true } })
+          .catch(() => [] as Array<{ line: string }>);
         for (const r of rows) relayed.set(r.line, (relayed.get(r.line) ?? 0) + 1);
       }
       let consecutivePollErrors = 0;
       let lastSeenStatus: string = finalStatus;
+      // Poll health, distinct from build progress: a bare successful poll must
+      // not reset the stuck clock (recordJobProgress is only for real runner
+      // output / advancing runner lastProgressAt), but it does drive the
+      // error backoff reset and tells a hand-off apart from a dead runner.
+      let lastPollOkAt = 0;
+      let lastRunnerProgressAt = "";
+      let lastProgressRecordAt = 0;
+      let nextPollDelayMs = 1000;
       while (Date.now() - pollStart < timeoutMs) {
-        await new Promise((r) => setTimeout(r, 1000));
+        await new Promise((r) => setTimeout(r, Math.min(nextPollDelayMs, Math.max(0, timeoutMs - (Date.now() - pollStart)))));
         if (Date.now() - lastRenew > 15000) {
           lastRenew = Date.now();
           await renewOrchestratorLease(deploymentId);
@@ -387,7 +402,15 @@ export async function executeDeployment(
         try {
           check = await driver.checkStatus(dispatchRes.jobId, { sinceLogCount: lastLogCount });
           consecutivePollErrors = 0;
+          lastPollOkAt = Date.now();
+          nextPollDelayMs = 1000;
         } catch (pollErr: any) {
+          // Terminal poll errors (auth rejected, job unknown) cannot heal by
+          // retrying: fail fast instead of polling until budget/stuck timeout.
+          if (isTerminalPollError(pollErr)) {
+            log(`[runner:error] Status polling failed terminally: ${pollErr.message}`, "stderr");
+            throw pollErr;
+          }
           // A status endpoint that stops answering mid-build (heavy build
           // saturating the small runner host: fetch failed / resets) does not
           // mean the build failed — the runner may still finish it. Failing
@@ -398,8 +421,13 @@ export async function executeDeployment(
           // Polling-error lines are cycle lines in recovery.ts, so they do
           // not reset that clock. Log throttled to avoid flooding the log.
           consecutivePollErrors += 1;
+          // Back off with jitter (1 s -> 15 s cap): a fixed 1 s retry against
+          // a saturated/unreachable runner is load on exactly the host that
+          // is failing to answer, and synchronises every resumed deployment.
+          nextPollDelayMs = pollBackoffDelay(consecutivePollErrors);
           if (consecutivePollErrors === 1 || consecutivePollErrors % 10 === 0) {
-            log(`[runner:warn] Status polling error (${consecutivePollErrors} consecutive): ${pollErr.message}. Retrying until poll budget ends...`, "system");
+            const sinceOk = lastPollOkAt ? `, last successful poll ${Math.round((Date.now() - lastPollOkAt) / 1000)}s ago` : "";
+            log(`[runner:warn] Status polling error (${consecutivePollErrors} consecutive${sinceOk}): ${pollErr.message}. Retrying in ${nextPollDelayMs}ms until poll budget ends...`, "system");
           }
           continue;
         }
@@ -414,23 +442,43 @@ export async function executeDeployment(
         // return only lines after `sinceLogCount` plus `totalLogs` (the full
         // log re-sent every second is itself load on a saturated runner);
         // other drivers return the whole log, relayed from lastLogCount.
-        if (check.logs && Array.isArray(check.logs) && check.logs.length > 0) {
+        {
           const totalLogs = typeof check.metadata?.totalLogs === "number" ? check.metadata.totalLogs : undefined;
-          const start = totalLogs === undefined ? lastLogCount : 0;
-          let relayedAny = false;
-          for (let i = start; i < check.logs.length; i++) {
-            const key = redactSecrets(check.logs[i]);
-            const seen = relayed.get(key);
-            if (seen) {
-              relayed.set(key, seen - 1);
-              continue;
+          // Resume offset: if the runner's total went backwards (job
+          // recreated / ring buffer reset), our offset points past its end
+          // and every later poll would ask for lines that never come.
+          // Realign to the runner's total so new lines flow again.
+          if (totalLogs !== undefined && totalLogs < lastLogCount) lastLogCount = totalLogs;
+          if (check.logs && Array.isArray(check.logs) && check.logs.length > 0) {
+            const start = totalLogs === undefined ? lastLogCount : 0;
+            let relayedAny = false;
+            for (let i = start; i < check.logs.length; i++) {
+              const key = redactSecrets(check.logs[i]);
+              const seen = relayed.get(key);
+              if (seen) {
+                if (seen === 1) relayed.delete(key);
+                else relayed.set(key, seen - 1);
+                continue;
+              }
+              dispatchOnLog(check.logs[i]);
+              relayedAny = true;
             }
-            dispatchOnLog(check.logs[i]);
-            relayedAny = true;
+            if (relayedAny) { lastProgressRecordAt = Date.now(); await recordJobProgress(deploymentId); }
           }
-          const newCount = totalLogs ?? check.logs.length;
+          // Advance the offset even when this poll returned no new lines
+          // (all deduped, or offset was past the end), or it never moves.
+          const newCount = totalLogs ?? (Array.isArray(check.logs) ? check.logs.length : lastLogCount);
           if (newCount > lastLogCount) lastLogCount = newCount;
-          if (relayedAny) await recordJobProgress(deploymentId);
+          // Runner-reported progress (its last log/progress timestamp)
+          // advancing is real heartbeat progress even between log flushes;
+          // the first sighting on a resume is not (it may be hours old and
+          // must not reset the stuck clock).
+          const runnerProgressAt = typeof check.metadata?.lastProgressAt === "string" ? check.metadata.lastProgressAt : "";
+          if (runnerProgressAt && lastRunnerProgressAt && runnerProgressAt > lastRunnerProgressAt && Date.now() - lastProgressRecordAt > 15_000) {
+            lastProgressRecordAt = Date.now();
+            await recordJobProgress(deploymentId);
+          }
+          if (runnerProgressAt) lastRunnerProgressAt = runnerProgressAt;
         }
         if (check.status !== lastSeenStatus) {
           lastSeenStatus = check.status;

@@ -6,7 +6,7 @@
  * Every call gets a fresh `X-Syncbay-Nonce`, which the runner accepts only once.
  */
 
-import { resolveRunnerSecret, signRequest } from "@/lib/orchestrator/runner-driver";
+import { boundResponseBody, resolveRunnerSecret, signRequest } from "@/lib/orchestrator/runner-driver";
 
 export function getRunnerBaseUrl(): string | null {
   const raw = process.env.RUNNER_URL?.trim();
@@ -38,11 +38,12 @@ export async function runnerFetch(
   const { headers: signedHeaders } = signRequest(init.secret ?? resolveRunnerSecret(), method, barePath, bodyStr ?? requestTarget);
 
   const controller = new AbortController();
+  const deadlineAt = init.timeoutMs ? Date.now() + init.timeoutMs : 0;
   const timer = init.timeoutMs ? setTimeout(() => controller.abort(), init.timeoutMs) : null;
   init.signal?.addEventListener("abort", () => controller.abort(), { once: true });
 
   try {
-    return await fetch(`${base}${requestTarget}`, {
+    const response = await fetch(`${base}${requestTarget}`, {
       method,
       headers: {
         "Content-Type": "application/json",
@@ -52,8 +53,12 @@ export async function runnerFetch(
       signal: controller.signal,
       cache: "no-store",
     });
+    // Streaming callers pass no timeout and keep the raw stream; timed
+    // callers get the same deadline on the body as on the headers, so a
+    // stalled body cannot hang a restore/query past its timeout.
+    if (init.timeoutMs) boundResponseBody(response, controller, deadlineAt);
+    return response;
   } finally {
-    // Streaming callers pass no timeout, so the timer only bounds request/response calls.
     if (timer) clearTimeout(timer);
   }
 }

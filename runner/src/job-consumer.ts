@@ -55,6 +55,48 @@ interface ClaimedJob {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Equal-jitter exponential backoff: base*2^attempt capped, random in [delay/2, delay]. */
+export function consumerBackoffDelay(attempt: number, baseMs = 1000, capMs = 15_000, random: () => number = Math.random): number {
+  const exp = Math.min(capMs, baseMs * 2 ** Math.max(0, attempt));
+  return Math.round(exp / 2 + random() * (exp / 2));
+}
+
+/** Claim/report failures retrying cannot fix (bad HMAC / unknown runner). */
+export function isTerminalConsumerStatus(status: number): boolean {
+  return status === 400 || status === 401 || status === 403 || status === 404 || status === 422;
+}
+
+/** Max log lines per events report, so one flush is a bounded payload. */
+export const MAX_REPORT_LOG_LINES = 500;
+
+/** Races body readers against the request deadline (headers alone are not enough). */
+function boundConsumerBody<T extends Response>(response: T, controller: AbortController, deadlineAt: number): T {
+  const remaining = Math.max(0, deadlineAt - Date.now());
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      const err = new Error("response body timed out");
+      err.name = "AbortError";
+      reject(err);
+    }, remaining);
+    (timer as any)?.unref?.();
+  });
+  deadline.catch(() => undefined);
+  for (const method of ["text", "json", "arrayBuffer", "blob"] as const) {
+    const original = (response as any)[method];
+    if (typeof original !== "function") continue;
+    (response as any)[method] = async (...args: any[]) => {
+      try {
+        return await Promise.race([original.apply(response, args), deadline]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+  }
+  return response;
+}
+
 export class JobPullConsumer {
   public readonly runnerId: string;
   private readonly apiUrl: string;
@@ -66,6 +108,18 @@ export class JobPullConsumer {
   private readonly fetchFn: typeof fetch;
   private running = false;
   private loop: Promise<void> | null = null;
+  private lastPollOkAtValue = 0;
+  private terminalErrorValue: string | null = null;
+
+  /** Last time a claim poll succeeded (job or 204); 0 if never. */
+  public get lastPollOkAt(): number {
+    return this.lastPollOkAtValue;
+  }
+
+  /** Set when the consumer stopped itself on a terminal (auth/config) error. */
+  public get terminalError(): string | null {
+    return this.terminalErrorValue;
+  }
 
   constructor(opts: JobPullConsumerOptions) {
     this.apiUrl = opts.apiUrl.replace(/\/+$/, "");
@@ -83,14 +137,29 @@ export class JobPullConsumer {
     this.running = true;
     console.log(`[runner-pull] Consumer ${this.runnerId} polling ${this.apiUrl} every ${this.pollIntervalMs}ms`);
     this.loop = (async () => {
+      let consecutiveFailures = 0;
       while (this.running) {
         let worked = false;
         try {
           worked = await this.tick();
+          consecutiveFailures = 0;
         } catch (err: any) {
+          if (err?.terminal) {
+            // Auth/config errors cannot heal by retrying: stop instead of
+            // hammering the control plane every poll interval forever.
+            this.terminalErrorValue = String(err.message || err);
+            console.error(`[runner-pull] Terminal claim error, stopping consumer: ${this.terminalErrorValue}`);
+            this.running = false;
+            break;
+          }
+          consecutiveFailures += 1;
           console.warn(`[runner-pull] ${err?.message || err}`);
         }
-        if (!worked && this.running) await sleep(this.pollIntervalMs);
+        if (!worked && this.running) {
+          // Back off with jitter on failures; idle polling stays at the
+          // configured interval so new work is picked up promptly.
+          await sleep(consecutiveFailures ? consumerBackoffDelay(consecutiveFailures - 1, this.pollIntervalMs) : this.pollIntervalMs);
+        }
       }
     })();
   }
@@ -120,43 +189,70 @@ export class JobPullConsumer {
     const ts = Date.now().toString();
     const nonce = crypto.randomBytes(16).toString("hex");
     const sig = crypto.createHmac("sha256", this.secret).update(`${ts}.${nonce}.POST.${signedPath}.${body}`).digest("hex");
-    return this.fetchFn(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Syncbay-Signature": `sha256=${sig}`,
-        "X-Syncbay-Timestamp": ts,
-        "X-Syncbay-Nonce": nonce,
-      },
-      body,
-      signal: AbortSignal.timeout(15000),
-    });
+    // Timeout aligned with the heartbeat/lease: a heartbeat report is due
+    // every heartbeatMs (15 s) against a 60 s runner lease, so one request
+    // (headers AND body) must finish well inside that — 3 report attempts
+    // plus jittered backoff stay under the lease. The old flat 15 s equalled
+    // the heartbeat interval and did not cover the body at all.
+    const timeoutMs = Math.min(10_000, Math.max(1000, this.heartbeatMs - 5000));
+    const controller = new AbortController();
+    const deadlineAt = Date.now() + timeoutMs;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await this.fetchFn(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Syncbay-Signature": `sha256=${sig}`,
+          "X-Syncbay-Timestamp": ts,
+          "X-Syncbay-Nonce": nonce,
+        },
+        body,
+        signal: controller.signal,
+      });
+      return boundConsumerBody(response, controller, deadlineAt);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async claim(): Promise<ClaimedJob | null> {
     const res = await this.post("/api/v1/runner/jobs/claim", { runnerId: this.runnerId });
-    if (res.status === 204) return null;
-    if (!res.ok) throw new Error(`claim failed (HTTP ${res.status})`);
+    if (res.status === 204) {
+      this.lastPollOkAtValue = Date.now();
+      return null;
+    }
+    if (!res.ok) {
+      const err: any = new Error(`claim failed (HTTP ${res.status})`);
+      err.terminal = isTerminalConsumerStatus(res.status);
+      throw err;
+    }
     const data = (await res.json().catch(() => ({}))) as { job?: ClaimedJob };
+    this.lastPollOkAtValue = Date.now();
     return data.job ?? null;
   }
 
-  /** Sends a progress report. Returns the parsed response, or null when the lease is gone. */
-  private async report(jobId: string, event: Record<string, unknown>): Promise<{ cancelled?: boolean } | null> {
+  /**
+   * Sends a progress report. Returns the parsed response, null when the lease
+   * is gone / the error is terminal, or { failed: true } when transient
+   * retries ran out (caller must not advance its log offset past lines the
+   * control plane may never have received).
+   */
+  private async report(jobId: string, event: Record<string, unknown>): Promise<{ cancelled?: boolean; failed?: boolean } | null> {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const res = await this.post(`/api/v1/runner/jobs/${encodeURIComponent(jobId)}/events`, {
           runnerId: this.runnerId,
           ...event,
         });
-        if (res.status === 409 || res.status === 404) return null;
+        if (res.status === 409 || isTerminalConsumerStatus(res.status)) return null;
         if (res.ok) return (await res.json().catch(() => ({}))) as { cancelled?: boolean };
       } catch {
         // retry below
       }
-      await sleep(500 * 2 ** attempt);
+      if (attempt < 2) await sleep(consumerBackoffDelay(attempt, 500, 4000));
     }
-    return {};
+    return { failed: true };
   }
 
   private async runControlJob(job: ClaimedJob): Promise<void> {
@@ -189,13 +285,22 @@ export class JobPullConsumer {
 
     while (!finished && !cancelled) {
       await Promise.race([done, sleep(this.flushMs)]);
-      const lines = state.logs.slice(sent);
+      // Resume offset: job logs are a bounded ring buffer; if it trimmed past
+      // our offset, slice(sent) would stay empty forever and new lines would
+      // never be reported. Realign to the buffer end.
+      if (sent > state.logs.length) sent = state.logs.length;
+      const lines = state.logs.slice(sent, sent + MAX_REPORT_LOG_LINES);
       if (finished) break;
       if (lines.length === 0 && Date.now() - lastReport < this.heartbeatMs) continue;
-      const res = await this.report(job.id, { logs: lines });
-      sent += lines.length;
-      lastReport = Date.now();
-      if (res === null || res.cancelled) cancelled = true;
+      const res = await this.report(job.id, { logs: lines, ...(lines.length ? { dedupeKey: `${job.id}:${sent}` } : {}) });
+      if (res === null || res.cancelled) {
+        cancelled = true;
+      } else if (!res.failed) {
+        // Advance only on a delivered report; on transient failure the same
+        // bounded chunk is retried next flush instead of being dropped.
+        sent += lines.length;
+        lastReport = Date.now();
+      }
     }
 
     if (cancelled) {
@@ -206,8 +311,16 @@ export class JobPullConsumer {
     }
 
     const ok = state.status === "ACTIVE";
+    if (sent > state.logs.length) sent = state.logs.length;
+    // Flush any bounded remainder before the terminal report.
+    while (state.logs.length - sent > MAX_REPORT_LOG_LINES) {
+      const chunk = state.logs.slice(sent, sent + MAX_REPORT_LOG_LINES);
+      const flushed = await this.report(job.id, { logs: chunk, dedupeKey: `${job.id}:${sent}` });
+      if (flushed === null || flushed.cancelled || flushed.failed) break;
+      sent += chunk.length;
+    }
     const res = await this.report(job.id, {
-      logs: state.logs.slice(sent),
+      logs: state.logs.slice(sent, sent + MAX_REPORT_LOG_LINES),
       status: ok ? "SUCCEEDED" : "FAILED",
       result: {
         runnerJobId: state.jobId,
