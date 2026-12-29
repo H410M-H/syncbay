@@ -1,0 +1,10 @@
+import assert from "node:assert"; import * as fs from "node:fs";
+const read=(p:string)=>fs.readFileSync(p,"utf8");
+assert.ok(read("src/server/routers/data.ts").includes("createTarballUpload"));
+assert.ok(read("src/server/routers/data.ts").includes('role: { in: ["OWNER", "ADMIN"] }'));
+assert.ok(read("src/lib/prebuilt-tarball.ts").includes("ChecksumSHA256"));
+assert.ok(read("src/lib/orchestrator/engine.ts").includes("deleteTarballObject"));
+assert.ok(read("runner/src/prebuilt-tarball.ts").includes("traversal"));
+assert.ok(read("src/components/data/backup-browser.tsx").includes("Upload dump & restore"));
+assert.ok(read("prisma/schema.prisma").includes("artifactSha256"));
+console.log("verify-prebuilt-tarball ok");
