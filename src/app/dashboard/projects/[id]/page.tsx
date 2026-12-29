@@ -1185,7 +1185,7 @@ function ProjectConsoleContent() {
           </p>
 
           <div className="table-wrapper">
-            <table>
+            <table className="deployment-history">
               <thead>
                 <tr>
                   <th>Service</th>
@@ -1202,14 +1202,14 @@ function ProjectConsoleContent() {
 
                     return (
                       <tr key={dep.id}>
-                        <td>
+                        <td data-label="Service">
                           <strong>{s.name}</strong>
                           <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
                             ID: {dep.id.slice(0, 8)}
                           </div>
                         </td>
 
-                        <td>
+                        <td data-label="Commit / Trigger">
                           <div style={{ fontWeight: 600 }}>
                             <code>{dep.build?.commitSha?.substring(0, 7) || "manual"}</code>
                           </div>
@@ -1239,16 +1239,16 @@ function ProjectConsoleContent() {
                           )}
                         </td>
 
-                        <td>
+                        <td data-label="Status">
                           <DeploymentStatus deployment={dep} badgeFontSize="0.6875rem" />
                         </td>
 
-                        <td style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
+                        <td data-label="Created" style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
                           {new Date(dep.createdAt).toLocaleString()}
                         </td>
 
-                        <td style={{ textAlign: "right" }}>
-                          <div style={{ display: "flex", justifyContent: "flex-end", gap: "6px", alignItems: "center" }}>
+                        <td data-label="Actions" style={{ textAlign: "right" }}>
+                          <div style={{ display: "flex", justifyContent: "flex-end", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
                             <Link
                               href={`/dashboard/deployments/${dep.id}`}
                               className="btn btn-secondary btn-sm"
