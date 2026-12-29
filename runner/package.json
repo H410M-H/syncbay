@@ -13,14 +13,15 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "tsx src/index.ts",
     "dev": "tsx src/index.ts",
-    "test": "tsx test/container-hardening.test.ts && tsx test/runner.test.ts && tsx test/proxy-robust.test.ts",
+    "test": "tsx test/container-hardening.test.ts && tsx test/runner.test.ts && tsx test/proxy-robust.test.ts && tsx test/prebuilt-tarball.test.ts",
     "test:provision": "tsx test/db-provisioning.test.ts",
     "test:docker": "tsx test/docker-e2e.test.ts && tsx test/docker-adoption.test.ts",
     "test:stacks": "tsx test/stacks-e2e.test.ts",
     "start:dist": "node dist/index.js",
     "test:build-flow": "tsx test/build-flow.test.ts",
     "test:buildx-builder": "tsx test/buildx-builder.test.ts",
-    "test:prebuilt": "tsx test/prebuilt-image.test.ts"
+    "test:prebuilt": "tsx test/prebuilt-image.test.ts",
+    "test:prebuilt-tarball": "tsx test/prebuilt-tarball.test.ts"
   },
   "engines": {
     "node": ">=20.0.0"
