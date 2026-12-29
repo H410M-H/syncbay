@@ -12,6 +12,7 @@ import { maybeDecrypt } from "@/lib/crypto/env-encryption";
 import { getRunnerBaseUrl } from "@/lib/runner-client";
 import { readStorageConfig, storageProvider } from "@/lib/storage-provider";
 import { S3Client, ListObjectsV2Command } from "@aws-sdk/client-s3";
+import { createTarballUpload } from "@/lib/prebuilt-tarball";
 import {
   createRestoreIngressUpload,
   deleteRestoreIngressObject,
@@ -253,6 +254,20 @@ export const dataRouter = createTRPCRouter({
           },
         },
       });
+      return result.upload;
+    }),
+
+  /** Prebuilt tarball ingress: OWNER/ADMIN presigned PUT, exact key, then deploy. */
+  createTarballUpload: protectedProcedure
+    .input(z.object({ serviceId: z.string(), sizeBytes: z.number().int().positive(), checksumSha256: z.string().regex(/^[0-9a-fA-F]{64}$/), commitSha: z.string(), nodeMajor: z.number().int(), arch: z.enum(["amd64", "arm64"]) }))
+    .mutation(async ({ ctx, input }) => {
+      const userId = ctx.session.user.id;
+      const resolved = await resolveOwnerAdminDatabase(ctx, userId, input.serviceId);
+      if (!resolved) throw new TRPCError({ code: "FORBIDDEN", message: "Only workspace owners and admins can upload artifacts" });
+      const result = await createTarballUpload(input.serviceId, input);
+      if (!result.ok) throw new TRPCError({ code: "BAD_REQUEST", message: result.error });
+      await ctx.db.service.update({ where: { id: input.serviceId }, data: { sourceType: "prebuilt-tarball", artifactKey: result.upload.artifactKey, artifactSha256: result.upload.checksumSha256, artifactSizeBytes: result.upload.sizeBytes, artifactCommitSha: result.upload.commitSha, artifactNodeMajor: result.upload.nodeMajor, artifactArch: result.upload.arch } });
+      await ctx.db.auditLogEntry.create({ data: { workspaceId: resolved.workspaceId, actorUserId: userId, action: "service.tarball_ingress_requested", metadata: { serviceId: input.serviceId, artifactKey: result.upload.artifactKey, sizeBytes: input.sizeBytes, checksumSha256: input.checksumSha256.toLowerCase(), commitSha: input.commitSha } } });
       return result.upload;
     }),
 
