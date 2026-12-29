@@ -1198,6 +1198,7 @@ export class RunnerDaemon {
         startCommand: params.startCommand,
         dockerfile: params.dockerfile,
         prebuiltImage: typeof params.prebuiltImage === "string" ? params.prebuiltImage : undefined,
+        prebuiltTarball: params.prebuiltTarball && typeof params.prebuiltTarball === "object" ? params.prebuiltTarball : undefined,
         targetPort: params.targetPort || params.port || 3000,
         healthCheckPath: sanitizeHealthPath(params.healthCheckPath),
         instanceType: typeof params.instanceType === "string" ? params.instanceType : undefined,
