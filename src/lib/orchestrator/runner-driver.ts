@@ -1537,7 +1537,6 @@ export class LocalRunnerDriver implements RunnerDriver {
         dockerfile: params.dockerfile,
         prebuiltImage: params.prebuiltImage,
         prebuiltTarball: params.prebuiltTarball,
-      prebuiltTarball: params.prebuiltTarball,
         targetPort: params.targetPort || params.port || 3000,
         healthCheckPath: params.healthCheckPath,
         instanceType: params.instanceType,
