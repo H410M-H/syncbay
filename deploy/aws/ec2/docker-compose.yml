@@ -9,6 +9,9 @@ services:
       context: ../../../runner
     image: syncbay-runner:latest
     restart: unless-stopped
+    mem_limit: 192m
+    memswap_limit: 384m
+    oom_score_adj: -500
     network_mode: host
     env_file: /etc/syncbay/runner.env
     environment:
@@ -38,6 +41,9 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    mem_limit: 64m
+    memswap_limit: 128m
+    oom_score_adj: -500
     network_mode: host
     env_file: /etc/syncbay/runner.env
     volumes:
@@ -53,3 +59,5 @@ volumes:
   runner-workspace:
   caddy-data:
   caddy-config:
+
+# OOM guard: builder ceiling must stay below host RAM minus serving reserve.
