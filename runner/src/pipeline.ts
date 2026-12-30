@@ -25,6 +25,7 @@ import { COMMON_APP_PORTS, Semaphore, containerEnv, parseListeningPorts, pickNod
 import { containerHardeningFlags, imageRunsRootNginx, nativeExecutionAllowed } from "./container-hardening.ts";
 import { buildAdmission, parsePrebuiltImageRef, verifyInspectedImage } from "./prebuilt-image.ts";
 import { downloadAndExtract, validateTarballInput, type PrebuiltTarball } from "./prebuilt-tarball.ts";
+import { clampReplicas, replicaContainerName } from "./replicas.ts";
 import type { TierEnforcementMode } from "./tiers.ts";
 import {
   BUILD_CA_FILE,
@@ -72,6 +73,8 @@ export interface PipelineOptions {
   /** Digest-pinned OCI image built outside the runner (repository@sha256:...). */
   prebuiltImage?: string;
   prebuiltTarball?: PrebuiltTarball;
+  /** Prebuilt replica count 1-8; ignored for source builds / volume services. */
+  replicas?: number;
   targetPort?: number;
   environmentVariables?: Record<string, string>;
   workDir?: string;
@@ -108,6 +111,8 @@ export interface PipelineResult {
   stack?: string;
   containerId?: string;
   assignedPort?: number;
+  /** Extra healthy replica host ports (primary is assignedPort). */
+  replicaPorts?: number[];
   /** Port the app listens on inside its container (may differ from the requested one after auto-detection). */
   containerPort?: number;
   imageTag: string;
@@ -1116,7 +1121,8 @@ export class BuildPipeline {
     let assignedPort: number | undefined;
     let containerPort: number | undefined;
     /** (Re)creates the Docker container with the host port mapped to `appPort`; set by the Docker strategies. */
-    let dockerLaunch: ((appPort: number) => Promise<string>) | null = null;
+    let dockerLaunch: ((appPort: number, name?: string, hostPort?: number) => Promise<string>) | null = null;
+    const replicaPorts: number[] = [];
     const runtimeEnv = async (runtime: "docker" | "process"): Promise<Record<string, string>> => {
       // Reserved runner-secret names are dropped from service environment, so
       // they cannot reach a container, build step or native app process.
@@ -1623,37 +1629,38 @@ server.listen(port, "0.0.0.0", () => {
             if (nginxRootCaps) log("[launch] stock nginx image running as root: adding SETGID/SETUID/CHOWN/NET_BIND_SERVICE/DAC_OVERRIDE/FOWNER so its entrypoint envsubst + worker setgid can run under cap-drop=ALL");
           }
         } catch { /* inspect is best-effort; default hardening stands */ }
-        dockerLaunch = async (appPort: number) => {
+        dockerLaunch = async (appPort: number, name: string = containerName, hostPort: number = assignedPort!) => {
           const runEnv = containerEnv(appEnv, { PORT: String(appPort) }, { HOST: "0.0.0.0" });
           const networkFlag = svcNetworkName ? `--network ${svcNetworkName}` : "";
-          const runCmd = `docker run -d --name ${containerName} --label syncbay.app-job=${appJobLabel} --restart unless-stopped ${containerHardeningFlags(process.env, { instanceType: options.instanceType, tierEnforcement: options.tierEnforcement, tierGrandfathered: options.tierGrandfathered, hostMemoryMb: Math.floor(os.totalmem() / (1024 * 1024)), onLog: log }, { nginxRootCaps })} -p 127.0.0.1:{{PORT}}:${appPort} ${networkFlag} ${dockerVolumeFlags(options.volumes)} ${runEnv.dockerFlags.join(" ")} ${imageTag}${startArgs}`
+          const runCmd = `docker run -d --name ${name} --label syncbay.app-job=${appJobLabel} --restart unless-stopped ${containerHardeningFlags(process.env, { instanceType: options.instanceType, tierEnforcement: options.tierEnforcement, tierGrandfathered: options.tierGrandfathered, hostMemoryMb: Math.floor(os.totalmem() / (1024 * 1024)), onLog: log }, { nginxRootCaps })} -p 127.0.0.1:{{PORT}}:${appPort} ${networkFlag} ${dockerVolumeFlags(options.volumes)} ${runEnv.dockerFlags.join(" ")} ${imageTag}${startArgs}`
             .replace(/\s+/g, " ")
             .trim();
-          log(`Launching application container: ${runCmd.replace("{{PORT}}", String(assignedPort))}`);
-          await this.executor.execute(`docker rm -f ${containerName}`).catch(() => null);
-          const runRes = await this.executor.execute(runCmd.replace("{{PORT}}", String(assignedPort)), { env: runEnv.env as NodeJS.ProcessEnv });
+          log(`Launching application container: ${runCmd.replace("{{PORT}}", String(hostPort))}`);
+          await this.executor.execute(`docker rm -f ${name}`).catch(() => null);
+          const runRes = await this.executor.execute(runCmd.replace("{{PORT}}", String(hostPort)), { env: runEnv.env as NodeJS.ProcessEnv });
           if (runRes.exitCode !== 0) {
             // A failed `docker run` (port taken, bad flag) leaves a container in "Created" behind.
-            await this.executor.execute(`docker rm -f ${containerName}`).catch(() => null);
+            await this.executor.execute(`docker rm -f ${name}`).catch(() => null);
             throw new PipelineStepError(`Docker run failed: ${tailText(runRes.stderr || runRes.stdout, 10)}`, runRes.exitCode);
           }
-          const id = runRes.stdout.trim().split("\n").pop() || containerName;
+          const id = runRes.stdout.trim().split("\n").pop() || name;
           this.rememberLaunch(id, {
             kind: "docker",
             jobId,
             serviceId: options.serviceId,
-            containerName,
-            port: assignedPort!,
+            containerName: name,
+            port: hostPort,
             runCmd,
             env: runEnv.env as NodeJS.ProcessEnv,
             healthPath: options.healthCheckPath || "/health",
           });
-          this.activeProcessPorts.set(id, assignedPort!);
-          this.activeProcessPorts.set(jobId, assignedPort!);
+          this.activeProcessPorts.set(id, hostPort);
+          if (name === containerName) this.activeProcessPorts.set(jobId, hostPort);
           log(`Container launched successfully with ID: ${id}`);
           return id;
         };
         containerPort = appPort;
+        for (let i = 1; i < 8; i++) await this.executor.execute(`docker rm -f ${replicaContainerName(containerName, i)}`).catch(() => null);
         containerId = await dockerLaunch(containerPort);
       } else {
         // Containerless native process execution mode (Termux / Linux host without Docker daemon).
@@ -2070,6 +2077,38 @@ server.listen(port, "0.0.0.0");
         log(`[build:error] ${errMsg}`);
         throw new Error(errMsg);
       }
+      // Prebuilt replicas: identical containers from the same digest/checksum
+      // artifact. A replica that fails its probe is dropped (degraded), the
+      // healthy primary still promotes; volumes force single-instance.
+      const desiredReplicas = clampReplicas(options.replicas, chosen === "prebuilt" || chosen === "prebuilt-tarball");
+      if (desiredReplicas > 1 && dockerLaunch && containerPort) {
+        if (options.volumes?.length) {
+          log("[replicas] service has volumes; running a single instance (shared-volume replicas are unsafe)");
+        } else {
+          for (let i = 1; i < desiredReplicas; i++) {
+            const name = replicaContainerName(containerName, i);
+            let port: number | undefined;
+            try {
+              port = await this.portManager.allocatePort(options.serviceId, `${jobId}-r${i + 1}`);
+              const id = await dockerLaunch(containerPort, name, port);
+              let ok = false;
+              const replicaDeadline = Date.now() + Math.min(timeoutMs, 60_000);
+              while (Date.now() < replicaDeadline && !ok) {
+                ok = await this.executor.probeHealth(`http://127.0.0.1:${port}${probePath}`, 1000) ||
+                  (probePath !== "/" && await this.executor.probeHealth(`http://127.0.0.1:${port}/`, 1000));
+                if (!ok) await new Promise((r) => setTimeout(r, intervalMs));
+              }
+              if (!ok) throw new Error(`replica ${name} health check failed on port ${port}`);
+              replicaPorts.push(port);
+              log(`[replicas] replica ${i + 1}/${desiredReplicas} healthy: ${name} (${id.slice(0, 12)}) on port ${port}`);
+            } catch (err: any) {
+              log(`[replicas] replica ${name} dropped: ${err?.message || err}`);
+              await this.executor.execute(`docker rm -f ${name}`).catch(() => null);
+              if (port !== undefined) this.portManager.releasePort(port);
+            }
+          }
+        }
+      }
       const durationMs = Date.now() - startTime;
       log(`Pipeline execution finished successfully in ${(durationMs / 1000).toFixed(2)}s`);
 
@@ -2083,6 +2122,7 @@ server.listen(port, "0.0.0.0");
         stack: stackTag(stack),
         containerId,
         assignedPort,
+        replicaPorts,
         containerPort,
         imageTag,
         logs,
@@ -2100,6 +2140,7 @@ server.listen(port, "0.0.0.0");
       if (assignedPort !== undefined) {
         this.portManager.releasePort(assignedPort);
       }
+      for (const port of replicaPorts) this.portManager.releasePort(port);
 
       // Cleanup failed container if running
       if (containerId) {
