@@ -21,5 +21,9 @@
  * 1.9.0  small-host build caps: BuildKit builder memory/swap/CPU/max-parallelism caps with
  *        fingerprint drift recreate, micro heap validated to 384-512 MB with thread caps on
  *        install/build/prune, /health resources (RAM/swap/heap/concurrency/builder limits)
+ * 1.11.0  static nginx template runs as the nginx user (cap-drop=ALL killed the root
+ *        master at setgid) with envsubst pinned to $PORT; builder memory ceiling raised
+ *        (896m micro / 1536m at 2-2.5 GiB, swap 2x) and micro install heap capped at
+ *        384 MB so `npm ci` on large lockfiles fits beside buildkitd
  */
-export const RUNNER_VERSION = "1.10.0";
+export const RUNNER_VERSION = "1.11.0";
