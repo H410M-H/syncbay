@@ -16,6 +16,7 @@ import { logEventBus } from "../telemetry/event-bus";
 import { dockerVolumeArgs, type VolumePayload } from "@/lib/orchestrator/volume-payload";
 import { missingRunnerSecretMessage, missingRunnerUrlMessage, normalizeRunnerDriver, RunnerConfigError, unknownDriverMessage } from "./runner-config";
 import { readRunnerSecret } from "./runner-secret";
+import { parseRunnerPool } from "./runner-pool";
 import { resolveTierCaps, type InstanceType, type TierEnforcementMode } from "@/lib/tiers";
 
 const execAsync = promisify(exec);
@@ -1862,12 +1863,11 @@ export function getRunnerDriver(
   }
   const queueMode = (process.env.RUNNER_QUEUE_MODE || "").trim().toLowerCase();
   const pullMode = queueMode === "pull" || queueMode === "true";
-  if (normalized === "webhook" || (process.env.RUNNER_URL && !pullMode && !normalized)) {
+  if (normalized === "webhook" || ((process.env.RUNNER_URL || process.env.RUNNER_URLS || options?.runnerUrls) && !pullMode && !normalized)) {
     const webhookSecret = options?.webhookSecret || resolveRunnerSecret();
     if (!process.env.RUNNER_URL && !process.env.RUNNER_URLS && !options?.runnerUrl && !options?.runnerUrls && process.env.NODE_ENV === "production") {
       throw new RunnerConfigError(missingRunnerUrlMessage());
     }
-    const { parseRunnerPool } = require("./runner-pool") as typeof import("./runner-pool");
     const pool = options?.runnerUrls
       ? parseRunnerPool({ RUNNER_URLS: Array.isArray(options.runnerUrls) ? options.runnerUrls.join(",") : String(options.runnerUrls) })
       : parseRunnerPool();

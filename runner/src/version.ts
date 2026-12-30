@@ -36,4 +36,4 @@
  *        setgid) get minimal cap-adds at launch, detected from the built
  *        image config; generated-template images (USER nginx) unchanged
  */
-export const RUNNER_VERSION = "1.11.4";
+export const RUNNER_VERSION = "1.11.5";

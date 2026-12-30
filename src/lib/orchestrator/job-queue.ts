@@ -571,6 +571,13 @@ export async function shouldDeferClaim(
   const saturated = (load1 !== null && load1 >= 4) || (ramFreeMb !== null && ramFreeMb < 128);
   if (!saturated) return false;
   return quietly(async () => {
+    // Never defer when only targeted jobs are queued: no peer can claim
+    // those, so deferring would starve them while a peer keeps polling.
+    const jobs = client?.deploymentJob;
+    if (jobs?.count) {
+      const untargeted = await jobs.count({ where: { status: "QUEUED", mode: "pull", targetRunnerId: null } });
+      if (!untargeted) return false;
+    }
     const peers = await model.findMany({
       where: { id: { not: runnerId }, lastSeenAt: { gt: new Date(Date.now() - 30_000) } },
       select: { id: true, load1: true, ramFreeMb: true },
