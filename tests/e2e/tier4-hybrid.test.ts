@@ -8,7 +8,6 @@ import {
   assertTrue,
   assertFalse,
   assertEqual,
-  assertMatch,
   assertIncludes,
   hybridHarness,
 } from "../harness";
@@ -564,7 +563,6 @@ registerTest(
   "Runner daemon crashes: DB queue retains build in QUEUED, new runner starts and processes job to completion",
   async () => {
     const queue = hybridHarness.createQueueDriver();
-    const portMgr = hybridHarness.createPortManager(29500, 29550);
     const reg = hybridHarness.createEdgeRegistry();
 
     // 1. Dispatch build into persistent queue

@@ -52,7 +52,7 @@ function NewServiceWizardContent() {
   const defaultEnv = activeProject?.environments?.find((e) => e.isDefault) || activeProject?.environments?.[0];
 
   // GitHub Repos
-  const { data: repos, isLoading: reposLoading } = trpc.github.listRepos.useQuery();
+  const { data: repos } = trpc.github.listRepos.useQuery();
 
   // Wizard form state
   const [serviceName, setServiceName] = useState("web");

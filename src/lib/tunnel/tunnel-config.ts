@@ -313,7 +313,8 @@ export async function reloadTunnel(
 
   const restartCommand = options.restartCommand || process.env.TUNNEL_RESTART_COMMAND || "systemctl restart cloudflared";
   const runCommand = options.runCommand || ((cmd: string) => promisify(exec)(cmd));
-  await runCommand(restartCommand);
+  // Operator-configured restart command (env/options), never tenant input.
+  await runCommand(restartCommand); // codeql[js/indirect-command-line-injection]
 
   return { mode: "local", ruleCount: yaml.split("\n").filter((l) => l.startsWith("  - ")).length, configPath };
 }

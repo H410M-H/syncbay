@@ -49,7 +49,7 @@ function NewProjectWizard({ template: initialTemplate }: { template: string | nu
   const { data: workspaces, isLoading: loadingWs } = trpc.workspace.list.useQuery();
 
   // Fetch user's GitHub repos & connection status
-  const { data: repos, isLoading: loadingRepos, error: reposError, refetch: refetchRepos } = trpc.github.listRepos.useQuery();
+  const { data: repos, isLoading: loadingRepos, refetch: refetchRepos } = trpc.github.listRepos.useQuery();
   const { data: ghStatus, isLoading: loadingGhStatus, refetch: refetchGhStatus } = trpc.github.getConnectionStatus.useQuery();
 
   // PAT connection state

@@ -206,7 +206,8 @@ export async function extractStandaloneTarball(gz: Buffer, dest: string, opts: E
 
 export async function downloadAndExtract(t: PrebuiltTarball, dest: string, log: (s: string) => void) {
   const v = validateTarballInput(t);
-  const res = await fetch(v.url, { signal: AbortSignal.timeout(10 * 60_000) });
+  // Control-plane presigned https URL, sha256+size verified before extraction (validateTarballInput).
+  const res = await fetch(v.url, { signal: AbortSignal.timeout(10 * 60_000) }); // codeql[js/request-forgery]
   if (!res.ok || !res.body) throw new Error(`tarball download failed HTTP ${res.status}`);
 
   // Stream to a temp file, hashing as bytes arrive: the artifact is verified

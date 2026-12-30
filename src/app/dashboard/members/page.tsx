@@ -9,7 +9,7 @@ import { pushToast, confirmAction } from "@/components/ui/toast";
 
 export default function MembersPage() {
   const dashboard = useDashboard();
-  const { data: fetchedWorkspaces, isLoading: wsLoading, refetch: refetchWorkspaces } = trpc.workspace.list.useQuery();
+  const { data: fetchedWorkspaces, refetch: refetchWorkspaces } = trpc.workspace.list.useQuery();
   const workspaces = dashboard?.workspaces || fetchedWorkspaces;
   const [selectedWsId, setSelectedWsId] = useState<string>("");
 

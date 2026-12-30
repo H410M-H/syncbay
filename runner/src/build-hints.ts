@@ -89,7 +89,7 @@ async function installBuildx(log: (line: string) => void): Promise<boolean> {
       if (bytes.length < 1_000_000 || bytes.subarray(0, 4).toString("latin1") !== "\x7fELF") throw new Error("not an ELF binary");
       fs.mkdirSync(dir, { recursive: true });
       const tmp = `${target}.tmp-${process.pid}`;
-      fs.writeFileSync(tmp, bytes, { mode: 0o755 });
+      fs.writeFileSync(tmp, bytes, { mode: 0o755, flag: "wx" }); // codeql[js/http-to-file-access] pinned docker/buildx GitHub release over https, ELF+size verified
       fs.renameSync(tmp, target);
       return true;
     } catch (err) {

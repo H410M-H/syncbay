@@ -9,8 +9,6 @@ import {
   assertTrue,
   assertFalse,
   assertEqual,
-  assertMatch,
-  assertIncludes,
   assertThrows,
 } from "../harness";
 import crypto from "node:crypto";
@@ -19,9 +17,7 @@ import {
   generateHmacSignature,
   verifyHmacSignature,
   mapWebhookStatus,
-  mapPrismaBuildStatus,
   mapDockerStatus,
-  RunnerDriverFactory,
 } from "../../src/lib/orchestrator/runner-driver";
 import {
   validateHostname,
@@ -30,7 +26,6 @@ import {
 } from "../../src/lib/tunnel/tunnel-config";
 import {
   createEdgeRegistry,
-  normalizeHostname,
 } from "../../src/lib/edge/service-registry";
 
 // =============================================================================

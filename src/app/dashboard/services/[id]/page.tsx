@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc-client";
 import { primaryServiceHostname } from "@/lib/domains/service-hosts";
-import { useDashboard } from "../../dashboard-shell";
 import { BackButton } from "@/components/ui/back-button";
 import { pushToast, confirmAction } from "@/components/ui/toast";
 import { classifyHostname } from "@/lib/domains/alias";
@@ -17,7 +16,6 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
   const params = use(props.params);
   const serviceId = params.id;
   const router = useRouter();
-  const dashboard = useDashboard();
   
   const {
     data: service,

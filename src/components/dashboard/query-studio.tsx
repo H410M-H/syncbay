@@ -12,7 +12,6 @@ export function QueryStudio({ databases }: QueryStudioProps) {
   const [query, setQuery] = useState<string>("SELECT * FROM users LIMIT 10;");
   const [safeMode, setSafeMode] = useState<boolean>(true);
   const [writeMode, setWriteMode] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<"results" | "schema">("results");
 
   const activeDb = databases.find((d) => d.id === selectedDbId) || databases[0];
 

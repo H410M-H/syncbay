@@ -70,7 +70,7 @@ function runCommand(cmd: any[]): any {
 const originalFetch = globalThis.fetch;
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = typeof input === "string" ? input : input.url;
-  if (url.startsWith(UPSTASH_URL)) {
+  if (new URL(url).origin === new URL(UPSTASH_URL).origin) {
     if (upstashDown) throw new Error("ECONNREFUSED upstash");
     const auth = new Headers(init?.headers).get("authorization");
     assert.strictEqual(auth, `Bearer ${UPSTASH_TOKEN}`, "Upstash requests carry the Bearer token");

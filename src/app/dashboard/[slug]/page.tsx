@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc-client";
 import { useState } from "react";
@@ -8,7 +8,6 @@ import { BackButton } from "@/components/ui/back-button";
 
 export default function WorkspaceSlugPage() {
   const params = useParams();
-  const router = useRouter();
   const slug = params.slug as string;
   const [projectSearch, setProjectSearch] = useState("");
 

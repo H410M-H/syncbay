@@ -4,7 +4,6 @@ import { useState, useEffect, useRef, useMemo, Suspense } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc-client";
-import { DatabaseProvider } from "@prisma/client";
 import { EdgeProxyConsole } from "@/components/dashboard/edge-proxy-console";
 import { CliManifestConsole } from "@/components/dashboard/cli-manifest-console";
 import { WebShell } from "@/components/dashboard/web-shell";

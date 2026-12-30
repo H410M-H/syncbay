@@ -83,7 +83,6 @@ export function parseDatabaseUrl(
   } catch {
     // Regex fallback
     const match = connectionUrl.match(/^([a-zA-Z0-9+.-]+):\/\/([^:]+):([^@]+)@([^:/]+)(?::(\d+))?(?:\/(.*))?$/);
-    const protocol = match?.[1] || "postgresql";
     const user = match?.[2] || "postgres";
     const password = match?.[3] || "";
     const host = match?.[4] || "localhost";

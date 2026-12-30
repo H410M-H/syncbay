@@ -26,7 +26,7 @@ test.describe("Pricing page — subscription plans", () => {
   test("shows all 6 plan cards with correct prices", async ({ page }) => {
     const section = page.locator("section#plans");
 
-    for (const { name, price } of PLANS) {
+    for (const { name } of PLANS) {
       // Plan name must appear somewhere in the plans section
       await expect(section.getByText(name).first()).toBeVisible();
     }

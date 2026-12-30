@@ -423,7 +423,7 @@ registerTest(
   "PR environment auto-sleeps after 1800s, preview page renders waking indicator",
   async () => {
     const prManager = hybridHarness.createPrManager();
-    const { domain } = prManager.handleWebhook(
+    prManager.handleWebhook(
       {
         action: "opened",
         number: 113,

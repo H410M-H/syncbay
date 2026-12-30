@@ -8,8 +8,6 @@ import {
   assertTrue,
   assertFalse,
   assertEqual,
-  assertMatch,
-  assertIncludes,
 } from "../harness";
 
 import { adapter } from "../harness/adapter";
@@ -67,7 +65,7 @@ registerTest(
     const bus = adapter.createEventBus();
     const capturedLogs: string[] = [];
 
-    const dep = sm.createDeployment({ id: "dep_t3_02", serviceId: "svc_web", driverType: "LOCAL" });
+    sm.createDeployment({ id: "dep_t3_02", serviceId: "svc_web", driverType: "LOCAL" });
     bus.subscribe("dep_t3_02", (log) => capturedLogs.push(log.message));
 
     const result = await sm.executeDeploymentLifecycle("dep_t3_02", {

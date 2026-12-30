@@ -373,7 +373,7 @@ function detectGo(files: StackFiles): DetectedStack {
     const cmd = [last, "server", "api", "app", "web", ...listed].filter(Boolean).find((c) => files.exists(`cmd/${c}/main.go`));
     if (cmd) goPackage = `./cmd/${cmd}`;
   }
-  const cgo = /github\.com\/mattn\/go-sqlite3/.test(mod);
+  const cgo = /^\s*github\.com\/mattn\/go-sqlite3(\s|$)/m.test(mod);
   return { id: "go", label: "Go", reason: "go.mod", port: 8080, startCommand: "/usr/local/bin/app", notes: [], plan: { goVersion, goPackage, cgo } };
 }
 

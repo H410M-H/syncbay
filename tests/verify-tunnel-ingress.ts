@@ -18,11 +18,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { EventEmitter } from "node:events";
-import * as http from "node:http";
 import {
   createTunnelDriver,
   CloudflareTunnelDriver,
-  LocalProxyTunnelDriver,
   SshReverseTunnelDriver,
   type TunnelStatus,
 } from "../src/lib/tunnel/driver";
@@ -30,7 +28,6 @@ import {
   EdgeServiceRegistry,
   registerServiceRoute,
   getServiceRoute,
-  removeServiceRoute,
   clearServiceRoutes,
 } from "../src/lib/edge/service-registry";
 import { RunnerDaemon } from "../runner/src/index";
@@ -39,7 +36,7 @@ import { cloudflareApiClient } from "../src/lib/tunnel/cloudflare-api";
 import { domainRouter } from "../src/server/routers/domain";
 import { proxy as middleware } from "../src/proxy";
 import { NextRequest } from "next/server";
-import { POST as edgeRegisterPost, DELETE as edgeRegisterDelete } from "../src/app/api/v1/services/edge-register/route";
+import { POST as edgeRegisterPost } from "../src/app/api/v1/services/edge-register/route";
 import { generateTunnelConfigJson, writeTunnelConfig, reloadTunnel } from "../src/lib/tunnel/tunnel-config";
 import { createTunnelDriver as createRunnerTunnelDriver } from "../runner/src/tunnel-driver";
 import * as dnsPromises from "node:dns/promises";

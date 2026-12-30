@@ -105,12 +105,13 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
       const manifestPath = path.join(cwd, "syncbay.json");
       const projectName = options.project || path.basename(cwd) || "my-syncbay-app";
 
-      if (fs.existsSync(manifestPath)) {
-        console.log(`\x1b[33m[!] Warning:\x1b[0m syncbay.json already exists at ${manifestPath}`);
-      } else {
-        const manifest = generateStarterManifest(projectName);
-        fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), "utf-8");
+      const manifest = generateStarterManifest(projectName);
+      try {
+        fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), { encoding: "utf-8", flag: "wx" });
         console.log(`\x1b[32m✔ Created\x1b[0m syncbay.json configuration for project "${projectName}"`);
+      } catch (err: any) {
+        if (err?.code !== "EEXIST") throw err;
+        console.log(`\x1b[33m[!] Warning:\x1b[0m syncbay.json already exists at ${manifestPath}`);
       }
 
       if (options.githubActions) {

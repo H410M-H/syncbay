@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { trpc } from "@/lib/trpc-client";
 import { primaryServiceHostname } from "@/lib/domains/service-hosts";
@@ -22,7 +22,6 @@ interface LogEntry {
 export default function DeploymentDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const deploymentId = params.id as string;
 
   const logContainerRef = useRef<HTMLPreElement>(null);
@@ -231,7 +230,6 @@ export default function DeploymentDetailPage() {
   }
 
   const deployment = deploymentQuery.data;
-  const showLogs = searchParams.get("view") === "logs" || true; // Default to showing logs directly
   const activeServiceUrl = deployment.status === "ACTIVE"
     ? `https://${primaryServiceHostname(deployment.service)}`
     : null;

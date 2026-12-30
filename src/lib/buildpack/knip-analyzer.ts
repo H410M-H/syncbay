@@ -171,8 +171,12 @@ function readFileContent(filePath: string, options: KnipScanOptions): string | n
       const root = path.resolve(options.rootDir);
       const full = path.resolve(root, filePath.replace(/^\/+/, ""));
       if (full !== root && !full.startsWith(root + path.sep)) return null;
-      if (fs.existsSync(full) && fs.statSync(full).isFile()) {
-        return fs.readFileSync(full, "utf-8");
+      const fd = fs.openSync(full, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      try {
+        if (!fs.fstatSync(fd).isFile()) return null;
+        return fs.readFileSync(fd, "utf-8");
+      } finally {
+        fs.closeSync(fd);
       }
     } catch {
       // Ignore disk error

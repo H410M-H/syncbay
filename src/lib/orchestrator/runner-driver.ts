@@ -1194,7 +1194,7 @@ export class CliSshClient implements SshClient {
   }
 
   public async execute(command: string): Promise<SshExecResult> {
-    const keyFlag = this.privateKeyPath ? `-i "${this.privateKeyPath.replace(/"/g, '\\"')}"` : "";
+    const keyFlag = this.privateKeyPath ? `-i "${this.privateKeyPath.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$").replace(/`/g, "\\`")}"` : "";
     const safeHost = this.host.replace(/[^a-zA-Z0-9._-]/g, "");
     const safeUser = this.username.replace(/[^a-zA-Z0-9._-]/g, "");
     const safePort = Number.isInteger(this.port) && this.port > 0 && this.port <= 65535 ? this.port : 22;

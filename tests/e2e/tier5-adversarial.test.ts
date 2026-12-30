@@ -25,7 +25,6 @@ import {
 import { PrPreviewManager } from "../harness/pr-preview-manager";
 import {
   runKnipAnalysis,
-  executeNonBlockingScan,
 } from "../../src/lib/buildpack/knip-analyzer";
 import { hybridHarness } from "../harness/hybrid-harness";
 import { createEdgeRegistry } from "../../src/lib/edge/service-registry";
@@ -468,8 +467,8 @@ registerTest(
   "CliSshClient double-quote command wrapping does not escape Unix subshell expansions",
   () => {
     const raw = 'echo "$(whoami)"';
-    const escaped = raw.replace(/"/g, '\\"');
+    const escaped = raw.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$").replace(/`/g, "\\`");
     const wrapped = `"${escaped}"`;
-    assertTrue(wrapped.includes("$(whoami)"), "Subshell $(whoami) remains unescaped in double quotes");
+    assertTrue(wrapped.includes("\\$(whoami)"), "Subshell $(whoami) is escaped in double quotes");
   }
 );

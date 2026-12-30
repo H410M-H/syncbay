@@ -69,7 +69,7 @@ try {
   process.env.AWS_SECRET_ACCESS_KEY = "aws-test-secret-not-a-real-key";
   process.env.STORAGE_PROVIDER = "s3"; process.env.AWS_REGION = "ap-southeast-2";
   const signed = new URL(await generatePresignedUrl("sb-bkt-test-example", "hello.txt", "get"));
-  assert.match(signed.hostname, /s3.ap-southeast-2.amazonaws.com$/);
+  assert.match(signed.hostname, /^s3\.ap-southeast-2\.amazonaws\.com$/);
   assert.match(signed.searchParams.get("X-Amz-Credential")!, /^AWS_TEST_ONLY\/.*\/ap-southeast-2\/s3\/aws4_request$/);
   process.env.INGRESS_PROVIDER = "alb";
   assert.equal(clientIpFrom(new Headers({ "x-forwarded-for": "fake, 203.0.113.5", "cf-connecting-ip": "spoofed", "x-real-ip": "spoofed" })), "203.0.113.5");

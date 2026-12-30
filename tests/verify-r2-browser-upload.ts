@@ -12,14 +12,14 @@ import {
 } from "../src/lib/storage/r2-browser-cors";
 
 const rule = browserUploadCorsRule({} as NodeJS.ProcessEnv);
-assert.ok(rule.AllowedOrigins.includes("https://syncbay.app"));
+assert.ok(rule.AllowedOrigins.some((o) => o === "https://syncbay.app"));
 assert.deepEqual(rule.AllowedMethods, ["PUT"]);
 assert.ok(rule.AllowedHeaders.includes("content-length"));
 assert.ok(rule.AllowedHeaders.includes("x-amz-checksum-sha256"));
 assert.ok(rule.AllowedHeaders.includes("x-amz-meta-*"));
 // Env extras: exact https origins only, no wildcards/paths.
 const origins = browserUploadOrigins({ R2_BROWSER_UPLOAD_ORIGINS: "https://preview.example.com,https://*.evil.com,https://x.com/path" } as any);
-assert.ok(origins.includes("https://preview.example.com"));
+assert.ok(origins.some((o) => o === "https://preview.example.com"));
 assert.ok(!origins.some((o) => o.includes("*") || o.includes("/path")));
 
 const read = (p: string) => fs.readFileSync(p, "utf8");

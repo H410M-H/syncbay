@@ -14,7 +14,7 @@ export function validateTarballMeta(i:any,max=tarballMaxBytes()):TarballMeta{
  const commitSha=String(i?.commitSha||"").trim().toLowerCase(); if(!/^[0-9a-f]{7,64}$/.test(commitSha))throw new Error("commitSha must be hex");
  const nodeMajor=Number(i?.nodeMajor); if(![18,20,22,24].includes(nodeMajor))throw new Error("nodeMajor must be 18, 20, 22 or 24");
  const arch=String(i?.arch||""); if(!["amd64","arm64"].includes(arch))throw new Error("arch must be amd64 or arm64");
- return{sizeBytes,checksumSha256,commitSha,nodeMajor,arch}}
+ return{sizeBytes,checksumSha256,commitSha,nodeMajor,arch};}
 export function tarballKey(serviceId:string,now=Date.now(),rand=randomBytes(16).toString("hex")){if(!ID_RE.test(serviceId))throw new Error("Invalid service id");if(!/^[0-9a-f]{32}$/.test(rand))throw new Error("Invalid entropy");return `artifacts/${serviceId}/prebuilt-${now}-${rand}.tar.gz`}
 export function isTarballKey(k:string,serviceId:string){return ID_RE.test(serviceId)&&new RegExp(`^artifacts/${serviceId}/prebuilt-\\d+-[0-9a-f]{32}\\.tar\\.gz$`).test(k)}
 function client(){const e=process.env.R2_ENDPOINT,a=process.env.R2_ACCESS_KEY_ID,s=process.env.R2_SECRET_ACCESS_KEY;return e&&a&&s&&BUCKET?new S3Client(r2BrowserUploadClientConfig(e,{accessKeyId:a,secretAccessKey:s},BUCKET)):null}
