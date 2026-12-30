@@ -3,11 +3,8 @@
  */
 
 import assert from "node:assert";
-import http from "node:http";
-import fs from "node:fs/promises";
-import path from "node:path";
 import { executeDeployment } from "../src/lib/orchestrator/engine";
-import { getRunnerDriver, LocalRunnerDriver } from "../src/lib/orchestrator/runner-driver";
+import { getRunnerDriver } from "../src/lib/orchestrator/runner-driver";
 import { getServiceRoute, clearServiceRoutes } from "../src/lib/edge/service-registry";
 import { generateDefaultSubdomain } from "../src/lib/domain-service";
 

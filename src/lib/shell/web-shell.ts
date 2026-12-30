@@ -58,7 +58,7 @@ export function executeShellCommand(
 
     case "cd": {
       const target = args[0] || "/app";
-      let newCwd = state.cwd;
+      let newCwd: string;
       if (target === "~" || target === "/app") {
         newCwd = "/app";
       } else if (target === ".." || target === "../") {
@@ -192,7 +192,6 @@ export function executeShellCommand(
       return { stdout: `Python 3.11.9\n`, stderr: "", exitCode: 0, cwd: state.cwd };
 
     case "curl": {
-      const targetUrl = args[0] || "http://localhost:3000/health";
       return {
         stdout: `HTTP/1.1 200 OK\nContent-Type: application/json\nContent-Length: 32\nConnection: keep-alive\n\n{"status":"healthy","uptime":14820}\n`,
         stderr: "",

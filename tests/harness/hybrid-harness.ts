@@ -11,20 +11,16 @@
  */
 
 import crypto from "node:crypto";
-import assert from "node:assert";
 
 // ─── 1. PRODUCTION IMPORTS: RUNNER DRIVERS ──────────────────────────────────
 import {
   WebhookRunnerDriver as ProdWebhookRunnerDriver,
   QueueRunnerDriver as ProdQueueRunnerDriver,
   SshRunnerDriver as ProdSshRunnerDriver,
-  LocalRunnerDriver as ProdLocalRunnerDriver,
   RunnerDriverFactory,
   RunnerDriverError,
   AuthenticationError,
   TimeoutError,
-  generateHmacSignature,
-  verifyHmacSignature,
   MockSshClient,
   type BuildDispatchParams as ProdBuildDispatchParams,
   type BuildDispatchResult as ProdBuildDispatchResult,
@@ -45,7 +41,6 @@ import {
 import {
   generateTunnelConfig as prodGenerateTunnelConfig,
   validateHostname as prodValidateHostname,
-  validatePort as prodValidatePort,
   type TunnelConfigParams,
   type RouteMapping,
 } from "../../src/lib/tunnel/tunnel-config";
@@ -53,10 +48,6 @@ import {
 // ─── 4. PRODUCTION IMPORTS: EDGE SERVICE REGISTRY ───────────────────────────
 import {
   EdgeServiceRegistry as ProdEdgeServiceRegistry,
-  createEdgeRegistry as prodCreateEdgeRegistry,
-  getServiceRoute as prodGetServiceRoute,
-  registerServiceRoute as prodRegisterServiceRoute,
-  normalizeHostname,
   type ServiceRouteEntry,
   type ServiceRouteStatus,
 } from "../../src/lib/edge/service-registry";
@@ -64,17 +55,12 @@ import {
 // ─── 5. PRODUCTION IMPORTS: KNIP ANALYZER ───────────────────────────────────
 import {
   runKnipAnalysis as prodRunKnipAnalysis,
-  executeNonBlockingScan as prodExecuteNonBlockingScan,
-  KnipAnalyzer as ProdKnipAnalyzer,
   type KnipScanOptions,
   type KnipAnalysisResult,
 } from "../../src/lib/buildpack/knip-analyzer";
 
 // ─── 6. PRODUCTION IMPORTS: PR PREVIEW MANAGER ──────────────────────────────
 import {
-  sleepPreviewEnvironment as prodSleepPreviewEnvironment,
-  destroyPreviewEnvironment as prodDestroyPreviewEnvironment,
-  handlePullRequestWebhook as prodHandlePullRequestWebhook,
   type GitHubPullRequestEvent,
 } from "../../src/lib/orchestrator/pr-manager";
 import { slugifyHostPart } from "../../src/lib/domain-service";

@@ -11,19 +11,13 @@
 
 import assert from "node:assert";
 import crypto from "node:crypto";
-import { PortManager, defaultPortManager } from "../../runner/src/port-manager";
+import { PortManager } from "../../runner/src/port-manager";
 import {
   generateHmacSignature,
   verifyHmacSignature,
   mapWebhookStatus,
-  mapPrismaBuildStatus,
   mapDockerStatus,
-  WebhookRunnerDriver,
-  QueueRunnerDriver,
-  SshRunnerDriver,
   RunnerDriverFactory,
-  RunnerDriverError,
-  AuthenticationError,
 } from "../../src/lib/orchestrator/runner-driver";
 import {
   validateHostname,
@@ -32,7 +26,6 @@ import {
   type RouteMapping,
 } from "../../src/lib/tunnel/tunnel-config";
 import {
-  EdgeServiceRegistry,
   createEdgeRegistry,
   normalizeHostname,
 } from "../../src/lib/edge/service-registry";

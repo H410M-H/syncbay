@@ -10,7 +10,6 @@
 import {
   registerTest,
   assertTrue,
-  assertFalse,
   assertEqual,
   assertIncludes,
 } from "../harness";

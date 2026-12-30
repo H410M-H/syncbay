@@ -5,7 +5,6 @@ import { maybeTriggerRecovery, scheduleDeployment } from "@/lib/orchestrator/sch
 import { cancelDeploymentJob } from "@/lib/orchestrator/job-queue";
 import { driverFor } from "@/lib/orchestrator/lifecycle";
 import { resolveHeadCommitSha } from "@/lib/orchestrator/pr-manager";
-import { purgeEdgeCache } from "@/lib/edge/edge-router";
 import { executeInstantRollback } from "@/lib/devops/instant-rollback";
 import { logEventBus } from "@/lib/telemetry/event-bus";
 import { requestTunnelReload } from "@/lib/tunnel/tunnel-sync";

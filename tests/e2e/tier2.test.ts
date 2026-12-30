@@ -8,7 +8,6 @@ import {
   assertTrue,
   assertFalse,
   assertEqual,
-  assertMatch,
   assertIncludes,
   assertThrows,
   assertRejects,

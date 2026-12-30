@@ -33,7 +33,7 @@ export function DevOpsSuite({ serviceId, projectId }: DevOpsSuiteProps) {
 
   // WAF query & mutation
   const { data: wafConfig, refetch: refetchWaf } = trpc.devops.getWafConfig.useQuery({ serviceId });
-  const { data: securityEvents, refetch: refetchEvents } = trpc.devops.getSecurityEvents.useQuery({ serviceId });
+  const { data: securityEvents } = trpc.devops.getSecurityEvents.useQuery({ serviceId });
   const updateWafMutation = trpc.devops.updateWafConfig.useMutation();
 
   const [rateLimitRpm, setRateLimitRpm] = useState<number>(wafConfig?.rateLimitRpm ?? 120);

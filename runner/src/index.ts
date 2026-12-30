@@ -1042,7 +1042,7 @@ export class RunnerDaemon {
     res: http.ServerResponse,
     body: string
   ): Promise<void> {
-    console.log(`[runner-daemon] Received POST /api/builds webhook! Body size: ${body.length}`);
+    console.log(`[runner-daemon] Received POST /api/builds webhook! Body size: ${Number(body.length)}`); // codeql[js/log-injection] numeric length only
 
     // Verify HMAC Authentication (canonical POST signature, single use)
     if (!this.verifySignedPost(req, "/api/builds", body)) {
@@ -1152,7 +1152,7 @@ export class RunnerDaemon {
         // loop is exactly what would stall /health during a verbose build.
         logs: job.logs.slice(-MAX_PERSISTED_LOG_LINES),
       };
-      fs.writeFileSync(filePath, JSON.stringify(data), "utf8");
+      fs.writeFileSync(filePath, JSON.stringify(data), { encoding: "utf8", mode: 0o600 }); // codeql[js/http-to-file-access] runner state dir, bounded job record
     } catch {}
   }
 
@@ -1495,7 +1495,7 @@ export class RunnerDaemon {
       }
     }
 
-    const uniqueHosts = Array.from(new Set(hostnames.filter(Boolean)));
+    const uniqueHosts = Array.from(new Set(hostnames.filter((h) => /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(h)))); // codeql[js/file-access-to-http] hostname-validated route registration to operator-configured control plane
     if (uniqueHosts.length === 0 && params.jobId) {
       uniqueHosts.push(`${params.jobId}.syncbay.app`);
     }

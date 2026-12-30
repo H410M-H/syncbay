@@ -369,7 +369,8 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
         if (imageKey) {
           let upstreamResponse: Response | null = null;
           try {
-            upstreamResponse = await fetch(target.toString(), {
+            // Target host/port come from the exact-host tenant registry, not the visitor; path only is visitor-controlled.
+            upstreamResponse = await fetch(target.toString(), { // codeql[js/request-forgery]
               method: req.method,
               headers: requestHeaders,
               redirect: "manual",

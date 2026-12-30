@@ -8,7 +8,6 @@ import {
   assertTrue,
   assertFalse,
   assertEqual,
-  assertMatch,
   assertIncludes,
 } from "../harness";
 
@@ -520,7 +519,7 @@ registerTest("F11-T1-02", "F11", 1, "Health check probe returning HTTP 500 rejec
 registerTest("F11-T1-03", "F11", 1, "Instant auto-rollback to previous active release on health check failure", async () => {
   const sm = adapter.createStateMachine();
   // 1. First deployment succeeded
-  const dep1 = sm.createDeployment({ id: "dep_v1", serviceId: "svc_web", healthCheckUrl: "/health" });
+  sm.createDeployment({ id: "dep_v1", serviceId: "svc_web", healthCheckUrl: "/health" });
   await sm.executeDeploymentLifecycle("dep_v1", { healthCheckResponse: { healthy: true, statusCode: 200 } });
   assertEqual(sm.getActiveDeployment("svc_web"), "dep_v1");
 

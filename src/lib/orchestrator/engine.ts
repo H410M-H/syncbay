@@ -1,13 +1,10 @@
 import { db } from "@/lib/db";
 import { logEventBus } from "@/lib/telemetry/event-bus";
-import { detectRuntime } from "@/lib/buildpack/detector";
-import { generateNixpacksPlan } from "@/lib/buildpack/nixpacks";
 import { resolveEnvironmentVariables, type DatabaseRef } from "@/lib/buildpack/resolver";
 import { generateDefaultSubdomain, resolveServiceHostnames } from "@/lib/domains/service-hosts";
 import { claimDefaultHostname } from "@/lib/domains/claim";
 import { resolveGithubToken } from "@/lib/github";
 import { assertServiceMayRun } from "@/lib/admin/guards";
-import { runKnipAnalysis } from "@/lib/buildpack/knip-analyzer";
 import { registerServiceRouteAsync } from "@/lib/edge/service-registry";
 import { deployPriority } from "./runner-pool";
 import { applyDatabaseEnv } from "@/lib/database-provider";
@@ -199,7 +196,7 @@ export async function executeDeployment(
 
     // Check if repository needs authenticated git clone credentials
     let resolvedRepoUrl = service?.repoUrl || undefined;
-    if (resolvedRepoUrl && /github\.com/i.test(resolvedRepoUrl) && !resolvedRepoUrl.includes("@")) {
+    if (resolvedRepoUrl && (() => { try { return new URL(resolvedRepoUrl).hostname === "github.com"; } catch { return false; } })() && !resolvedRepoUrl.includes("@")) {
       try {
         // Deploys nobody is signed in for (webhooks, cron recovery, always-on restarts) use a
         // token of the project's workspace; a revoked token is skipped.

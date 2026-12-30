@@ -8,7 +8,6 @@ import {
   assertTrue,
   assertFalse,
   assertEqual,
-  assertMatch,
   assertIncludes,
 } from "../harness";
 

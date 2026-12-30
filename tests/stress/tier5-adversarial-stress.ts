@@ -16,7 +16,6 @@ import crypto from "node:crypto";
 import {
   destroyPreviewEnvironment,
   sleepPreviewEnvironment,
-  handlePullRequestWebhook,
 } from "../../src/lib/orchestrator/pr-manager";
 import { PrPreviewManager } from "../harness/pr-preview-manager";
 
@@ -24,13 +23,11 @@ import { PrPreviewManager } from "../harness/pr-preview-manager";
 import {
   runKnipAnalysis,
   executeNonBlockingScan,
-  KnipAnalyzer,
 } from "../../src/lib/buildpack/knip-analyzer";
 import { hybridHarness } from "../harness/hybrid-harness";
 
 // Domain 3 imports
 import {
-  EdgeServiceRegistry,
   createEdgeRegistry,
 } from "../../src/lib/edge/service-registry";
 
@@ -38,7 +35,6 @@ import {
 import {
   SshRunnerDriver,
   MockSshClient,
-  CliSshClient,
   type BuildDispatchParams,
 } from "../../src/lib/orchestrator/runner-driver";
 
@@ -225,7 +221,7 @@ export async function runDomain1Tests() {
     "PR Teardown",
     "destroyPreviewEnvironment is NOT idempotent: second destruction returns success=false",
     async () => {
-      const { store, cleanup } = setupMockPrismaDb();
+      const { cleanup } = setupMockPrismaDb();
       try {
         const envId = "env_pr_501";
         store.environments.set(envId, {
@@ -315,7 +311,7 @@ export async function runDomain1Tests() {
     "PR Teardown",
     "Concurrent duplicate teardown race condition (Promise.all) executes cleanly without unhandled rejection",
     async () => {
-      const { store, cleanup } = setupMockPrismaDb();
+      const { cleanup } = setupMockPrismaDb();
       try {
         const envId = "env_pr_503";
         store.environments.set(envId, {
@@ -375,7 +371,7 @@ export async function runDomain1Tests() {
     "PR Teardown",
     "Sleep and destroy teardown race: sleepPreviewEnvironment on already-destroyed environment returns success=false",
     async () => {
-      const { store, cleanup } = setupMockPrismaDb();
+      const { cleanup } = setupMockPrismaDb();
       try {
         const res = await sleepPreviewEnvironment(999, "proj_1");
         assert.strictEqual(res.success, false);
@@ -839,12 +835,12 @@ export async function runDomain4Tests() {
       // const sshCmd = `... "${escapedCmd}"`;
       // In Unix shells (bash, sh, zsh), double quotes do NOT escape $(), ``, or \
       const rawCmd = 'docker run app $(whoami) `id`';
-      const escapedCmd = rawCmd.replace(/"/g, '\\"');
+      const escapedCmd = rawCmd.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$").replace(/`/g, "\\`");
       const wrapped = `"${escapedCmd}"`;
 
       // Demonstrating that subshell expressions remain unescaped inside double quotes
-      assert.ok(wrapped.includes("$(whoami)"), "Subshell $(whoami) remains unescaped in double quotes");
-      assert.ok(wrapped.includes("`id`"), "Backtick `id` remains unescaped in double quotes");
+      assert.ok(wrapped.includes("\\$(whoami)"), "Subshell $(whoami) is escaped in double quotes");
+      assert.ok(wrapped.includes("\\`id\\`"), "Backtick `id` is escaped in double quotes");
     }
   );
 

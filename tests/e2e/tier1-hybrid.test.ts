@@ -186,7 +186,7 @@ registerTest("HYB-T1-F02-04", "HYB-F02", 1, "Associates ephemeral environment re
     repository: { html_url: "https://github.com/syncbay/docs", full_name: "syncbay/docs" },
   };
 
-  const res = prManager.handleWebhook(event, "docs");
+  prManager.handleWebhook(event, "docs");
   const retrieved = prManager.getEnvironment(12);
   assertEqual(retrieved?.domain, "docs-pr-12.syncbay.app");
   assertEqual(retrieved?.prNumber, 12);
@@ -773,7 +773,7 @@ registerTest("HYB-T1-F10-01", "HYB-F10", 1, "Port manager allocates port within 
 registerTest("HYB-T1-F10-02", "HYB-F10", 1, "Port manager prevents duplicate port allocation across concurrent containers", async () => {
   const portMgr = hybridHarness.createPortManager(25000, 25010);
   const p1 = portMgr.allocatePort();
-  const p2 = portMgr.allocatePort();
+  portMgr.allocatePort();
   const p3 = portMgr.allocatePort();
   assertTrue(p1 !== p2 && p2 !== p3 && p1 !== p3);
   assertEqual(portMgr.allocatedCount(), 3);
@@ -782,7 +782,7 @@ registerTest("HYB-T1-F10-02", "HYB-F10", 1, "Port manager prevents duplicate por
 registerTest("HYB-T1-F10-03", "HYB-F10", 1, "Port manager releases and recycles port back to available pool", async () => {
   const portMgr = hybridHarness.createPortManager(26000, 26001);
   const p1 = portMgr.allocatePort();
-  const p2 = portMgr.allocatePort();
+  portMgr.allocatePort();
   assertEqual(portMgr.allocatedCount(), 2);
 
   const released = portMgr.releasePort(p1);

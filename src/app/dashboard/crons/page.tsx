@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { trpc } from "@/lib/trpc-client";
 import { useDashboard } from "../dashboard-shell";
 import { BackButton } from "@/components/ui/back-button";
@@ -10,8 +9,8 @@ import { CronHeadersField, cronHeaderRowsToRecord, type CronHeaderRow } from "@/
 
 export default function CronsPage() {
   const dashboard = useDashboard();
-  const { data: workspaces, isLoading: wsLoading } = trpc.workspace.list.useQuery();
-  const [selectedWsId, setSelectedWsId] = useState<string>("");
+  const { data: workspaces } = trpc.workspace.list.useQuery();
+  const [selectedWsId] = useState<string>("");
 
   const activeWorkspace =
     workspaces?.find((w) => w.id === (selectedWsId || dashboard?.currentWorkspace?.id)) ||

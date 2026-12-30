@@ -21,12 +21,10 @@ import {
 } from "../../src/lib/buildpack/detector";
 import {
   generateNixpacksPlan,
-  generateOciManifest,
   type BuildOptions,
 } from "../../src/lib/buildpack/nixpacks";
 import {
   resolveEnvironmentVariables,
-  resolveVariableValue,
   maskSecret,
   type EnvVar,
   type ResolutionContext,

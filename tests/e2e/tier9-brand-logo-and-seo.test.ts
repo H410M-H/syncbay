@@ -17,7 +17,6 @@ import {
 import fs from "fs";
 import path from "path";
 import robots from "../../src/app/robots";
-import sitemap from "../../src/app/sitemap";
 
 // ─── 1. Brand Logo Assets Verification ──────────────────────────────────────
 registerTest("BRAND-01", "BRAND_ASSETS", 9, "All brand icons and avatar files exist in public/ and src/app/", () => {
@@ -68,7 +67,7 @@ registerTest("SEO-01", "SEO_METADATA", 9, "Root layout metadata contains canonic
   assertTrue(content.includes("manifest: \"/site.webmanifest\""), "Manifest must be linked");
   assertTrue(content.includes("/og-image.png"), "Must reference og-image.png");
   assertTrue(content.includes("/brand-logo.png"), "Must reference brand-logo.png");
-  assertTrue(content.includes("https://schema.org"), "Must include JSON-LD schema");
+  assertTrue(content.includes('"@context": "https://schema.org"'), "Must include JSON-LD schema");
   assertTrue(content.includes("\"@type\": \"Organization\""), "Must include Organization schema");
 });
 

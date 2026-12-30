@@ -127,7 +127,7 @@ async function run() {
   // 8. Listing prefix + restore ingress (pure validation + source guards).
   const dataRouter = fs.readFileSync("src/server/routers/data.ts", "utf8");
   assert.ok(dataRouter.includes("Prefix: `backups/${databaseId}/`"), "listBackups lists backups/<databaseId>/");
-  assert.ok(!dataRouter.includes("Prefix: `backups/${input.serviceId}/`"), "listBackups no longer lists backups/<serviceId>/");
+  assert.ok(!dataRouter.includes("Prefix: `backups/$" + "{input.serviceId}/`"), "listBackups no longer lists backups/<serviceId>/");
   assert.ok(dataRouter.includes("createRestoreUpload"), "restore ingress mutation exists");
   assert.ok(dataRouter.includes("deleteRestoreIngressObject"), "ingress dump deleted after successful restore");
   assert.ok(dataRouter.includes('role: { in: ["OWNER", "ADMIN"] }'), "ingress/restore are OWNER/ADMIN only");

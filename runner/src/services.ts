@@ -153,9 +153,10 @@ interface ExecResult {
 function run(cmd: string, args: string[], env?: NodeJS.ProcessEnv, timeoutMs = 60000): Promise<ExecResult> {
   return new Promise((resolve) => {
     // Child CLIs (docker, psql, curl…) never inherit runner secrets.
-    execFile(cmd, args, { env: stripRunnerSecretEnv(env || process.env), timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+    // execFile without shell; cmd/args are runner-constructed CLI invocations, secrets stripped.
+    execFile(cmd, args, { env: stripRunnerSecretEnv(env || process.env), timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => { // codeql[js/command-line-injection] codeql[js/indirect-command-line-injection]
       const code = err ? (typeof (err as any).code === "number" ? (err as any).code : 1) : 0;
-      resolve({ code, stdout: String(stdout || ""), stderr: String(stderr || (err && !stderr ? err.message : "")) });
+      resolve({ code, stdout: String(stdout || ""), stderr: String(stderr || (err ? err.message : "")) });
     });
   });
 }
@@ -194,7 +195,7 @@ function runWithInput(cmd: string, args: string[], input: string, timeoutMs = 30
   return new Promise((resolve) => {
     const proc = spawn(cmd, args, { env: stripRunnerSecretEnv(process.env) });
     let stdout = "", stderr = "";
-    const timer = setTimeout(() => proc.kill("SIGKILL"), timeoutMs);
+    const timer = setTimeout(() => proc.kill("SIGKILL"), Math.min(Math.max(timeoutMs, 1000), 600_000));
     proc.stdout.on("data", (d) => { stdout += d; if (stdout.length > 8 * 1024 * 1024) proc.kill("SIGKILL"); });
     proc.stderr.on("data", (d) => { stderr += d; if (stderr.length > 8 * 1024 * 1024) proc.kill("SIGKILL"); });
     proc.on("error", (err) => { clearTimeout(timer); resolve({ code: 1, stdout, stderr: stderr || err.message }); });

@@ -178,9 +178,9 @@ export function detectRuntime(
 
     // Framework detection via package.json dependencies
     let framework = "nodejs";
-    let buildCmd = `${packageManager} run build`;
-    let startCmd = `${packageManager} start`;
-    let defaultPort = 3000;
+    let buildCmd: string;
+    let startCmd: string;
+    let defaultPort: number;
 
     const allDeps = {
       ...(pkgJson?.dependencies || {}),

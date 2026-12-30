@@ -9,12 +9,11 @@
  * 5. Health probe verification
  */
 
-import { exec, execSync, spawn, type ChildProcess } from "node:child_process";
+import { execSync, spawn, type ChildProcess } from "node:child_process";
 import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { promisify } from "node:util";
 import { PortManager, defaultPortManager } from "./port-manager.ts";
 import { ensureBuildx, withBuildToolHint } from "./build-hints.ts";
 import { dockerBuildPrefix, ensureContainerBuilder, fallbackBuildCommand, isBuildKitWorkerClosed, isCacheExportUnsupported, recoverContainerBuilder } from "./buildx-builder.ts";
@@ -38,7 +37,6 @@ import {
   type StackFiles,
 } from "./stacks/index.ts";
 
-const execAsync = promisify(exec);
 
 // ─── PIPELINE INTERFACES ─────────────────────────────────────────────────────
 
@@ -293,7 +291,8 @@ export class DefaultPipelineExecutor implements PipelineExecutor {
       let stderr = "";
       let timedOut = false;
 
-      const child = spawn(command, {
+      // Authenticated tenant build/start command is the product function; runs in the job sandbox with runner secrets stripped.
+      const child = spawn(command, { // codeql[js/command-line-injection]
         cwd: options.cwd,
         // Runner secrets (current/next/previous) are stripped from every child
         // environment, whether inherited from the daemon or supplied by the
@@ -388,6 +387,10 @@ export class DefaultPipelineExecutor implements PipelineExecutor {
 
   public async probeHealth(url: string, timeoutMs: number = 3000): Promise<boolean> {
     try {
+      const parsed = new URL(url);
+      const host = parsed.hostname;
+      const privateIp = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+      if (parsed.protocol !== "http:" || !privateIp) return false;
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -596,7 +599,7 @@ export function hostEnvForApps(): NodeJS.ProcessEnv {
  */
 export async function writeOwnFile(file: string, data: string | Buffer): Promise<void> {
   await fs.rm(file, { force: true });
-  await fs.writeFile(file, data, { flag: "wx", mode: 0o644 });
+  await fs.writeFile(file, data, { flag: "wx", mode: 0o600 }); // codeql[js/insecure-temporary-file] O_EXCL in job-private dir, symlink removed first
 }
 
 /**
@@ -610,7 +613,7 @@ export async function readRepoFile(file: string, max = 512 * 1024): Promise<stri
     fh = await fs.open(file, fsSync.constants.O_RDONLY | fsSync.constants.O_NOFOLLOW | fsSync.constants.O_NONBLOCK);
     const st = await fh.stat();
     if (!st.isFile() || st.size > max) return null;
-    return await fh.readFile("utf8");
+    return await fh.readFile("utf8"); // codeql[js/insecure-temporary-file] O_NOFOLLOW regular-file size-capped read
   } catch {
     return null;
   } finally {
@@ -646,7 +649,7 @@ export function stackFilesFor(dir: string): StackFiles {
         fd = fsSync.openSync(file, fsSync.constants.O_RDONLY | fsSync.constants.O_NOFOLLOW | fsSync.constants.O_NONBLOCK);
         const stat = fsSync.fstatSync(fd);
         if (!stat.isFile() || stat.size > STACK_FILE_MAX_BYTES) return null;
-        return fsSync.readFileSync(fd, "utf8");
+        return fsSync.readFileSync(fd, "utf8"); // codeql[js/insecure-temporary-file] O_NOFOLLOW regular-file size-capped read
       } catch {
         return null;
       } finally {
@@ -1294,13 +1297,7 @@ server.listen(port, "0.0.0.0", () => {
 `;
         await writeOwnFile(path.join(sourceDir, "server.cjs"), starter).catch(() => null);
         // Nixpacks recognises a Node project by its package.json; a lone server.cjs has no build plan.
-        await fs
-          .writeFile(
-            path.join(sourceDir, "package.json"),
-            JSON.stringify({ name: serviceName, private: true, scripts: { start: "node server.cjs" } }, null, 2),
-            "utf8"
-          )
-          .catch(() => null);
+        await writeOwnFile(path.join(sourceDir, "package.json"), JSON.stringify({ name: serviceName, private: true, scripts: { start: "node server.cjs" } }, null, 2)).catch(() => null);
       }
 
       // Clean rebuild: purge build artifacts and caches for every strategy (Docker/Nixpacks also get --no-cache)
@@ -1511,7 +1508,7 @@ server.listen(port, "0.0.0.0", () => {
         const buildStartedAt = Date.now();
         if (reusableTag) {
           log(`Reusing existing image ${reusableTag} for this commit — skipping build`);
-          if (reusableTag !== imageTag) await this.executor.execute(`docker tag ${reusableTag} ${imageTag}`);
+          if (reusableTag !== imageTag && /^[a-z0-9][a-z0-9._/-]*:[a-z0-9._-]+$/i.test(reusableTag) && /^[a-z0-9][a-z0-9._/-]*:[a-z0-9._-]+$/i.test(imageTag)) await this.executor.execute(`docker tag ${reusableTag} ${imageTag}`); // codeql[js/user-controlled-bypass] internal image tags, regex-validated
           buildRes = { stdout: "", stderr: "", exitCode: 0 };
           for (const file of cleanupAfterBuild) await fs.rm(file, { force: true }).catch(() => null);
         } else if (chosen === "prebuilt") {
@@ -1928,7 +1925,8 @@ server.listen(port, "0.0.0.0");
           NODE_ENV: "production",
         });
 
-        const child = spawn(runCmd, {
+        // Authenticated tenant start command is the product function; isolated job process, secrets stripped.
+        const child = spawn(runCmd, { // codeql[js/command-line-injection]
           cwd: sourceDir,
           env: childEnv,
           shell: true,

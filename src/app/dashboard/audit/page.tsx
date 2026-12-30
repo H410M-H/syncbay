@@ -7,7 +7,7 @@ import { BackButton } from "@/components/ui/back-button";
 
 export default function AuditPage() {
   const dashboard = useDashboard();
-  const { data: fetchedWorkspaces, isLoading: wsLoading } = trpc.workspace.list.useQuery();
+  const { data: fetchedWorkspaces } = trpc.workspace.list.useQuery();
   const workspaces = dashboard?.workspaces || fetchedWorkspaces;
   const [selectedWsId, setSelectedWsId] = useState<string>("");
   const [filterQuery, setFilterQuery] = useState("");

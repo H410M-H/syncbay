@@ -220,7 +220,7 @@ test("proxy: app never sees __sb_port; RSC-style redirect Location does not leak
     seen.push({ url: req.url, port: req.headers["x-syncbay-port"] as string, upstream: req.headers["x-syncbay-upstream"] as string });
     if ((req.url || "").includes("_rsc=")) {
       // Next.js RSC canonicalisation: 307 preserving the query it received.
-      res.writeHead(307, { Location: req.url || "/" });
+      const loc = req.url && req.url.startsWith("/") && !req.url.startsWith("//") ? req.url : "/"; res.writeHead(307, { Location: loc });
       res.end();
       return;
     }
