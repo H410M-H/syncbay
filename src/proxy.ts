@@ -15,18 +15,23 @@ import { RESERVED_PLATFORM_SUBDOMAINS } from "@/lib/domains/alias";
  * TTL L1 cache hydrated from the shared L2 store (Upstash / Postgres) on a miss.
  */
 
-// Control-plane paths that are never rewritten, on any host.
-const BYPASS_PREFIXES = [
-  "/api/healthz",
-  "/api/trpc",
-  "/api/auth",
-  "/api/webhooks",
-  "/api/deployments",
-  "/api/v1/services/edge-resolve",
-  "/api/v1/services/edge-register",
-  "/api/v1/services/wake",
-  "/service-preview",
-];
+// Platform paths that stay on the control plane even on a service host: the
+// cold-start splash itself, its wake button, and its deployment-log SSE
+// stream (all called relative to the tenant hostname by the splash page).
+// Every other path on a service host — including /api/* such as a tenant
+// app's own /api/trpc or /api/auth — belongs to the deployed app and is
+// rewritten to its upstream. Control-plane hosts pass everything through
+// below, so platform /api/* needs no host-blind bypass list (that list
+// intercepted tenant API routes with the platform NextAuth/tRPC handlers).
+const PLATFORM_ONLY_PREFIXES = ["/api/v1/services/wake", "/service-preview"];
+const PLATFORM_ONLY_PATTERN = /^\/api\/deployments\/[^/]+\/logs\/stream$/;
+
+function isPlatformOnlyPath(pathname: string): boolean {
+  return (
+    PLATFORM_ONLY_PATTERN.test(pathname) ||
+    PLATFORM_ONLY_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
+  );
+}
 
 const CONTROL_PLANE_HOSTS = new Set(["syncbay.app", "www.syncbay.app", "cname.syncbay.app", "localhost"]);
 
@@ -129,16 +134,16 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
   const host = extractHost((trustForwardedHost ? req.headers.get("x-forwarded-host") || req.headers.get("host") : req.headers.get("host")) || "");
   const { pathname } = req.nextUrl;
 
-  // Static assets and internal endpoints should never be rewritten
-  if (BYPASS_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
-    return NextResponse.next();
-  }
-
   if (isControlPlaneHost(host)) {
     if (pathname.startsWith("/_next") || pathname === "/favicon.ico") {
       return NextResponse.next();
     }
     return passThrough(req);
+  }
+
+  // Splash/wake/log-stream stay platform-side on service hosts (see above).
+  if (isPlatformOnlyPath(pathname)) {
+    return NextResponse.next();
   }
 
   const platformSub = platformSubdomain(host);
