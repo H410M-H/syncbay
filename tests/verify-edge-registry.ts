@@ -129,7 +129,15 @@ function matchHostname(cond: any, hostname: string): boolean {
     },
     findMany: async () => dbState.services.filter((s) => !s.deletedAt),
   },
-  deployment: { findUnique: async () => null },
+  deployment: {
+    findUnique: async () => null,
+    // Live-version lookup behind the newest-deployments window (resolve.ts).
+    findFirst: async ({ where }: any) => {
+      const svc = dbState.services.find((x) => x.id === where.serviceId);
+      const all = [...(svc?.deployments || []), ...(svc?.olderDeployments || [])];
+      return all.find((d) => d.status === where.status && d.assignedPort) ?? null;
+    },
+  },
 };
 
 function setEnv(opts: { upstash: boolean; db: boolean }) {
@@ -432,6 +440,28 @@ async function run() {
     assert.ok(dbState.domains.some((d) => d.hostname === "emochipk-production.syncbay.app" && d.serviceId === "srv_legacy" && d.isGenerated), "Domain row claimed and persisted");
     assert.strictEqual(await resolveServiceRoute("emochipk-prod.syncbay.app"), null, "near-miss host still 404s (no fuzzy match)");
     console.log("  ✔ exact generated host claims its Domain row; near-miss stays unknown");
+  }
+
+  // ─── 10. Live version behind >8 failed retries ───────────────────────────
+  console.log("\n[9] ACTIVE version behind 9 FAILED retries still routes...");
+  {
+    reset();
+    setEnv({ upstash: false, db: true });
+    // Resolver window is the newest 8 deployments; emochipk had 9 failed v4
+    // attempts, pushing its still-running ACTIVE version out of the window —
+    // the host answered 502 FAILED while the container was up.
+    dbState.services = [
+      {
+        id: "srv_shop9", name: "shop9", port: 10070, isPaused: false,
+        deployments: Array.from({ length: 9 }, () => ({ status: "FAILED", assignedPort: null, runnerDriver: "webhook" })),
+        olderDeployments: [{ status: "ACTIVE", assignedPort: 10070, runnerDriver: "webhook" }],
+      },
+    ];
+    dbState.domains = [{ hostname: "shop9-production.syncbay.app", serviceId: "srv_shop9", status: "ACTIVE" }];
+    const route = await resolveServiceRoute("shop9-production.syncbay.app");
+    assert.strictEqual(route?.status, "ACTIVE", "live version found beyond the newest-8 window");
+    assert.strictEqual(route?.targetPort, 10070);
+    console.log("  ✔ failed retries do not evict the live version from routing");
   }
 
   console.log("\n================================================================================");

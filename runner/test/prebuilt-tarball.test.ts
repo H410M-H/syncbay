@@ -8,4 +8,15 @@ await assert.rejects(()=>extractStandaloneTarball(tar([{name:"server.js",type:"2
 await assert.rejects(()=>extractStandaloneTarball(tar([{name:"server.js",type:"3"}]),dir),/special/);
 await assert.rejects(()=>extractStandaloneTarball(tar([{name:"server.js",data:"x"}]),dir),/missing/);
 assert.throws(()=>validateTarballInput({url:"http://x",sha256:"a".repeat(64),sizeBytes:1}),/https/);
+// Large entry spanning many stream chunks extracts byte-exact (streaming reader),
+// and the daemon path must never buffer the whole artifact again: buffering a
+// 55 MiB gzip + 152 MiB tar OOM-killed the 192 MiB-capped runner mid-deploy.
+const big="a".repeat(8*1024*1024)+"tail";
+const bigDir=await fs.mkdtemp(path.join(os.tmpdir(),"sb-tar-big-"));
+const rb=await extractStandaloneTarball(tar([{name:"server.js",data:big},{name:".next/static/a.js",data:"y"},{name:"public/a.txt",data:"z"}]),bigDir);
+assert.equal(rb.totalBytes,big.length+2);
+assert.equal(await fs.readFile(path.join(bigDir,"server.js"),"utf8"),big);
+const src=await fs.readFile(new URL("../src/prebuilt-tarball.ts",import.meta.url),"utf8");
+assert.ok(!/gunzipSync\s*\(/.test(src),"no whole-tar gunzipSync call in daemon");
+assert.ok(!src.includes("Buffer.concat(chunks)"),"no whole-download buffering in daemon");
 console.log("prebuilt-tarball ok");
