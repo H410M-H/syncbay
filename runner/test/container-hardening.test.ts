@@ -9,7 +9,7 @@ import {
 
 // Defaults: caps + cap-drop + no-new-privileges, no forced user/read-only.
 const defaults = containerHardeningFlags({} as NodeJS.ProcessEnv);
-for (const flag of ["--memory=1g", "--memory-swap=1g", "--cpus=1", "--pids-limit=512", "--cap-drop=ALL", "--security-opt=no-new-privileges:true"]) {
+for (const flag of ["--memory=1g", "--memory-swap=1g", "--cpus=1", "--pids-limit=512", "--cap-drop=ALL", "--security-opt=no-new-privileges:true", "--sysctl=net.ipv4.ip_unprivileged_port_start=0"]) {
   assert.ok(defaults.includes(flag), `default flags include ${flag}`);
 }
 assert.ok(!defaults.includes("--user="), "non-root is opt-in");

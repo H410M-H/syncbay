@@ -99,6 +99,10 @@ export function containerHardeningFlags(env: NodeJS.ProcessEnv = process.env, ti
     `--pids-limit=${pids}`,
     "--cap-drop=ALL",
     "--security-opt=no-new-privileges:true",
+    // Non-root images (e.g. the generated nginx static template) must still be
+    // able to bind a service port below 1024 inside their own netns; the port
+    // is only ever published on loopback to the runner proxy.
+    "--sysctl=net.ipv4.ip_unprivileged_port_start=0",
   ];
   const user = env.RUNNER_CONTAINER_USER?.trim();
   if (user && USER_RE.test(user)) flags.push(`--user=${user}`);
