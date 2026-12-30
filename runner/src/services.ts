@@ -196,7 +196,7 @@ function runWithInput(cmd: string, args: string[], input: string, timeoutMs = 30
     let stdout = "", stderr = "";
     const timer = setTimeout(() => proc.kill("SIGKILL"), timeoutMs);
     proc.stdout.on("data", (d) => { stdout += d; if (stdout.length > 8 * 1024 * 1024) proc.kill("SIGKILL"); });
-    proc.stderr.on("data", (d) => { stderr += d; });
+    proc.stderr.on("data", (d) => { stderr += d; if (stderr.length > 8 * 1024 * 1024) proc.kill("SIGKILL"); });
     proc.on("error", (err) => { clearTimeout(timer); resolve({ code: 1, stdout, stderr: stderr || err.message }); });
     proc.on("close", (code) => { clearTimeout(timer); resolve({ code: code ?? 1, stdout, stderr }); });
     proc.stdin.end(input);
@@ -694,13 +694,13 @@ export class RunnerServices {
 
     const params = parseJson(body);
     const presignedUrl = typeof params?.presignedUrl === "string" ? params.presignedUrl : null;
-    if (!presignedUrl) return sendJson(res, 400, { error: "presignedUrl required" });
+    if (!presignedUrl || !/^https:\/\//.test(presignedUrl)) return sendJson(res, 400, { error: "presignedUrl (https) required" });
 
     const containerName = record.containerName || `syncbay-db-${id}`;
     if (!SAFE_ID.test(containerName)) return sendJson(res, 400, { error: "Invalid container name" });
     // Pass presignedUrl via environment variable — never interpolate URLs into shell strings
     const backup = databasePipelineCommand(
-      "docker exec \"$CONTAINER\" pg_dump -U postgres main | gzip | curl -fsSL -T - -X PUT -H 'Content-Type: application/gzip' \"$UPLOAD_URL\""
+      "docker exec \"$CONTAINER\" pg_dump -U postgres main | gzip | curl --proto =https --max-redirs 0 -fsS -T - -X PUT -H 'Content-Type: application/gzip' \"$UPLOAD_URL\""
     );
     const result = await run(
       backup.cmd,
@@ -737,8 +737,8 @@ export class RunnerServices {
       return sendJson(res, 409, { error: `Target is not empty (${existing} public tables); restore refused` });
     // Presigned URL via env only, never argv/shell interpolation. ON_ERROR_STOP: first error aborts.
     const pipe = format === "gzip"
-      ? 'curl -fsSL "$DOWNLOAD_URL" | gunzip -c | docker exec -i "$CONTAINER" psql -U postgres -d main -v ON_ERROR_STOP=1 -q'
-      : 'curl -fsSL "$DOWNLOAD_URL" | docker exec -i "$CONTAINER" psql -U postgres -d main -v ON_ERROR_STOP=1 -q';
+      ? 'curl --proto =https --max-redirs 0 -fsS "$DOWNLOAD_URL" | gunzip -c | docker exec -i "$CONTAINER" psql -U postgres -d main -v ON_ERROR_STOP=1 -q'
+      : 'curl --proto =https --max-redirs 0 -fsS "$DOWNLOAD_URL" | docker exec -i "$CONTAINER" psql -U postgres -d main -v ON_ERROR_STOP=1 -q';
     const restore = databasePipelineCommand(pipe);
     const result = await run(restore.cmd, restore.args,
       { ...process.env, CONTAINER: containerName, DOWNLOAD_URL: presignedUrl }, 600_000);

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 
 const previousSha = process.env.VERCEL_GIT_PREVIOUS_SHA;
-if (!previousSha) process.exit(1);
+if (!previousSha || !/^[0-9a-f]{7,40}$/i.test(previousSha)) process.exit(1);
 
 const result = spawnSync("git", ["diff", "--name-only", previousSha, "HEAD"], {
   encoding: "utf8",

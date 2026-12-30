@@ -151,7 +151,7 @@ export function builderCreateCommand(name: string, caps: BuilderCaps, configPath
 function writeBuildkitdConfig(name: string, caps: BuilderCaps, log: (line: string) => void): string | null {
   try {
     const file = path.join(os.tmpdir(), `syncbay-buildkitd-${name}.toml`);
-    fs.writeFileSync(file, buildkitdConfig(caps));
+    fs.writeFileSync(file, buildkitdConfig(caps), { mode: 0o600 });
     return file;
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);

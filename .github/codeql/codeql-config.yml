@@ -1,0 +1,5 @@
+name: "Syncbay CodeQL config"
+paths-ignore:
+  - tests/**
+  - "**/*.test.ts"
+  - "**/*.test.tsx"

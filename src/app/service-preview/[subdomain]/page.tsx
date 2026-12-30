@@ -696,10 +696,10 @@ export default async function ServicePreviewPage({
         dangerouslySetInnerHTML={{
           __html: `
             (function() {
-              var serviceSubdomain = ${JSON.stringify(subdomain)};
-              var deploymentId = ${JSON.stringify(deploymentId)};
-              var serviceId = ${JSON.stringify(service?.id || "")};
-              var currentStatus = ${JSON.stringify(status)};
+              var serviceSubdomain = ${JSON.stringify(subdomain).replace(/</g, "\\u003c")};
+              var deploymentId = ${JSON.stringify(deploymentId).replace(/</g, "\\u003c")};
+              var serviceId = ${JSON.stringify(service?.id || "").replace(/</g, "\\u003c")};
+              var currentStatus = ${JSON.stringify(status).replace(/</g, "\\u003c")};
               var probeCount = 0;
               var isRedirecting = false;
               var eventSource = null;

@@ -179,7 +179,21 @@ export function assertUpstreamUrl(url: string): string {
   } catch {
     throw new Error(`Invalid upstream URL "${url}"`);
   }
-  if (!/^https?:$/.test(parsed.protocol)) throw new Error("Upstream URL must be http(s)");
+  if (parsed.protocol !== "https:") throw new Error("Explicit upstream URL must be https");
+  const host = parsed.hostname.toLowerCase();
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  const privateIpv4 = ipv4 && (
+    Number(ipv4[1]) === 10 || Number(ipv4[1]) === 127 || Number(ipv4[1]) === 0 ||
+    (Number(ipv4[1]) === 172 && Number(ipv4[2]) >= 16 && Number(ipv4[2]) <= 31) ||
+    (Number(ipv4[1]) === 192 && Number(ipv4[2]) === 168) ||
+    (Number(ipv4[1]) === 169 && Number(ipv4[2]) === 254) ||
+    (Number(ipv4[1]) === 100 && Number(ipv4[2]) >= 64 && Number(ipv4[2]) <= 127));
+  if (privateIpv4 || host === "localhost" || host.endsWith(".localhost") ||
+      host.endsWith(".local") || host.endsWith(".internal") ||
+      host === "::1" || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd") ||
+      parsed.username || parsed.password) {
+    throw new Error("Explicit upstream URL must be a public https origin");
+  }
   return parsed.origin;
 }
 

@@ -72,7 +72,7 @@ function NewBucketWizardContent() {
         name: cleanName,
       });
 
-      router.push(`/dashboard/projects/${selectedProjectId}?tab=databases`);
+      router.push(`/dashboard/projects/${encodeURIComponent(selectedProjectId)}?tab=databases`);
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to create bucket");
       setSubmitting(false);
@@ -84,7 +84,7 @@ function NewBucketWizardContent() {
       {/* ── Header ── */}
       <div style={{ marginBottom: "28px" }}>
         <BackButton
-          fallbackUrl={selectedProjectId ? `/dashboard/projects/${selectedProjectId}?tab=databases` : "/dashboard/projects"}
+          fallbackUrl={selectedProjectId ? `/dashboard/projects/${encodeURIComponent(selectedProjectId)}?tab=databases` : "/dashboard/projects"}
           label="Back to Project"
         />
         <h1 className="page-title">Create an Object Storage Bucket</h1>
@@ -237,7 +237,7 @@ function NewBucketWizardContent() {
         {/* ── Submit Buttons ── */}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px" }}>
           <Link
-            href={selectedProjectId ? `/dashboard/projects/${selectedProjectId}?tab=databases` : "/dashboard/projects"}
+            href={selectedProjectId ? `/dashboard/projects/${encodeURIComponent(selectedProjectId)}?tab=databases` : "/dashboard/projects"}
             className="btn btn-secondary"
           >
             Cancel

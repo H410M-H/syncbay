@@ -31,7 +31,7 @@ export function sanitizeVolumes(input: unknown): VolumeMount[] {
     if (!v || typeof v !== "object") continue;
     const { id, name, mountPath, sizeGb } = v as Record<string, unknown>;
     if (typeof id !== "string" || !SAFE_ID.test(id)) continue;
-    if (typeof mountPath !== "string" || !mountPath.trim() || mountPath.includes("..") || /[\s:"'`$\\]/.test(mountPath)) continue;
+    if (typeof mountPath !== "string" || !mountPath.trim() || !/^\/?[A-Za-z0-9_][A-Za-z0-9_.\/-]*$/.test(mountPath.trim()) || mountPath.includes("..")) continue;
     out.push({
       id,
       name: typeof name === "string" && name ? name : id,

@@ -301,12 +301,12 @@ export function matchPathPattern(path: string, pattern: string): boolean {
   if (pat === "*" || pat === "/*") return true;
   let re = patternCache.get(pat);
   if (!re) {
-    const escaped = pat.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+    const escaped = pat.replace(/\*+/g, "*").split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
     re = new RegExp(`^${escaped}$`, "i");
     if (patternCache.size > 1000) patternCache.clear();
     patternCache.set(pat, re);
   }
-  return re.test(normalizePath(path));
+  return re.test(normalizePath(path).slice(0, 2048));
 }
 
 export function validateWafRule(input: { type: string; value: string; rateLimitRpm?: number | null }): void {

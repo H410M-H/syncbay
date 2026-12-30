@@ -175,7 +175,7 @@ function NewServiceWizardContent() {
         }
       }
 
-      const redirect = `/dashboard/projects/${selectedProjectId}?tab=services`;
+      const redirect = `/dashboard/projects/${encodeURIComponent(selectedProjectId)}?tab=services`;
       router.push(setupError ? `${redirect}&setupError=${encodeURIComponent(setupError)}` : redirect);
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to create service");
@@ -188,7 +188,7 @@ function NewServiceWizardContent() {
       {/* ── Header ── */}
       <div style={{ marginBottom: "28px" }}>
         <BackButton
-          fallbackUrl={selectedProjectId ? `/dashboard/projects/${selectedProjectId}` : "/dashboard/projects"}
+          fallbackUrl={selectedProjectId ? `/dashboard/projects/${encodeURIComponent(selectedProjectId)}` : "/dashboard/projects"}
           label="Back to Project"
         />
         <h1 className="page-title">Create a New Service</h1>
@@ -547,7 +547,7 @@ function NewServiceWizardContent() {
         {/* ── Submit Buttons ── */}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px", marginTop: "8px" }}>
           <Link
-            href={selectedProjectId ? `/dashboard/projects/${selectedProjectId}` : "/dashboard/projects"}
+            href={selectedProjectId ? `/dashboard/projects/${encodeURIComponent(selectedProjectId)}` : "/dashboard/projects"}
             className="btn btn-secondary"
           >
             Cancel
