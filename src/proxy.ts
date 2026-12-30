@@ -369,7 +369,7 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
         if (imageKey) {
           let upstreamResponse: Response | null = null;
           try {
-            upstreamResponse = await fetch(target, {
+            upstreamResponse = await fetch(target.toString(), {
               method: req.method,
               headers: requestHeaders,
               redirect: "manual",

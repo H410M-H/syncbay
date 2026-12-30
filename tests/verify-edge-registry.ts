@@ -26,6 +26,7 @@ import {
   UpstashRestStore,
 } from "../src/lib/edge/service-registry";
 import { proxy, tenantUpstreamPathname } from "../src/proxy";
+import { imageProxyKey, serveLinkedBucketImage } from "../src/lib/edge/image-fallback";
 
 // ─── Controllable clock ──────────────────────────────────────────────────────
 const realNow = Date.now.bind(Date);
