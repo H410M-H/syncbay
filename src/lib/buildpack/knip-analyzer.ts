@@ -1024,19 +1024,4 @@ export async function executeNonBlockingScan(
   }
 }
 
-/**
- * KnipAnalyzer class providing object-oriented oracle interface
- */
-export class KnipAnalyzer {
-  async runAnalysis(options: KnipScanOptions): Promise<KnipAnalysisResult> {
-    return runKnipAnalysis(options);
-  }
-
-  async executeNonBlockingScan(
-    options: KnipScanOptions,
-    buildLogStream?: (line: string) => void
-  ): Promise<NonBlockingScanResult> {
-    return executeNonBlockingScan(options, buildLogStream);
-  }
-}
 
