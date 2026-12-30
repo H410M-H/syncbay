@@ -1,10 +1,18 @@
 import assert from "node:assert";
 import fs from "node:fs";
-import { browserUploadCorsRule, browserUploadOrigins } from "../src/lib/storage/r2-browser-cors";
+import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import {
+  browserUploadCorsRule,
+  browserUploadOrigins,
+  browserUploadPresignOptions,
+  r2BrowserUploadClientConfig,
+} from "../src/lib/storage/r2-browser-cors";
 
 const rule = browserUploadCorsRule({} as NodeJS.ProcessEnv);
 assert.ok(rule.AllowedOrigins.includes("https://syncbay.app"));
 assert.deepEqual(rule.AllowedMethods, ["PUT"]);
+assert.ok(rule.AllowedHeaders.includes("content-length"));
 assert.ok(rule.AllowedHeaders.includes("x-amz-checksum-sha256"));
 assert.ok(rule.AllowedHeaders.includes("x-amz-meta-*"));
 // Env extras: exact https origins only, no wildcards/paths.
@@ -19,4 +27,50 @@ assert.ok(read("src/lib/prebuilt-tarball.ts").includes("ensureBrowserUploadCors"
 const ui = read("src/components/services/tarball-upload.tsx");
 assert.ok(ui.includes("createTarballUpload") && ui.includes("deployment.trigger"), "tarball UI uploads then deploys");
 assert.ok(read("src/app/dashboard/services/[id]/page.tsx").includes("<TarballUpload"), "service page hosts tarball route");
-console.log("verify-r2-browser-upload: ok");
+assert.ok(read("src/lib/database/restore.ts").includes("browserUploadPresignOptions(expiresInSeconds, requiredHeaders)"), "restore presign signs required headers");
+assert.ok(read("src/lib/prebuilt-tarball.ts").includes("browserUploadPresignOptions(exp,requiredHeaders)"), "tarball presign signs required headers");
+
+// Regression: default getSignedUrl hoists x-amz-checksum-*/x-amz-meta-* into
+// the query string and signs only content-length;host, while the dashboard
+// sends them as headers too -> R2 rejects the PUT as opaque "Failed to fetch"
+// even with valid CORS. Every required header must be signed, none hoisted.
+async function main() {
+  const requiredHeaders = {
+    "content-type": "application/gzip",
+    "content-length": "123",
+    "x-amz-checksum-sha256": Buffer.alloc(32, 1).toString("base64"),
+    "x-amz-meta-sha256": "a".repeat(64),
+    "x-amz-meta-restore-ingress": "1",
+  };
+  const client = new S3Client(
+    r2BrowserUploadClientConfig("https://acct.r2.cloudflarestorage.com", {
+      accessKeyId: "test-access-key",
+      secretAccessKey: "test-secret-key",
+    })
+  );
+  const uploadUrl = new URL(
+    await getSignedUrl(
+      client,
+      new PutObjectCommand({
+        Bucket: "backups",
+        Key: "backups/db/restore-ingress-1-abc.sql.gz",
+        ContentType: "application/gzip",
+        ContentLength: 123,
+        ChecksumSHA256: requiredHeaders["x-amz-checksum-sha256"],
+        Metadata: { sha256: "a".repeat(64), "restore-ingress": "1" },
+      }),
+      browserUploadPresignOptions(900, requiredHeaders)
+    )
+  );
+  assert.equal(uploadUrl.hostname, "backups.acct.r2.cloudflarestorage.com");
+  const signedHeaders = (uploadUrl.searchParams.get("X-Amz-SignedHeaders") || "").split(";");
+  for (const header of [...Object.keys(requiredHeaders), "host"]) {
+    assert.ok(signedHeaders.includes(header), `signed headers include ${header}`);
+  }
+  for (const param of uploadUrl.searchParams.keys()) {
+    assert.ok(!param.toLowerCase().startsWith("x-amz-checksum-"), `checksum not hoisted: ${param}`);
+    assert.ok(!param.toLowerCase().startsWith("x-amz-meta-"), `metadata not hoisted: ${param}`);
+  }
+  console.log("verify-r2-browser-upload: ok");
+}
+void main();

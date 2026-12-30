@@ -22,7 +22,11 @@ import {
   DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { ensureBrowserUploadCors } from "@/lib/storage/r2-browser-cors";
+import {
+  browserUploadPresignOptions,
+  ensureBrowserUploadCors,
+  r2BrowserUploadClientConfig,
+} from "@/lib/storage/r2-browser-cors";
 
 const BACKUP_BUCKET = process.env.R2_BACKUP_BUCKET || process.env.R2_BUCKET_NAME || "";
 const RESTORE_TTL_SECS = 3600;
@@ -91,7 +95,7 @@ function getR2Client(): S3Client | null {
   const accessKeyId = process.env.R2_ACCESS_KEY_ID;
   const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
   if (!endpoint || !accessKeyId || !secretAccessKey || !BACKUP_BUCKET) return null;
-  return new S3Client({ endpoint, region: "auto", credentials: { accessKeyId, secretAccessKey } });
+  return new S3Client(r2BrowserUploadClientConfig(endpoint, { accessKeyId, secretAccessKey }));
 }
 
 export interface RestoreIngressUpload {
@@ -129,6 +133,13 @@ export async function createRestoreIngressUpload(
   const backupKey = restoreIngressKey(databaseId);
   const checksumBase64 = sha256HexToBase64(input.checksumSha256);
   const expiresInSeconds = restoreIngressTtlSecs();
+  const requiredHeaders = {
+    "content-type": "application/gzip",
+    "content-length": String(input.sizeBytes),
+    "x-amz-checksum-sha256": checksumBase64,
+    "x-amz-meta-sha256": input.checksumSha256,
+    "x-amz-meta-restore-ingress": "1",
+  };
   const uploadUrl = await getSignedUrl(
     client,
     new PutObjectCommand({
@@ -139,7 +150,7 @@ export async function createRestoreIngressUpload(
       ChecksumSHA256: checksumBase64,
       Metadata: { sha256: input.checksumSha256, "restore-ingress": "1" },
     }),
-    { expiresIn: expiresInSeconds }
+    browserUploadPresignOptions(expiresInSeconds, requiredHeaders)
   );
   return {
     ok: true,
@@ -150,13 +161,7 @@ export async function createRestoreIngressUpload(
       expiresAt: new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
       expiresInSeconds,
       method: "PUT",
-      requiredHeaders: {
-        "content-type": "application/gzip",
-        "content-length": String(input.sizeBytes),
-        "x-amz-checksum-sha256": checksumBase64,
-        "x-amz-meta-sha256": input.checksumSha256,
-        "x-amz-meta-restore-ingress": "1",
-      },
+      requiredHeaders,
     },
   };
 }

@@ -23,7 +23,7 @@ export function browserUploadCorsRule(env: NodeJS.ProcessEnv = process.env) {
   return {
     AllowedOrigins: browserUploadOrigins(env),
     AllowedMethods: ["PUT"],
-    AllowedHeaders: ["content-type", "x-amz-checksum-sha256", "x-amz-meta-*"],
+    AllowedHeaders: ["content-type", "content-length", "x-amz-checksum-sha256", "x-amz-meta-*"],
     ExposeHeaders: ["etag"],
     MaxAgeSeconds: 3600,
   };
@@ -45,4 +45,41 @@ export async function ensureBrowserUploadCors(client: S3Client, bucket: string):
     );
   }
   ensured.add(bucket);
+}
+
+/**
+ * S3 client settings for R2 browser-upload presigning. The SDK's default
+ * flexible-checksum mode can add checksum data the browser did not declare;
+ * explicit ChecksumSHA256 on PutObject is still honoured with WHEN_REQUIRED.
+ */
+export function r2BrowserUploadClientConfig(
+  endpoint: string,
+  credentials: { accessKeyId: string; secretAccessKey: string }
+) {
+  return {
+    endpoint,
+    region: "auto",
+    credentials,
+    requestChecksumCalculation: "WHEN_REQUIRED" as const,
+    responseChecksumValidation: "WHEN_REQUIRED" as const,
+  };
+}
+
+/**
+ * Presigner options for a browser PUT whose requiredHeaders are sent verbatim.
+ *
+ * By default getSignedUrl hoists x-amz-checksum-* / x-amz-meta-* into query
+ * parameters and signs only content-length;host. The dashboard then ALSO sent
+ * those x-amz-* values as unsigned headers, so R2 rejected the PUT (surfaced
+ * by the browser only as an opaque "Failed to fetch", despite valid CORS).
+ * signableHeaders alone still hoists x-amz-*; unhoistableHeaders keeps them
+ * as headers, and together every required header is in X-Amz-SignedHeaders.
+ */
+export function browserUploadPresignOptions(expiresIn: number, requiredHeaders: Record<string, string>) {
+  const headers = new Set(Object.keys(requiredHeaders).map((h) => h.toLowerCase()));
+  return {
+    expiresIn,
+    signableHeaders: headers,
+    unhoistableHeaders: new Set(headers),
+  };
 }
