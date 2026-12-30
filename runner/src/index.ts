@@ -1000,16 +1000,36 @@ export class RunnerDaemon {
         clearTimeout(timer);
         fn();
       };
+      let oversized = false;
       req.on("data", (chunk: Buffer) => {
         total += chunk.length;
         if (total > maxBytes) {
-          settle(() => reject(new RequestBodyError(`Request body exceeds ${maxBytes} bytes`, 413)));
-          req.pause();
+          // Drain and discard the rest instead of rejecting mid-upload: the
+          // error handler answers 413 and destroys the socket, and closing
+          // with unread received bytes sends RST, which can discard the 413
+          // in the client's buffer (intermittent ECONNRESET / "fetch failed"
+          // in the oversized-body test). Memory stays bounded (chunks are
+          // dropped) and the timer above bounds the drain; a body far over
+          // the cap still rejects immediately.
+          if (!oversized) {
+            oversized = true;
+            chunks.length = 0;
+          }
+          if (total > maxBytes * 2) {
+            settle(() => reject(new RequestBodyError(`Request body exceeds ${maxBytes} bytes`, 413)));
+            req.pause();
+          }
           return;
         }
         chunks.push(Buffer.from(chunk));
       });
-      req.on("end", () => settle(() => resolve(Buffer.concat(chunks).toString("utf8"))));
+      req.on("end", () =>
+        settle(() =>
+          oversized
+            ? reject(new RequestBodyError(`Request body exceeds ${maxBytes} bytes`, 413))
+            : resolve(Buffer.concat(chunks).toString("utf8"))
+        )
+      );
       req.on("error", (err) => settle(() => reject(err)));
       req.on("aborted", () => settle(() => reject(new RequestBodyError("Request aborted by client", 400))));
     });
