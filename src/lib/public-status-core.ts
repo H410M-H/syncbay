@@ -59,6 +59,16 @@ export interface StatusSignals {
   failingApps: "none" | "some" | "many" | null;
   /** True when a managed database is recorded UNHEALTHY/FAILED. */
   managedDbRecordedFailure: boolean | null;
+  /** Whether any managed database exists; null when the check failed. */
+  managedDbExists: boolean | null;
+  /** Minutes since the newest managed-DB health record; null when none. */
+  managedDbHealthAgeMinutes: number | null;
+  /** Days since the newest completed managed-DB backup; null when none. */
+  managedDbBackupAgeDays: number | null;
+  /** Enabled customer cron jobs overdue by >15 min, bucketed. */
+  overdueCronJobs: "none" | "some" | "many" | null;
+  /** Vercel's own status-feed indicator; null when the feed is unreachable. */
+  edgeStatusFeed: "none" | "minor" | "major" | "critical" | null;
 }
 
 export function buildPublicStatus(signals: StatusSignals, checkedAt: Date): PublicStatus {
@@ -121,28 +131,62 @@ export function buildPublicStatus(signals: StatusSignals, checkedAt: Date): Publ
     {
       id: "managed-databases",
       label: "Managed databases",
-      state: signals.managedDbRecordedFailure ? "degraded" : "not_monitored",
+      state:
+        signals.managedDbRecordedFailure ||
+        (signals.managedDbBackupAgeDays !== null && signals.managedDbBackupAgeDays > 8)
+          ? "degraded"
+          : signals.managedDbExists === false
+            ? "unknown"
+            : signals.managedDbHealthAgeMinutes !== null &&
+                signals.managedDbHealthAgeMinutes <= 15
+              ? "operational"
+              : "unknown",
       detail: signals.managedDbRecordedFailure
-        ? "A managed database is recorded unhealthy or failed in the dashboard. Based on last recorded checks, not continuous monitoring."
-        : "Based on the last recorded checks in the dashboard, not continuous monitoring.",
+        ? "A managed database is recorded unhealthy or failed in the dashboard."
+        : signals.managedDbBackupAgeDays !== null && signals.managedDbBackupAgeDays > 8
+          ? "The newest completed managed-database backup is over a week old. Backups run weekly; a stale backup means that schedule needs attention."
+          : signals.managedDbExists === false
+            ? "No managed databases exist yet, so there is nothing to check."
+            : signals.managedDbHealthAgeMinutes !== null &&
+                signals.managedDbHealthAgeMinutes <= 15
+              ? "Recent health records for managed databases, with weekly backups to object storage. Backup age is part of this check."
+              : "No recent managed-database health record. This row never shows green without one.",
     },
     {
       id: "scheduled-jobs",
       label: "Scheduled jobs",
-      state: "not_monitored",
-      detail: "Platform cron and sweep jobs are not independently monitored yet.",
+      state:
+        signals.appProbeAgeMinutes === null || signals.appProbeAgeMinutes > 5
+          ? "unknown"
+          : signals.overdueCronJobs && signals.overdueCronJobs !== "none"
+            ? "degraded"
+            : "operational",
+      detail:
+        signals.appProbeAgeMinutes === null || signals.appProbeAgeMinutes > 5
+          ? "No recent platform scheduler tick evidence. The every-minute tick drives health probes, so stale probes mean the scheduler itself is unverified."
+          : signals.overdueCronJobs && signals.overdueCronJobs !== "none"
+            ? "The platform scheduler is ticking, but some enabled scheduled jobs are overdue."
+            : "The every-minute platform scheduler is ticking (fresh health probes) and no enabled scheduled job is overdue.",
     },
     {
       id: "vercel-edge",
       label: "Vercel DNS & edge",
-      state: "not_monitored",
-      detail: "See Vercel's own status page for DNS and edge incidents. Cloudflare is used for R2 storage and tunnels only where configured.",
+      state:
+        signals.edgeStatusFeed === "none"
+          ? "operational"
+          : signals.edgeStatusFeed === "minor"
+            ? "degraded"
+            : signals.edgeStatusFeed === "major" || signals.edgeStatusFeed === "critical"
+              ? "outage"
+              : "unknown",
+      detail:
+        signals.edgeStatusFeed === null
+          ? "Vercel's status feed could not be reached from the control plane, so edge state is unverified. See vercel-status.com."
+          : "From Vercel's own status feed, checked live. Cloudflare is used for R2 storage and tunnels only where configured.",
     },
   ];
 
-  const monitored = components.filter(
-    (c) => c.state !== "not_monitored" || c.id === "managed-databases",
-  );
+  const monitored = components.filter((c) => c.state !== "not_monitored");
   const overall: PublicStatus["overall"] = monitored.some((c) => c.state === "outage")
     ? "outage"
     : monitored.some((c) => c.state === "degraded")

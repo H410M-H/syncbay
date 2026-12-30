@@ -8,6 +8,11 @@ const base: StatusSignals = {
   appProbeAgeMinutes: 1,
   failingApps: "none",
   managedDbRecordedFailure: false,
+  managedDbExists: true,
+  managedDbHealthAgeMinutes: 2,
+  managedDbBackupAgeDays: 1,
+  overdueCronJobs: "none",
+  edgeStatusFeed: "none",
 };
 const now = new Date("2026-12-26T15:00:00Z");
 const byId = (s: ReturnType<typeof buildPublicStatus>, id: string) =>
@@ -16,9 +21,9 @@ const byId = (s: ReturnType<typeof buildPublicStatus>, id: string) =>
 // All monitored signals healthy -> operational, unmonitored rows stay honest.
 let status = buildPublicStatus(base, now);
 assert.equal(status.overall, "operational");
-assert.equal(byId(status, "managed-databases").state, "not_monitored");
-assert.equal(byId(status, "scheduled-jobs").state, "not_monitored");
-assert.equal(byId(status, "vercel-edge").state, "not_monitored");
+assert.equal(byId(status, "managed-databases").state, "operational");
+assert.equal(byId(status, "scheduled-jobs").state, "operational");
+assert.equal(byId(status, "vercel-edge").state, "operational");
 // Interim external status page is exposed honestly, as a link only.
 assert.equal(EXTERNAL_STATUS_URL, "https://syncbay.instatus.com");
 assert.equal(status.externalStatusUrl, EXTERNAL_STATUS_URL);
@@ -62,5 +67,28 @@ assert.equal(status.overall, "degraded");
 const serialized = JSON.stringify(buildPublicStatus(base, now));
 assert.ok(!/uptime/i.test(serialized), "no uptime claim");
 assert.ok(!/cuid|hostname|version/i.test(serialized), "no internals leaked");
+
+// Stale weekly backup degrades managed databases; no health record is unknown.
+status = buildPublicStatus({ ...base, managedDbBackupAgeDays: 10 }, now);
+assert.equal(byId(status, "managed-databases").state, "degraded");
+status = buildPublicStatus({ ...base, managedDbHealthAgeMinutes: null }, now);
+assert.equal(byId(status, "managed-databases").state, "unknown");
+status = buildPublicStatus({ ...base, managedDbExists: false, managedDbHealthAgeMinutes: null }, now);
+assert.equal(byId(status, "managed-databases").state, "unknown");
+
+// Overdue cron jobs degrade scheduled jobs; stale tick evidence is unknown.
+status = buildPublicStatus({ ...base, overdueCronJobs: "some" }, now);
+assert.equal(byId(status, "scheduled-jobs").state, "degraded");
+status = buildPublicStatus({ ...base, appProbeAgeMinutes: 30 }, now);
+assert.equal(byId(status, "scheduled-jobs").state, "unknown");
+
+// Edge feed: minor degrades, major outages, unreachable feed is unknown.
+status = buildPublicStatus({ ...base, edgeStatusFeed: "minor" }, now);
+assert.equal(byId(status, "vercel-edge").state, "degraded");
+status = buildPublicStatus({ ...base, edgeStatusFeed: "major" }, now);
+assert.equal(byId(status, "vercel-edge").state, "outage");
+status = buildPublicStatus({ ...base, edgeStatusFeed: null }, now);
+assert.equal(byId(status, "vercel-edge").state, "unknown");
+assert.equal(status.overall, "partial");
 
 console.log("verify-public-status: ok");
