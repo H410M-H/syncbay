@@ -213,7 +213,7 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
           subdomain,
           timestamp: new Date().toISOString(),
         },
-        { status: 502 }
+        { status: 502, headers: { "Cache-Control": "no-store" } }
       );
     }
 
@@ -234,7 +234,7 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
           edgePop: "iad1",
           timestamp: new Date().toISOString(),
         },
-        { status: 503 }
+        { status: 503, headers: { "Cache-Control": "no-store" } }
       );
     }
 
@@ -245,7 +245,7 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
       edgePop: "iad1",
       protocol: "HTTP/2",
       timestamp: new Date().toISOString(),
-    });
+    }, { headers: { "Cache-Control": "no-store" } });
   }
 
   const wafBlock = await enforceWaf(req, host);
@@ -260,7 +260,7 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
         subdomain,
         timestamp: new Date().toISOString(),
       },
-      { status: 502 }
+      { status: 502, headers: { "Cache-Control": "no-store" } }
     );
   }
 
@@ -321,6 +321,20 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
         // Never trusted for routing (see host selection above) and never
         // forwarded: a visitor-supplied value must not reach customer apps.
         target.searchParams.delete("__sb_host");
+        if (viaRunner) {
+          // Host-scope the shared CDN/Next cache key. Every tenant rewrites
+          // to the same runner URL + pathname, differing only in headers
+          // (x-target-port, x-forwarded-host) that are not part of the
+          // cache key — so the first tenant to fill `/` (the portfolio)
+          // was served, Age/X-Nextjs-Cache HIT, on every other tenant host
+          // while ?cb=… correctly reached each tenant. Putting the tenant
+          // host in the rewrite target query makes each tenant's entries
+          // distinct. The runner strips __sb_host before the app sees the
+          // URL (stripInternalProxyParams), so it never reaches the app,
+          // its redirects, or the browser; the visitor-supplied value was
+          // deleted above, so this cannot be spoofed into another tenant.
+          target.searchParams.set("__sb_host", host);
+        }
         requestHeaders.set("x-forwarded-host", host);
         requestHeaders.set("x-pathname", pathname);
         requestHeaders.set("x-syncbay-upstream", upstreamBase);
@@ -350,7 +364,21 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
         // stale document (with the old control-plane CSP) in Android Chrome
         // after the CSP fix shipped. Static assets keep their own caching.
         const accept = req.headers.get("accept") || "";
-        const isDocument = accept.includes("text/html") || req.headers.get("rsc") === "1" || req.headers.get("next-router-prefetch") === "1";
+        const secFetchDest = req.headers.get("sec-fetch-dest") || "";
+        // Extensionless GET/HEAD outside /api|/backend is a document/SPA
+        // route even when Accept is */* (curl, bots, link previews) — those
+        // were the requests the shared cache poisoned. Tenant APIs keep the
+        // app's own Cache-Control; the __sb_host key above isolates them.
+        const lastSegment = pathname.split("/").pop() || "";
+        const looksLikeDocumentPath =
+          !pathname.startsWith("/api/") && !pathname.startsWith("/backend/") && !lastSegment.includes(".");
+        const isDocument =
+          accept.includes("text/html") ||
+          secFetchDest === "document" ||
+          secFetchDest === "iframe" ||
+          req.headers.get("rsc") === "1" ||
+          req.headers.get("next-router-prefetch") === "1" ||
+          ((req.method === "GET" || req.method === "HEAD") && looksLikeDocumentPath);
         if (pathname.startsWith("/_next/static/")) {
           // Content-hashed assets: cache hard at edge/browser, off the runner.
           rewritten.headers.set("Cache-Control", "public, max-age=31536000, immutable");
@@ -382,5 +410,8 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
   if (route && route.status) {
     url.searchParams.set("status", route.status);
   }
-  return NextResponse.rewrite(url);
+  const splash = NextResponse.rewrite(url);
+  // A cached splash would keep answering after the service turns ACTIVE.
+  splash.headers.set("Cache-Control", "no-store");
+  return splash;
 }
