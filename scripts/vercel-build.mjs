@@ -9,6 +9,12 @@
  *
  * Preview and development builds never touch the database. Set SKIP_DB_MIGRATE=1 to skip step 2.
  * Connection strings are never printed.
+ *
+ * Transient database-connection exhaustion (small RDS, many serverless
+ * instances) must not strand a production fix undeployed: migrate status /
+ * deploy retry with backoff on connection-slot errors, and when status
+ * proves the schema is already up to date the deploy step is skipped
+ * entirely instead of opening another connection.
  */
 import { spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
@@ -33,6 +39,29 @@ function run(args, { capture = false, env = process.env } = {}) {
 
 function step(title) {
   console.log(`\n[vercel-build] ${title}`);
+}
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+const TRANSIENT_DB =
+  /remaining connection slots|too many (database )?connections|connection.*(timed out|timeout|refused|reset)|ECONNRESET|ETIMEDOUT|P1001|P1002|P1008|P1017/i;
+
+/** Retry a captured Prisma step while it fails on transient connection errors. */
+function runWithDbRetry(title, args, env) {
+  const delaysMs = [5_000, 10_000, 20_000, 30_000, 30_000];
+  let result = run(args, { capture: true, env });
+  for (let attempt = 0; result.code !== 0 && attempt < delaysMs.length; attempt++) {
+    if (!TRANSIENT_DB.test(result.output)) break;
+    console.warn(
+      `[vercel-build] ${title} hit a transient database connection error; ` +
+        `retrying in ${delaysMs[attempt] / 1000}s (attempt ${attempt + 2}/${delaysMs.length + 1}).`
+    );
+    sleepSync(delaysMs[attempt]);
+    result = run(args, { capture: true, env });
+  }
+  return result;
 }
 
 function migrationNames(output) {
@@ -62,28 +91,33 @@ function migrate() {
   }
 
   step("prisma migrate status");
-  const status = run([...PRISMA, "migrate", "status"], { capture: true, env });
+  const status = runWithDbRetry("prisma migrate status", [...PRISMA, "migrate", "status"], env);
 
   const pending = /following migrations? have not yet been applied/i.test(status.output)
     ? migrationNames(status.output.split(/have not yet been applied/i)[1] || "")
     : [];
   if (pending.length) console.log(`[vercel-build] Pending migrations: ${pending.join(", ")}`);
 
+  // Schema already current: do not open another connection just to no-op.
+  if (status.code === 0 && /database schema is up to date/i.test(status.output)) {
+    console.log("[vercel-build] Database schema is up to date; skipping prisma migrate deploy.");
+    return;
+  }
+
   step("prisma migrate deploy");
-  const deploy = run([...PRISMA, "migrate", "deploy"], { capture: true, env });
+  const deploy = runWithDbRetry("prisma migrate deploy", [...PRISMA, "migrate", "deploy"], env);
   if (deploy.code !== 0) {
     if (/P3005/.test(deploy.output)) {
     // The DB has tables but no migration history: refuse to guess, explain how to baseline.
-    console.error(`
-[vercel-build] The production database has tables but no Prisma migration history (P3005).
+    console.error(`\n[vercel-build] The production database has tables but no Prisma migration history (P3005).
 It was probably created with \`prisma db push\`. Baseline it once from your machine, then redeploy:
 
-  1. DATABASE_URL=... DIRECT_URL=... npx prisma migrate diff \\
+  1. DATABASE_URL=<redacted>
        --from-url "$DIRECT_URL" --to-schema-datamodel prisma/schema.prisma --script
      (shows what is missing compared with the current schema)
   2. For every migration in prisma/migrations whose changes already exist in the database:
-       DATABASE_URL=... DIRECT_URL=... npx prisma migrate resolve --applied <migration_folder_name>
-  3. DATABASE_URL=... DIRECT_URL=... npx prisma migrate deploy
+       DATABASE_URL=<redacted>
+  3. DATABASE_URL=<redacted>
      (applies the remaining migrations)
 
 Or set SKIP_DB_MIGRATE=1 to deploy without migrating (the app will fail on missing columns).
