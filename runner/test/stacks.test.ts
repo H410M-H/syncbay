@@ -273,7 +273,7 @@ test("stacks: static sites are served by nginx with an SPA fallback", () => {
   assert.match(text, /^FROM node:22-bookworm-slim AS build$/m);
   assert.match(text, /^FROM nginx:1\.27-alpine$/m);
   assert.match(text, /try_files \$uri \$uri\/ \/index\.html;/);
-  assert.match(text, /listen \$\{PORT\};/);
+  assert.match(text, /listen 8080;/);
   assert.match(text, /^COPY --from=build \/out\/ \/usr\/share\/nginx\/html\/$/m);
   assert.match(text, /^ENV PORT=8080 HOST=0\.0\.0\.0$/m);
   const plain = dockerfile(detect({ "index.html": "" }));
