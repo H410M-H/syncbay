@@ -40,5 +40,9 @@
  *        the build retried once instead of failing the deployment
  * 1.11.7  prebuilt replica execution: identical containers per artifact,
  *        per-replica probe, replicaPorts in job metadata
+ * 1.11.8  registry persistence: job hostnames persist in the state volume,
+ *        exited labelled containers with a launch spec are restarted and
+ *        re-adopted, and tunnel ingress + edge routes are rebuilt from
+ *        persisted ACTIVE jobs after a daemon restart/host resize
  */
-export const RUNNER_VERSION = "1.11.7";
+export const RUNNER_VERSION = "1.11.8";

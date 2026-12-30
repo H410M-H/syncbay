@@ -813,15 +813,26 @@ export class BuildPipeline {
     let adopted = 0;
     try {
       const res = await this.executor.execute(
-        `docker ps --no-trunc --filter status=running --format '{{.ID}}|{{.Names}}|{{.Label "syncbay.app-job"}}|{{.Label "syncbay.managed-db"}}|{{.Ports}}'`
+        `docker ps -a --no-trunc --format '{{.ID}}|{{.Names}}|{{.Label "syncbay.app-job"}}|{{.Label "syncbay.managed-db"}}|{{.Ports}}|{{.State}}'`
       );
       if (res.exitCode !== 0) return 0;
       for (const line of res.stdout.split("\n")) {
-        const [id, name, appJob, managedDb, ports] = line.trim().split("|");
-        if (!id || !ports || managedDb) continue;
+        const [id, name, appJob, managedDb, ports, state] = line.trim().split("|");
+        if (!id || managedDb) continue;
         if (!appJob && !(name?.startsWith("syncbay-") && !name.startsWith("syncbay-db-"))) continue;
-        const hostPorts = [...ports.matchAll(/:(\d+)->\d+\/tcp/g)].map((m) => Number(m[1]));
-        const port = hostPorts.find((p) => p >= 1 && p <= 65535);
+        const hostPorts = [...(ports || "").matchAll(/:(\d+)->\d+\/tcp/g)].map((m) => Number(m[1]));
+        // Registry persistence across host resize/reboot: a labelled app
+        // container that is exited/created but still has a persisted launch
+        // spec was live before the restart (an intentional stop removes both
+        // the container and the spec). Start it again instead of leaving the
+        // service "not found" until a manual redeploy.
+        const spec = this.launchSpecs.get(id) || (appJob ? this.launchSpecs.get(appJob) : undefined);
+        if (state && state !== "running") {
+          if (!appJob || !spec) continue;
+          const started = await this.executor.execute(`docker start ${id}`).catch(() => null);
+          if (!started || started.exitCode !== 0) continue;
+        }
+        const port = hostPorts.find((p) => p >= 1 && p <= 65535) || spec?.port;
         if (!port || this.isLiveAppPort(port)) continue;
         if (!this.portManager.isPortAllocated(port)) {
           try {
