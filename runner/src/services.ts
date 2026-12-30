@@ -160,6 +160,19 @@ function run(cmd: string, args: string[], env?: NodeJS.ProcessEnv, timeoutMs = 6
   });
 }
 
+/**
+ * Shell for the database backup/restore pipelines. Must be bash, never `sh`:
+ * the runner image is bookworm-slim where `sh` is dash, and dash rejects
+ * `set -o pipefail` ("sh: set: Illegal option -o pipefail"), which killed
+ * every restore before curl even ran. Bash is installed explicitly in
+ * runner/Dockerfile. pipefail matters: without it a failed curl/gunzip/
+ * pg_dump is masked by the last stage's exit code and a truncated dump
+ * would report success.
+ */
+export function databasePipelineCommand(pipe: string): { cmd: string; args: string[] } {
+  return { cmd: "bash", args: ["-c", `set -o pipefail; ${pipe}`] };
+}
+
 function sendJson(res: http.ServerResponse, status: number, data: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json" });
   res.end(JSON.stringify(data));
@@ -686,9 +699,12 @@ export class RunnerServices {
     const containerName = record.containerName || `syncbay-db-${id}`;
     if (!SAFE_ID.test(containerName)) return sendJson(res, 400, { error: "Invalid container name" });
     // Pass presignedUrl via environment variable — never interpolate URLs into shell strings
+    const backup = databasePipelineCommand(
+      "docker exec \"$CONTAINER\" pg_dump -U postgres main | gzip | curl -fsSL -T - -X PUT -H 'Content-Type: application/gzip' \"$UPLOAD_URL\""
+    );
     const result = await run(
-      "sh",
-      ["-c", "docker exec \"$CONTAINER\" pg_dump -U postgres main | gzip | curl -fsSL -T - -X PUT -H 'Content-Type: application/gzip' \"$UPLOAD_URL\""],
+      backup.cmd,
+      backup.args,
       { ...process.env, CONTAINER: containerName, UPLOAD_URL: presignedUrl },
       300_000
     );
@@ -723,7 +739,8 @@ export class RunnerServices {
     const pipe = format === "gzip"
       ? 'curl -fsSL "$DOWNLOAD_URL" | gunzip -c | docker exec -i "$CONTAINER" psql -U postgres -d main -v ON_ERROR_STOP=1 -q'
       : 'curl -fsSL "$DOWNLOAD_URL" | docker exec -i "$CONTAINER" psql -U postgres -d main -v ON_ERROR_STOP=1 -q';
-    const result = await run("sh", ["-c", `set -o pipefail; ${pipe}`],
+    const restore = databasePipelineCommand(pipe);
+    const result = await run(restore.cmd, restore.args,
       { ...process.env, CONTAINER: containerName, DOWNLOAD_URL: presignedUrl }, 600_000);
     if (result.code !== 0)
       return sendJson(res, 500, { error: `Restore failed: ${(result.stderr || result.stdout).trim().slice(0, 500)}` });
