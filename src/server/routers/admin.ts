@@ -17,6 +17,9 @@ import { billingPeriodStart, workspaceUsageTotals } from "@/lib/usage/metering";
 import { priceUsage, subscriptionAccess } from "@/lib/billing/pricing";
 import { getPolarClient, PolarNotConfiguredError } from "@/lib/billing/polar";
 import { checkRunnerHealth, getRunnerConfigStatus } from "@/lib/orchestrator/runner-config";
+import { needsRebuild, redeployFromDeployment } from "@/lib/orchestrator/service-actions";
+import { assertServiceMayRun } from "@/lib/admin/guards";
+import { requireRunnerReady } from "@/server/runner-preflight";
 
 const reasonField = z.string().max(1000).optional();
 const confirmField = z.string().max(200).optional();
@@ -454,6 +457,67 @@ export const adminRouter = createTRPCRouter({
       const workspaceId = await restoreService(input.serviceId, ctx.staff.reason!, ctx.db);
       await ctx.staff.audit({ action: "service.restore", outcome: "ALLOWED", targetType: "service", targetId: input.serviceId, workspaceId });
       return { ok: true };
+    }),
+
+  /**
+   * Staff-triggered redeploy of a customer's latest deployment — the owner
+   * paths (deployment.trigger/redeploy) require workspace membership, so
+   * staff could not retry a tester's failed deploy after a platform fix.
+   * Rebuilds by default (cached layers kept): a fast redeploy would reuse
+   * the pre-fix image and fail identically. Paused, moderation-locked and
+   * suspended-workspace services are refused, exactly as for owners.
+   */
+  redeployService: staffProcedure("service.redeploy")
+    .input(z.object({ serviceId: z.string(), reason: reasonField, rebuild: z.boolean().optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const service = await ctx.db.service.findFirst({
+        where: { id: input.serviceId, deletedAt: null },
+        select: {
+          id: true,
+          name: true,
+          isPaused: true,
+          environment: { select: { project: { select: { workspaceId: true } } } },
+        },
+      });
+      if (!service) throw new TRPCError({ code: "NOT_FOUND" });
+      const workspaceId = service.environment?.project?.workspaceId ?? null;
+      if (service.isPaused) throw new TRPCError({ code: "CONFLICT", message: "Service is paused; the owner must resume it before a redeploy." });
+      await assertServiceMayRun(input.serviceId, ctx.db);
+      const prev = await ctx.db.deployment.findFirst({
+        where: { serviceId: input.serviceId },
+        orderBy: { createdAt: "desc" },
+        include: { build: true, service: { include: { environment: true } } },
+      });
+      if (!prev) throw new TRPCError({ code: "BAD_REQUEST", message: "Service has no deployment to redeploy; the owner must trigger the first deploy." });
+      requireRunnerReady();
+      const rebuild = input.rebuild ?? true;
+      await ctx.staff.audit({
+        action: "service.redeploy",
+        outcome: "ALLOWED",
+        targetType: "service",
+        targetId: input.serviceId,
+        workspaceId,
+        metadata: { fromDeploymentId: prev.id, rebuild: rebuild || needsRebuild(prev) },
+      });
+      try {
+        const { deployment } = await redeployFromDeployment(ctx.db, prev, {
+          rebuild: rebuild || needsRebuild(prev),
+          cleanBuild: false,
+          userId: ctx.staff.userId,
+          triggeredBy: ctx.staff.userId,
+        });
+        return { ok: true, deploymentId: deployment.id, status: deployment.status };
+      } catch (err) {
+        await ctx.staff.audit({
+          action: "service.redeploy",
+          outcome: "FAILED",
+          targetType: "service",
+          targetId: input.serviceId,
+          workspaceId,
+          metadata: { fromDeploymentId: prev.id, error: err instanceof Error ? err.message.slice(0, 300) : "unknown" },
+        });
+        throw err;
+      }
     }),
 
   // ─── Users ─────────────────────────────────────────────────────────────────

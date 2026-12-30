@@ -23,7 +23,8 @@ type ActionTarget =
   | { kind: "suspend" }
   | { kind: "unsuspend" }
   | { kind: "takedown"; serviceId: string; serviceName: string }
-  | { kind: "restore"; serviceId: string; serviceName: string };
+  | { kind: "restore"; serviceId: string; serviceName: string }
+  | { kind: "redeploy"; serviceId: string; serviceName: string };
 
 const MAX_TAGS = 20;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -40,6 +41,7 @@ export default function AdminWorkspacePage({ params }: { params: Promise<{ id: s
   const unsuspend = trpc.admin.unsuspendWorkspace.useMutation();
   const takedown = trpc.admin.takedownService.useMutation();
   const restore = trpc.admin.restoreService.useMutation();
+  const redeploy = trpc.admin.redeployService.useMutation();
 
   const refresh = () => utils.admin.workspace.invalidate({ id });
   const w = query.data;
@@ -57,6 +59,9 @@ export default function AdminWorkspacePage({ params }: { params: Promise<{ id: s
       } else if (target.kind === "takedown") {
         const res = await takedown.mutateAsync({ serviceId: target.serviceId, reason, confirm });
         push(res.failed.length ? "error" : "success", `Took down ${target.serviceName}${res.failed.length ? " · the instance could not be stopped (marked paused)" : ""}`);
+      } else if (target.kind === "redeploy") {
+        const res = await redeploy.mutateAsync({ serviceId: target.serviceId, reason });
+        push("success", `Redeploy queued for ${target.serviceName} · deployment ${res.deploymentId.slice(0, 8)} (${res.status}).`);
       } else {
         await restore.mutateAsync({ serviceId: target.serviceId, reason });
         push("success", `Restored ${target.serviceName}. The owner can start it again.`);
@@ -89,6 +94,13 @@ export default function AdminWorkspacePage({ params }: { params: Promise<{ id: s
         };
       case "restore":
         return { title: `Restore ${t.serviceName}?`, description: "Removes the moderation lock. Nothing is started.", confirmLabel: "Restore", danger: false };
+      case "redeploy":
+        return {
+          title: `Redeploy ${t.serviceName}?`,
+          description: "Queues a rebuild of the latest deployment as staff (cached layers kept), e.g. to retry after a platform fix. The owner is not a workspace member here, so this is audited with your reason.",
+          confirmLabel: "Redeploy",
+          danger: false,
+        };
     }
   })();
 
@@ -197,8 +209,10 @@ export default function AdminWorkspacePage({ params }: { params: Promise<{ id: s
                             service={s}
                             canTakedown={staff.can("service.takedown")}
                             canRestore={staff.can("service.restore")}
+                            canRedeploy={staff.can("service.redeploy")}
                             onTakedown={() => dialog.open({ kind: "takedown", serviceId: s.id, serviceName: s.name })}
                             onRestore={() => dialog.open({ kind: "restore", serviceId: s.id, serviceName: s.name })}
+                            onRedeploy={() => dialog.open({ kind: "redeploy", serviceId: s.id, serviceName: s.name })}
                           />
                         ))}
                       </ul>
@@ -304,14 +318,18 @@ function ServiceItem({
   service: s,
   canTakedown,
   canRestore,
+  canRedeploy,
   onTakedown,
   onRestore,
+  onRedeploy,
 }: {
   service: Service;
   canTakedown: boolean;
   canRestore: boolean;
+  canRedeploy: boolean;
   onTakedown: () => void;
   onRestore: () => void;
+  onRedeploy: () => void;
 }) {
   const latest = s.deployments[0];
   return (
@@ -360,6 +378,11 @@ function ServiceItem({
         {!s.moderationLockedAt && canTakedown && (
           <button type="button" className="btn btn-danger btn-sm" onClick={onTakedown} aria-label={`Take down service ${s.name}`}>
             Take down
+          </button>
+        )}
+        {!s.moderationLockedAt && !s.isPaused && latest && canRedeploy && (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onRedeploy} aria-label={`Redeploy service ${s.name}`}>
+            Redeploy
           </button>
         )}
         {s.moderationLockedAt && canRestore && (
