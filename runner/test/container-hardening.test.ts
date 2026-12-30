@@ -4,6 +4,7 @@ import { INSTANCE_TIERS } from "../src/tiers.ts";
 import {
   containerHardeningFlags,
   databaseContainerCapArgs,
+  imageRunsRootNginx,
   nativeExecutionAllowed,
 } from "../src/container-hardening.ts";
 
@@ -50,6 +51,21 @@ assert.ok(read("src/pipeline.ts").includes("containerHardeningFlags(process.env"
 assert.ok(read("src/pipeline.ts").includes("nativeExecutionAllowed()"), "native gate wired");
 const services = read("src/services.ts");
 assert.ok(services.includes("127.0.0.1:${port}:5432") && services.includes("databaseContainerCapArgs()"), "db loopback + caps");
+
+// Stock-nginx customer Dockerfiles: root entrypoint envsubst + worker setgid
+// need minimal cap-adds; generated-template (USER nginx) and other images don't.
+assert.equal(imageRunsRootNginx({ Entrypoint: ["/docker-entrypoint.sh"], Cmd: ["nginx", "-g", "daemon off;"] }), true);
+assert.equal(imageRunsRootNginx({ User: "root", Cmd: ["nginx"] }), true);
+assert.equal(imageRunsRootNginx({ User: "nginx", Entrypoint: [], Cmd: ["nginx", "-g", "daemon off; pid /tmp/nginx.pid;"] }), false, "generated template stays cap-dropped");
+assert.equal(imageRunsRootNginx({ Cmd: ["node", "server.js"] }), false);
+assert.equal(imageRunsRootNginx(null), false);
+const nginxFlags = containerHardeningFlags({} as NodeJS.ProcessEnv, undefined, { nginxRootCaps: true });
+for (const cap of ["SETGID", "SETUID", "CHOWN", "NET_BIND_SERVICE", "DAC_OVERRIDE", "FOWNER"]) {
+  assert.ok(nginxFlags.includes(`--cap-add=${cap}`), `nginx caps include ${cap}`);
+}
+assert.ok(nginxFlags.includes("--cap-drop=ALL"), "cap-drop still applies before cap-add");
+assert.ok(!defaults.includes("--cap-add="), "no cap-add by default");
+assert.ok(read("src/pipeline.ts").includes("imageRunsRootNginx"), "pipeline detects stock nginx from image config");
 
 console.log("container-hardening: all assertions passed");
 

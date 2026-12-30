@@ -32,5 +32,8 @@
  * 1.11.2  static nginx template bakes the listen port at build time (no envsubst
  *        template / stock entrypoint as non-root) and tenant containers get
  *        ip_unprivileged_port_start=0 so non-root images can bind low service ports
+ * 1.11.3  stock-nginx customer Dockerfiles (root entrypoint envsubst + worker
+ *        setgid) get minimal cap-adds at launch, detected from the built
+ *        image config; generated-template images (USER nginx) unchanged
  */
-export const RUNNER_VERSION = "1.11.2";
+export const RUNNER_VERSION = "1.11.3";
