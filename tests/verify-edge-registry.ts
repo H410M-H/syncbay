@@ -92,6 +92,7 @@ const dbState = {
 
 function matchHostname(cond: any, hostname: string): boolean {
   if (typeof cond === "string") return cond === hostname;
+  if (Array.isArray(cond?.in)) return cond.in.includes(hostname);
   if (cond?.startsWith) return hostname.startsWith(cond.startsWith);
   return false;
 }
@@ -112,8 +113,10 @@ function matchHostname(cond: any, hostname: string): boolean {
     findFirst: async ({ where }: any) => {
       dbState.calls++;
       return (
-        dbState.services.find((s) =>
-          (where.OR || []).some((c: any) => (c.id && c.id === s.id) || (typeof c.name === "string" && c.name === s.name))
+        dbState.services.find(
+          (s) =>
+            (where.id && where.id === s.id) ||
+            (where.OR || []).some((c: any) => (c.id && c.id === s.id) || (typeof c.name === "string" && c.name === s.name))
         ) ?? null
       );
     },

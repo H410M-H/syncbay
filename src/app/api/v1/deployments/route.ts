@@ -4,7 +4,8 @@ import { validateBearerToken, checkScope } from "@/lib/api/auth-token";
 import { scheduleDeployment } from "@/lib/orchestrator/schedule";
 import { resolveHeadCommitSha } from "@/lib/orchestrator/pr-manager";
 import { logEventBus } from "@/lib/telemetry/event-bus";
-import { getRunnerConfigStatus } from "@/lib/orchestrator/runner-config";
+import { checkRunnerPoolHealth, getRunnerConfigStatus } from "@/lib/orchestrator/runner-config";
+import { admissionDecision, dispatchQueue } from "@/lib/orchestrator/runner-pool";
 import { maybeFailStuckDeployments } from "@/lib/orchestrator/recovery";
 import { needsRebuild, redeployFromDeployment } from "@/lib/orchestrator/service-actions";
 
@@ -12,6 +13,29 @@ import { needsRebuild, redeployFromDeployment } from "@/lib/orchestrator/service
 function runnerPreflight(): NextResponse | null {
   const { problem } = getRunnerConfigStatus();
   return problem ? NextResponse.json({ error: problem, code: "RUNNER_NOT_CONFIGURED" }, { status: 412 }) : null;
+}
+
+/**
+ * Admission control / backpressure (opt-in RUNNER_ADMISSION=strict): when
+ * every runner is offline/saturated or the dispatch queue is full, answer
+ * 429 + Retry-After before creating a deployment row, instead of accepting
+ * work that will hang or OOM the host. Default keeps durable queueing.
+ */
+async function admissionPreflight(): Promise<NextResponse | null> {
+  if ((process.env.RUNNER_ADMISSION || "").trim().toLowerCase() !== "strict") return null;
+  const ranked = await checkRunnerPoolHealth().catch(() => []);
+  if (!ranked.length) return null;
+  const decision = admissionDecision({
+    eligibleRunners: ranked.filter((r) => r.eligible).length,
+    totalRunners: ranked.length,
+    queueWaiting: dispatchQueue.waiting,
+    queueMax: Number(process.env.RUNNER_DISPATCH_QUEUE_MAX) || 32,
+  });
+  if (decision.action !== "reject") return null;
+  return NextResponse.json(
+    { error: `Runner capacity unavailable: ${decision.reason}`, code: "RUNNER_SATURATED", retryAfterSecs: decision.retryAfterSecs },
+    { status: 429, headers: { "Retry-After": String(decision.retryAfterSecs) } }
+  );
 }
 
 export const dynamic = "force-dynamic";
@@ -90,7 +114,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Previous deployment not found in workspace" }, { status: 404 });
       }
 
-      const blocked = runnerPreflight();
+      const blocked = runnerPreflight() ?? (await admissionPreflight());
       if (blocked) return blocked;
 
       const shouldRebuild = Boolean(body.rebuild ?? needsRebuild(prev));
@@ -132,7 +156,7 @@ export async function POST(req: NextRequest) {
     if (!service) {
       return NextResponse.json({ error: "Service not found in workspace" }, { status: 404 });
     }
-    const blocked = runnerPreflight();
+    const blocked = runnerPreflight() ?? (await admissionPreflight());
     if (blocked) return blocked;
 
     // Real HEAD of the tracked branch, or null — never an invented SHA

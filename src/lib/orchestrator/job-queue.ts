@@ -315,10 +315,12 @@ export async function enqueuePullJob(params: BuildDispatchParams, client: Client
       buildId: params.buildId,
       serviceId: params.serviceId,
       driverType: "queue",
+      priority: Math.floor(params.priority ?? 0),
       payload,
     },
     update: {
       mode: "pull",
+      priority: Math.floor(params.priority ?? 0),
       status: "QUEUED",
       driverType: "queue",
       payload,
@@ -434,7 +436,7 @@ export async function claimNextJob(runnerId: string, client: Client = db): Promi
         SELECT "id" FROM "deployment_jobs"
          WHERE "status" = 'QUEUED' AND "mode" = 'pull'
            AND ("targetRunnerId" IS NULL OR "targetRunnerId" = $1)
-         ORDER BY "createdAt" ASC
+         ORDER BY "priority" DESC, "createdAt" ASC
          FOR UPDATE SKIP LOCKED
          LIMIT 1)
       RETURNING "id", "kind", "deploymentId", "payload", "targetContainerId", "leaseExpiresAt", "attempts"`,
@@ -523,4 +525,70 @@ export async function recordRunnerEvents(
     );
   }
   return { status: 200, body: { ok: true, cancelled: false, leaseExpiresAt: terminal ? null : leaseExpiresAt.toISOString() } };
+}
+
+// ─── Runner registry + load-aware claim admission ───────────────────────────
+
+export interface RunnerHeartbeat {
+  url?: string;
+  version?: string;
+  load1?: number;
+  ramFreeMb?: number;
+  activeJobs?: number;
+}
+
+const finiteOrNull = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/** Upserts this node's registry row (heartbeat on every claim poll). Never throws. */
+export async function heartbeatRunnerNode(runnerId: string, beat: RunnerHeartbeat = {}, client: Client = db): Promise<void> {
+  const model = client?.runnerNode;
+  if (!model?.upsert) return;
+  const data = {
+    url: typeof beat.url === "string" ? beat.url.slice(0, 512) : undefined,
+    version: typeof beat.version === "string" ? beat.version.slice(0, 32) : undefined,
+    load1: finiteOrNull(beat.load1),
+    ramFreeMb: finiteOrNull(beat.ramFreeMb) === null ? null : Math.round(beat.ramFreeMb as number),
+    activeJobs: Math.max(0, Math.floor(finiteOrNull(beat.activeJobs) ?? 0)),
+    lastSeenAt: new Date(),
+  };
+  await quietly(() => model.upsert({ where: { id: runnerId }, create: { id: runnerId, ...data }, update: data }), null);
+}
+
+/**
+ * Least-load admission for pull mode: a saturated node (load1 >= cores*2 or
+ * <128 MiB free) defers claiming when another node heartbeated within 30 s
+ * with materially lower load — the job stays QUEUED for that peer instead of
+ * OOMing this host. A lone runner never defers (no starvation), and targeted
+ * control jobs are never deferred (only their host can run them).
+ */
+export async function shouldDeferClaim(
+  runnerId: string,
+  beat: RunnerHeartbeat = {},
+  client: Client = db
+): Promise<boolean> {
+  const model = client?.runnerNode;
+  if (!model?.findMany) return false;
+  const load1 = finiteOrNull(beat.load1);
+  const ramFreeMb = finiteOrNull(beat.ramFreeMb);
+  const saturated = (load1 !== null && load1 >= 4) || (ramFreeMb !== null && ramFreeMb < 128);
+  if (!saturated) return false;
+  return quietly(async () => {
+    // Never defer when only targeted jobs are queued: no peer can claim
+    // those, so deferring would starve them while a peer keeps polling.
+    const jobs = client?.deploymentJob;
+    if (jobs?.count) {
+      const untargeted = await jobs.count({ where: { status: "QUEUED", mode: "pull", targetRunnerId: null } });
+      if (!untargeted) return false;
+    }
+    const peers = await model.findMany({
+      where: { id: { not: runnerId }, lastSeenAt: { gt: new Date(Date.now() - 30_000) } },
+      select: { id: true, load1: true, ramFreeMb: true },
+      take: 16,
+    });
+    return peers.some(
+      (p: any) =>
+        (p.ramFreeMb === null || p.ramFreeMb >= 256) &&
+        (p.load1 === null || load1 === null || p.load1 < load1 / 2)
+    );
+  }, false);
 }
