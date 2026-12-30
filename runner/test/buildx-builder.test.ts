@@ -77,8 +77,8 @@ test("prefix, fallback command and cache-export detection", () => {
 test("builderCaps defaults cap a micro builder and leave CPU headroom", () => {
   const caps = builderCaps({}, MICRO);
   assert.equal(caps.enabled, true);
-  assert.equal(caps.memoryMb, 896);
-  assert.equal(caps.memorySwapMb, 1792);
+  assert.equal(caps.memoryMb, 512);
+  assert.equal(caps.memorySwapMb, 1024);
   assert.equal(caps.cpuLimit, 1.5);
   assert.equal(caps.cpuQuota, 150000);
   assert.equal(caps.cpuPeriod, 100000);
@@ -105,7 +105,7 @@ test("builderCaps validates env overrides", () => {
   assert.equal(caps.cpuLimit, 2, "cpu limit clamps to host CPUs");
   assert.equal(caps.maxParallelism, 1);
   const junk = builderCaps({ RUNNER_BUILDX_MEMORY_MB: "lots;rm" }, MICRO);
-  assert.equal(junk.memoryMb, 896);
+  assert.equal(junk.memoryMb, 512);
   assert.notEqual(junk.fingerprint, caps.fingerprint);
 });
 
@@ -113,8 +113,8 @@ test("create command and buildkitd config carry the caps", () => {
   const caps = builderCaps({}, MICRO);
   const cmd = builderCreateCommand("syncbay-builder", caps, "/tmp/syncbay-buildkitd-syncbay-builder.toml");
   assert.match(cmd, /--driver-opt network=host/);
-  assert.match(cmd, /--driver-opt memory=896m/);
-  assert.match(cmd, /--driver-opt memory-swap=1792m/);
+  assert.match(cmd, /--driver-opt memory=512m/);
+  assert.match(cmd, /--driver-opt memory-swap=1024m/);
   assert.match(cmd, /--driver-opt cpu-quota=150000/);
   assert.match(cmd, /--driver-opt cpu-period=100000/);
   assert.match(cmd, new RegExp(`--driver-opt env\\.SYNCBAY_BUILDER_CAPS=${caps.fingerprint}`));
@@ -125,7 +125,7 @@ test("create command and buildkitd config carry the caps", () => {
 
 test("fingerprint is read back from inspect driver options", () => {
   const caps = builderCaps({}, MICRO);
-  const inspect = `Name: syncbay-builder\nDriver: docker-container\nDriver Options: network="host" memory="896m" env.SYNCBAY_BUILDER_CAPS="${caps.fingerprint}"\nStatus: inactive\n`;
+  const inspect = `Name: syncbay-builder\nDriver: docker-container\nDriver Options: network="host" memory="512m" env.SYNCBAY_BUILDER_CAPS="${caps.fingerprint}"\nStatus: inactive\n`;
   assert.equal(builderFingerprintFromInspect(inspect), caps.fingerprint);
   assert.equal(builderFingerprintFromInspect("Driver Options: network=\"host\""), null);
 });
@@ -145,7 +145,7 @@ test("ensure recreates a drifted builder keeping state, then reuses the capped o
   });
   assert.equal(await ensureContainerBuilder(ex, () => {}, {}, MICRO), "syncbay-builder");
   assert.ok(ex.commands.some((c) => c === "docker buildx rm --keep-state syncbay-builder"), ex.commands.join(" | "));
-  assert.ok(ex.commands.some((c) => c.includes("create") && c.includes("memory=896m") && c.includes("--buildkitd-config")), ex.commands.join(" | "));
+  assert.ok(ex.commands.some((c) => c.includes("create") && c.includes("memory=512m") && c.includes("--buildkitd-config")), ex.commands.join(" | "));
   // Second ensure sees the matching fingerprint and does not recreate.
   const before = ex.commands.length;
   assert.equal(await ensureContainerBuilder(ex, () => {}, {}, MICRO), "syncbay-builder");

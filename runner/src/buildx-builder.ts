@@ -12,7 +12,7 @@
  *
  * On small hosts (<= 2.5 GiB RAM, or RUNNER_BUILDX_CAPS=true) the builder
  * container itself is capped so a build cannot starve the daemon, the apps
- * it serves, or /health: 896 MiB RAM on a 1 GiB micro (1536 MiB at 2-2.5 GiB),
+ * it serves, or /health: 512 MiB RAM on a 1 GiB micro (1536 MiB at 2-2.5 GiB),
  * twice that RAM+swap, a CPU quota that
  * leaves headroom for the host, and BuildKit max-parallelism=1. The caps are
  * fingerprinted into the builder's driver options; an existing builder whose
@@ -68,7 +68,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 
 /**
  * Builder resource caps for this host. Defaults target a micro runner:
- * memory 896m on a 1 GiB host (1536m at 2-2.5 GiB), memory-swap twice the
+ * memory 512m on a 1 GiB host (1536m at 2-2.5 GiB), memory-swap twice the
  * memory, CPU quota leaving 0.5 CPU of headroom
  * (0.8 of a single CPU), max-parallelism 1. Every value is env-overridable
  * and validated/clamped so a typo cannot uncap the builder or make
@@ -82,12 +82,11 @@ export function builderCaps(
   const cpus = Math.max(1, Math.floor(host.cpus ?? os.cpus().length) || 1);
   const toggle = (env.RUNNER_BUILDX_CAPS || "").trim().toLowerCase();
   const enabled = toggle === "true" ? true : toggle === "false" ? false : totalMemBytes <= 2.5 * 1024 ** 3;
-  // The ceiling covers buildkitd + the build step + page cache for the npm cache
-  // mount. 768m OOM-killed `npm ci` on large lockfiles (emochipk) even with the
-  // install heap capped: the step and buildkitd together do not fit. 896m on a
-  // 1 GiB micro still leaves headroom for daemon/health (it is a ceiling, not a
-  // reservation, and max-parallelism=1 bounds the work), and swap absorbs peaks.
-  const defaultMemoryMb = totalMemBytes <= 1.5 * 1024 ** 3 ? 896 : 1536;
+  // Host is ~913 MiB usable: builder + runner + Caddy + tenant + DB must
+  // coexist. 896m let one build OOM the whole host (2026-12-30, free=39MB,
+  // runner offline). 512m ceiling + swap keeps >=400MB for serving/health;
+  // heavy builds should use prebuilt tarball/image, not on-host build.
+  const defaultMemoryMb = totalMemBytes <= 1.5 * 1024 ** 3 ? 512 : 1536;
   const memoryMb = Math.floor(clamp(envNumber(env, "RUNNER_BUILDX_MEMORY_MB") ?? defaultMemoryMb, 256, 8192));
   const memorySwapMb = Math.floor(clamp(envNumber(env, "RUNNER_BUILDX_MEMORY_SWAP_MB") ?? memoryMb * 2, memoryMb, 16384));
   const defaultCpuLimit = cpus <= 1 ? 0.8 : cpus - 0.5;
