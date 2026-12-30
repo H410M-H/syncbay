@@ -26,6 +26,38 @@ import { RESERVED_PLATFORM_SUBDOMAINS } from "@/lib/domains/alias";
 const PLATFORM_ONLY_PREFIXES = ["/api/v1/services/wake", "/service-preview"];
 const PLATFORM_ONLY_PATTERN = /^\/api\/deployments\/[^/]+\/logs\/stream$/;
 
+/**
+ * Pathname forwarded to a tenant upstream. Exact by default — trailing
+ * slashes and /backend/*, /api/* segments belong to the tenant app
+ * (Django/Next/etc.), never platform-normalised.
+ *
+ * One exception: Cloudflare image-resizing URLs (`/cdn-cgi/image/<opts>/<src>`)
+ * emitted by tenant image loaders. syncbay.app is not behind Cloudflare
+ * resizing for tenant hosts, so the raw path 404/500s in the app. Serve the
+ * original instead: strip the cdn-cgi prefix and forward the inner source
+ * path to the same tenant. Absolute sources (pre-migration storefront host,
+ * e.g. https://old.example/api/images/products/x.webp) collapse to their
+ * pathname so the tenant's own image proxy serves the migrated object —
+ * never fetch the foreign host (SSRF / cross-tenant isolation).
+ */
+export function tenantUpstreamPathname(pathname: string): string {
+  const prefix = "/cdn-cgi/image/";
+  if (!pathname.startsWith(prefix)) return pathname;
+  const rest = pathname.slice(prefix.length);
+  const slash = rest.indexOf("/");
+  if (slash === -1) return pathname;
+  const src = rest.slice(slash + 1);
+  if (!src) return pathname;
+  if (/^https?:\/\//i.test(src)) {
+    try {
+      return new URL(src).pathname;
+    } catch {
+      return pathname;
+    }
+  }
+  return src.startsWith("/") ? src : `/${src}`;
+}
+
 function isPlatformOnlyPath(pathname: string): boolean {
   return (
     PLATFORM_ONLY_PATTERN.test(pathname) ||
@@ -279,7 +311,7 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
         target.protocol = upstream.protocol;
         target.hostname = upstream.hostname;
         target.port = upstream.port;
-        target.pathname = pathname;
+        target.pathname = tenantUpstreamPathname(pathname);
         target.search = req.nextUrl.search;
 
         // Customer apps must never receive Syncbay session cookies, and visitors must not choose

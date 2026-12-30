@@ -34,6 +34,11 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Tenant hosts are rewritten to customer apps by src/proxy.ts: their paths
+  // must reach the app byte-for-byte. Next's default 308 trailing-slash
+  // redirect broke tenant backends (Django /backend/health/ -> SPA fallback)
+  // before the proxy ever ran. Platform routes do not rely on the redirect.
+  skipTrailingSlashRedirect: true,
   output: process.env.VERCEL ? undefined : "standalone",
   deploymentId: process.env.SYNCBAY_DEPLOYMENT_ID,
   images: {

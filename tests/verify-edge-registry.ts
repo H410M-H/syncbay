@@ -25,7 +25,7 @@ import {
   getL2Store,
   UpstashRestStore,
 } from "../src/lib/edge/service-registry";
-import { proxy } from "../src/proxy";
+import { proxy, tenantUpstreamPathname } from "../src/proxy";
 
 // ─── Controllable clock ──────────────────────────────────────────────────────
 const realNow = Date.now.bind(Date);
@@ -377,6 +377,34 @@ async function run() {
       (buildingApi.headers.get("x-middleware-rewrite") || "").includes("/service-preview/"),
       "BUILDING service /api/* rewrites to preview, not platform tRPC"
     );
+
+    // Tenant path fidelity + isolation: /backend/* (Django), trailing
+    // slashes and image paths reach the owning tenant exactly; cdn-cgi
+    // image URLs collapse to the tenant's own inner image path, and an
+    // absolute pre-migration source never leaves the tenant upstream.
+    for (const path of ["/backend/health/", "/backend/routes/", "/api/images/products/x.webp"]) {
+      const res = await proxy(req("shop.example.com", path));
+      const rewrite = res.headers.get("x-middleware-rewrite") || "";
+      assert.ok(rewrite.includes("10040") && rewrite.endsWith(path), `tenant ${path} exact upstream, got ${rewrite}`);
+    }
+    assert.strictEqual(tenantUpstreamPathname("/backend/health/"), "/backend/health/");
+    assert.strictEqual(
+      tenantUpstreamPathname("/cdn-cgi/image/width=400,quality=80/api/images/products/x.webp"),
+      "/api/images/products/x.webp"
+    );
+    assert.strictEqual(
+      tenantUpstreamPathname("/cdn-cgi/image/width=400/https://old.example/api/images/products/x.webp"),
+      "/api/images/products/x.webp"
+    );
+    const cdn = await proxy(
+      req("shop.example.com", "/cdn-cgi/image/width=400/https://old.example/api/images/products/x.webp")
+    );
+    const cdnRewrite = cdn.headers.get("x-middleware-rewrite") || "";
+    assert.ok(
+      cdnRewrite.includes("10040") && cdnRewrite.endsWith("/api/images/products/x.webp") && !cdnRewrite.includes("old.example"),
+      `cdn-cgi image stays on tenant upstream, got ${cdnRewrite}`
+    );
+    console.log("  \u2714 tenant /backend, trailing-slash and cdn-cgi image paths stay isolated");
     console.log("  ✔ only *.syncbay.app, *.localhost and registered custom domains are service hosts");
   }
 
