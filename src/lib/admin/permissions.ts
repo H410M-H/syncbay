@@ -28,6 +28,10 @@ const MATRIX = {
   "service.read": { SUPER_ADMIN: "allow", ADMIN: "allow", SUPPORT: "allow", MODERATOR: "allow", VIEWER: "allow" },
   "service.takedown": { SUPER_ADMIN: "confirm", ADMIN: "confirm", MODERATOR: "confirm" },
   "service.restore": { SUPER_ADMIN: "reason", ADMIN: "reason", MODERATOR: "reason" },
+  // Staff-triggered redeploy of a customer's service (e.g. retry after a platform
+  // fix lands): the owner-only deployment.trigger/redeploy require workspace
+  // membership, so without this staff cannot unstick a tester. Reason + audit.
+  "service.redeploy": { SUPER_ADMIN: "reason", ADMIN: "reason", SUPPORT: "reason" },
   "moderation.report.read": { SUPER_ADMIN: "allow", ADMIN: "allow", SUPPORT: "allow", MODERATOR: "allow", VIEWER: "allow" },
   "moderation.report.assign": { SUPER_ADMIN: "allow", ADMIN: "allow", MODERATOR: "allow" },
   "moderation.report.resolve": { SUPER_ADMIN: "reason", ADMIN: "reason", MODERATOR: "reason" },

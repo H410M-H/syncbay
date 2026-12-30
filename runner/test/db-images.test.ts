@@ -4,8 +4,9 @@
  */
 
 import assert from "node:assert";
+import { execFileSync } from "node:child_process";
 import test from "node:test";
-import { databaseImageFor, providerFromImage, validateDatabaseOptions } from "../src/services.ts";
+import { databaseImageFor, databasePipelineCommand, providerFromImage, validateDatabaseOptions } from "../src/services.ts";
 
 test("databaseImageFor: pgvector for extensions [vector], valkey for engine valkey, defaults otherwise", () => {
   const saved = { pg: process.env.RUNNER_PGVECTOR_IMAGE, vk: process.env.RUNNER_VALKEY_IMAGE };
@@ -42,4 +43,14 @@ test("validateDatabaseOptions: only vector, only on POSTGRES; valkey only on RED
   assert.match(validateDatabaseOptions({ provider: "REDIS", extensions: ["vector"] })!, /only supported for POSTGRES/);
   assert.match(validateDatabaseOptions({ provider: "POSTGRES", engine: "valkey" })!, /requires provider REDIS/);
   assert.match(validateDatabaseOptions({ provider: "REDIS", engine: "keydb" })!, /Unsupported engine/);
+});
+
+test("databasePipelineCommand: bash + pipefail, never dash sh (illegal option killed restore)", () => {
+  const { cmd, args } = databasePipelineCommand("false | true");
+  assert.strictEqual(cmd, "bash");
+  assert.deepStrictEqual(args, ["-c", "set -o pipefail; false | true"]);
+  // pipefail must actually propagate an early-stage failure, not just parse.
+  assert.throws(() => execFileSync(cmd, args, { stdio: "pipe" }));
+  const ok = databasePipelineCommand("printf restored | cat");
+  assert.strictEqual(execFileSync(ok.cmd, ok.args, { encoding: "utf8" }), "restored");
 });

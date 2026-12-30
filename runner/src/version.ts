@@ -25,5 +25,9 @@
  *        master at setgid) with envsubst pinned to $PORT; builder memory ceiling raised
  *        (896m micro / 1536m at 2-2.5 GiB, swap 2x) and micro install heap capped at
  *        384 MB so `npm ci` on large lockfiles fits beside buildkitd
+ * 1.11.1  database backup/restore pipelines run under bash, not `sh` (dash on
+ *        bookworm-slim rejects `set -o pipefail`, so every restore died before
+ *        curl ran; backup also gains pipefail so a failed pg_dump can't report
+ *        success)
  */
-export const RUNNER_VERSION = "1.11.0";
+export const RUNNER_VERSION = "1.11.1";
