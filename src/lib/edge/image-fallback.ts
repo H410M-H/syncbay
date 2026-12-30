@@ -59,7 +59,7 @@ export function imageProxyKey(pathname: string): string | null {
   return segments.join("/");
 }
 
-export function safeImageContentType(contentType?: string | null): string {
+function safeImageContentType(contentType?: string | null): string {
   const value = (contentType || "").split(";")[0].trim().toLowerCase();
   return IMAGE_CONTENT_TYPES.has(value) ? value : "application/octet-stream";
 }
