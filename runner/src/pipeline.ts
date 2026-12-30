@@ -17,7 +17,7 @@ import * as path from "node:path";
 import { promisify } from "node:util";
 import { PortManager, defaultPortManager } from "./port-manager.ts";
 import { ensureBuildx, withBuildToolHint } from "./build-hints.ts";
-import { dockerBuildPrefix, ensureContainerBuilder, fallbackBuildCommand, isCacheExportUnsupported } from "./buildx-builder.ts";
+import { dockerBuildPrefix, ensureContainerBuilder, fallbackBuildCommand, isBuildKitWorkerClosed, isCacheExportUnsupported, recoverContainerBuilder } from "./buildx-builder.ts";
 import { redactSecrets } from "./redact.ts";
 import { stripRunnerSecretEnv } from "./runner-secrets.ts";
 import { dockerVolumeFlags, prepareNativeVolumes, type VolumeMount } from "./volumes.ts";
@@ -1534,6 +1534,23 @@ server.listen(port, "0.0.0.0", () => {
             .finally(async () => {
               for (const file of cleanupAfterBuild) await fs.rm(file, { force: true }).catch(() => null);
             });
+        }
+        if (buildRes.exitCode !== 0 && isBuildKitWorkerClosed(`${buildRes.stdout}\n${buildRes.stderr}`) && buildCmd.startsWith("docker buildx build ")) {
+          // Builder existed but its BuildKit worker connection was closed
+          // (listing workers: ... is closed). Recreate it once, keeping cache
+          // state, and retry the same build; if recovery fails, docker driver.
+          log("[buildx] BuildKit worker closed; recreating builder and retrying build once");
+          const recovered = await recoverContainerBuilder(this.executor, log);
+          const retryCmd = recovered ? buildCmd : fallbackBuildCommand(buildCmd, buildxLocalCacheArgs);
+          buildRes = await buildSlots.run(() =>
+            this.executor.execute(retryCmd, {
+              cwd: sourceDir,
+              env: buildProcEnv as NodeJS.ProcessEnv,
+              onLog: log,
+              timeoutMs: buildTimeoutMs(),
+              signal: options.signal,
+            })
+          );
         }
         if (buildRes.exitCode !== 0 && buildxLocalCacheArgs && isCacheExportUnsupported(`${buildRes.stdout}\n${buildRes.stderr}`)) {
           // Builder regressed to the docker driver between ensure and build: retry once

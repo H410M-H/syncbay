@@ -43,6 +43,21 @@ export function isContainerBuilder(inspectOutput: string): boolean {
   return /Driver:\s*docker-container\b/.test(inspectOutput);
 }
 
+/** True when bootstrapped inspect output has at least one running BuildKit node/worker. */
+export function hasRunningBuilderWorker(inspectOutput: string): boolean {
+  return /^\s*Status:\s*running\b/im.test(inspectOutput);
+}
+
+/**
+ * BuildKit's dead-worker failure (deployment cmya1hvq): the builder container
+ * exists and plain `inspect` succeeds, but its worker connection is closed,
+ * so the build dies while listing workers. This is recoverable by recreating
+ * the builder (keeping cache state), unlike a Dockerfile/build error.
+ */
+export function isBuildKitWorkerClosed(output: string): boolean {
+  return /listing workers[^\n]*\bclosed\b|failed to list workers|worker[^\n]*\bis closed\b|buildkit[^\n]*\bclosed\b/i.test(output);
+}
+
 export interface BuilderCaps {
   enabled: boolean;
   memoryMb: number;
@@ -152,6 +167,23 @@ function writeBuildkitdConfig(name: string, caps: BuilderCaps, log: (line: strin
  */
 const capsRejected = new Set<string>();
 
+async function removeBuilder(executor: BuilderExecutor, name: string): Promise<void> {
+  const removed = await executor.execute(`docker buildx rm --keep-state ${name}`).catch(() => null);
+  if (removed?.exitCode !== 0) await executor.execute(`docker buildx rm ${name}`).catch(() => null);
+}
+
+async function probeBuilderWorkers(
+  executor: BuilderExecutor,
+  name: string
+): Promise<{ ok: boolean; output: string }> {
+  const probe = await executor.execute(`docker buildx inspect --bootstrap ${name}`).catch(() => null);
+  const output = probe ? `${probe.stdout}\n${probe.stderr}` : "";
+  return {
+    ok: probe?.exitCode === 0 && isContainerBuilder(output) && hasRunningBuilderWorker(output) && !isBuildKitWorkerClosed(output),
+    output,
+  };
+}
+
 /**
  * Ensure the named docker-container builder exists, capped on small hosts.
  * Returns the builder name on success, or null when the caller should fall
@@ -167,50 +199,78 @@ export async function ensureContainerBuilder(
   const name = builderName(env);
   const caps = builderCaps(env, host);
   const capsKey = `${name}:${caps.fingerprint}`;
+  const version = await executor.execute("docker buildx version").catch(() => null);
+  if (version?.exitCode !== 0) {
+    log("[buildx] docker buildx version failed; falling back to docker driver without local cache export");
+    return null;
+  }
+  log(`[buildx] ${(version.stdout || version.stderr).trim().split("\n")[0]}`);
+
+  const createAndVerify = async (): Promise<string | null> => {
+    const configPath = caps.enabled ? writeBuildkitdConfig(name, caps, log) : null;
+    let created = await executor.execute(builderCreateCommand(name, caps, configPath)).catch(() => null);
+    if (created?.exitCode !== 0 && caps.enabled) {
+      log(`[buildx] capped builder creation failed; retrying without resource caps`);
+      capsRejected.add(capsKey);
+      created = await executor
+        .execute(builderCreateCommand(name, { ...caps, enabled: false, fingerprint: "" }))
+        .catch(() => null);
+    }
+    if (created?.exitCode !== 0) {
+      log(`[buildx] could not create docker-container builder "${name}"; falling back to docker driver without local cache export`);
+      return null;
+    }
+    const probe = await probeBuilderWorkers(executor, name);
+    if (!probe.ok) {
+      log(`[buildx] builder "${name}" has no running BuildKit worker after create; falling back to docker driver`);
+      return null;
+    }
+    log(
+      caps.enabled && !capsRejected.has(capsKey)
+        ? `[buildx] using docker-container builder "${name}" (--load, local cache, memory=${caps.memoryMb}m memory-swap=${caps.memorySwapMb}m cpu=${caps.cpuLimit} max-parallelism=${caps.maxParallelism}, worker running)`
+        : `[buildx] using docker-container builder "${name}" (--load, local cache export/import, worker running)`
+    );
+    return name;
+  };
+
   const inspect = await executor.execute(`docker buildx inspect ${name}`).catch(() => null);
   if (inspect?.exitCode === 0) {
     const output = `${inspect.stdout}\n${inspect.stderr}`;
     if (isContainerBuilder(output)) {
-      if (!caps.enabled || capsRejected.has(capsKey)) return name;
-      if (builderFingerprintFromInspect(output) === caps.fingerprint) return name;
-      log(
-        `[buildx] builder "${name}" caps drifted (memory=${caps.memoryMb}m memory-swap=${caps.memorySwapMb}m ` +
-          `cpu=${caps.cpuLimit} max-parallelism=${caps.maxParallelism}); recreating it, keeping its cache state`
-      );
+      const capsCurrent = !caps.enabled || capsRejected.has(capsKey) || builderFingerprintFromInspect(output) === caps.fingerprint;
+      if (capsCurrent) {
+        const probe = await probeBuilderWorkers(executor, name);
+        if (probe.ok) return name;
+        log(`[buildx] builder "${name}" worker probe failed (closed/no running worker); recreating it, keeping its cache state`);
+      } else {
+        log(
+          `[buildx] builder "${name}" caps drifted (memory=${caps.memoryMb}m memory-swap=${caps.memorySwapMb}m ` +
+            `cpu=${caps.cpuLimit} max-parallelism=${caps.maxParallelism}); recreating it, keeping its cache state`
+        );
+      }
     } else {
       log(`[buildx] builder "${name}" is not docker-container; recreating it for local cache export`);
     }
-    // --keep-state preserves the builder's cache volume across the recreate;
-    // older buildx without the flag falls back to a plain rm.
-    const removed = await executor.execute(`docker buildx rm --keep-state ${name}`).catch(() => null);
-    if (removed?.exitCode !== 0) await executor.execute(`docker buildx rm ${name}`).catch(() => null);
+    await removeBuilder(executor, name);
   }
-  const configPath = caps.enabled ? writeBuildkitdConfig(name, caps, log) : null;
-  let created = await executor.execute(builderCreateCommand(name, caps, configPath)).catch(() => null);
-  if (created?.exitCode !== 0 && caps.enabled) {
-    // A host whose Docker rejects a cap must still build: retry uncapped once
-    // and remember, so drift detection does not recreate on every build.
-    log(`[buildx] capped builder creation failed; retrying without resource caps`);
-    capsRejected.add(capsKey);
-    created = await executor
-      .execute(builderCreateCommand(name, { ...caps, enabled: false, fingerprint: "" }))
-      .catch(() => null);
-  }
-  if (created?.exitCode !== 0) {
-    log(`[buildx] could not create docker-container builder "${name}"; falling back to docker driver without local cache export`);
-    return null;
-  }
-  const verify = await executor.execute(`docker buildx inspect ${name}`).catch(() => null);
-  if (verify?.exitCode !== 0 || !isContainerBuilder(`${verify.stdout}\n${verify.stderr}`)) {
-    log(`[buildx] builder "${name}" did not verify as docker-container; falling back to docker driver`);
-    return null;
-  }
-  log(
-    caps.enabled && !capsRejected.has(capsKey)
-      ? `[buildx] using docker-container builder "${name}" (--load, local cache, memory=${caps.memoryMb}m memory-swap=${caps.memorySwapMb}m cpu=${caps.cpuLimit} max-parallelism=${caps.maxParallelism})`
-      : `[buildx] using docker-container builder "${name}" (--load, local cache export/import)`
-  );
-  return name;
+  return createAndVerify();
+}
+
+/**
+ * Force-recreate the builder after a build died on a closed BuildKit worker.
+ * Cache state is kept where buildx supports it; returns null for docker-driver fallback.
+ */
+export async function recoverContainerBuilder(
+  executor: BuilderExecutor,
+  log: (line: string) => void = () => {},
+  env: NodeJS.ProcessEnv = process.env,
+  host: { totalMemBytes?: number; cpus?: number } = {}
+): Promise<string | null> {
+  if (env.RUNNER_BUILDX_CONTAINER_BUILDER === "false") return null;
+  const name = builderName(env);
+  log(`[buildx] recovering builder "${name}" after closed BuildKit worker; recreating, keeping cache state`);
+  await removeBuilder(executor, name);
+  return ensureContainerBuilder(executor, log, env, host);
 }
 
 /** Build command prefix: container builder loads the image into Docker; fallback is plain docker build. */
