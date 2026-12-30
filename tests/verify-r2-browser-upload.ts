@@ -6,7 +6,9 @@ import {
   browserUploadCorsRule,
   browserUploadOrigins,
   browserUploadPresignOptions,
+  normalizeR2Endpoint,
   r2BrowserUploadClientConfig,
+  resolvePlatformBucket,
 } from "../src/lib/storage/r2-browser-cors";
 
 const rule = browserUploadCorsRule({} as NodeJS.ProcessEnv);
@@ -30,6 +32,20 @@ assert.ok(read("src/app/dashboard/services/[id]/page.tsx").includes("<TarballUpl
 assert.ok(read("src/lib/database/restore.ts").includes("browserUploadPresignOptions(expiresInSeconds, requiredHeaders)"), "restore presign signs required headers");
 assert.ok(read("src/lib/prebuilt-tarball.ts").includes("browserUploadPresignOptions(exp,requiredHeaders)"), "tarball presign signs required headers");
 
+
+// Platform bucket: no R2_BUCKET_NAME fallback, tenant sb-bkt-* refused.
+assert.equal(resolvePlatformBucket({ R2_BUCKET_NAME: "sb-bkt-abc123-emochipk" } as any).bucket, "");
+assert.ok(resolvePlatformBucket({ R2_BACKUP_BUCKET: "sb-bkt-abc123-emochipk" } as any).error?.includes("syncbay-backups"));
+assert.equal(resolvePlatformBucket({ R2_BACKUP_BUCKET: "syncbay-backups" } as any).bucket, "syncbay-backups");
+assert.ok(!read("src/lib/database/restore.ts").includes("R2_BUCKET_NAME"), "restore has no tenant-bucket fallback");
+assert.ok(!read("src/lib/prebuilt-tarball.ts").includes("R2_BUCKET_NAME"), "tarball has no tenant-bucket fallback");
+// Endpoint normalisation: bucket-scoped endpoints must not double-host.
+assert.equal(normalizeR2Endpoint("https://syncbay-backups.acct.r2.cloudflarestorage.com", "syncbay-backups"), "https://acct.r2.cloudflarestorage.com");
+assert.equal(normalizeR2Endpoint("https://acct.r2.cloudflarestorage.com/syncbay-backups", "syncbay-backups"), "https://acct.r2.cloudflarestorage.com");
+assert.equal(normalizeR2Endpoint("https://acct.eu.r2.cloudflarestorage.com"), "https://acct.eu.r2.cloudflarestorage.com");
+assert.equal(normalizeR2Endpoint("https://acct.r2.cloudflarestorage.com"), "https://acct.r2.cloudflarestorage.com");
+assert.ok(ui.includes('id="prebuilt-tarball"'), "tarball card is anchor-addressable");
+
 // Regression: default getSignedUrl hoists x-amz-checksum-*/x-amz-meta-* into
 // the query string and signs only content-length;host, while the dashboard
 // sends them as headers too -> R2 rejects the PUT as opaque "Failed to fetch"
@@ -43,10 +59,10 @@ async function main() {
     "x-amz-meta-restore-ingress": "1",
   };
   const client = new S3Client(
-    r2BrowserUploadClientConfig("https://acct.r2.cloudflarestorage.com", {
+    r2BrowserUploadClientConfig("https://backups.acct.r2.cloudflarestorage.com", {
       accessKeyId: "test-access-key",
       secretAccessKey: "test-secret-key",
-    })
+    }, "backups")
   );
   const uploadUrl = new URL(
     await getSignedUrl(

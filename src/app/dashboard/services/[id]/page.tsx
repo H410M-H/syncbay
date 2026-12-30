@@ -231,6 +231,8 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
           </div>
         </div>
 
+        <TarballUpload serviceId={serviceId} onDeployed={() => void refetch()} />
+
         {/* Live Metrics Panel */}
         <div className="card" style={{ padding: "24px" }}>
           <h2 style={{ fontSize: "1.25rem", marginBottom: "16px", borderBottom: "1px solid var(--border-subtle)", paddingBottom: "12px" }}>
@@ -323,7 +325,6 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
           </div>
         )}
 
-        <TarballUpload serviceId={serviceId} onDeployed={() => void refetch()} />
 
         {/* Custom Domains & Ingress Card */}
         <div className="card" style={{ padding: "24px" }}>

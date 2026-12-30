@@ -44,7 +44,7 @@ export function TarballUpload({ serviceId, onDeployed }: { serviceId: string; on
   }
 
   return (
-    <div className="card" style={{ padding: "24px" }}>
+    <div className="card" id="prebuilt-tarball" style={{ padding: "24px" }}>
       <h2 style={{ fontSize: "1.15rem", margin: "0 0 8px" }}>Prebuilt tarball deploy</h2>
       <p style={{ color: "var(--text-secondary)", margin: "0 0 16px", lineHeight: 1.6 }}>
         Upload a Next.js standalone <code>.tar.gz</code> (containing <code>server.js</code>,{" "}
