@@ -9,8 +9,11 @@ import {
   dockerBuildPrefix,
   ensureContainerBuilder,
   fallbackBuildCommand,
+  hasRunningBuilderWorker,
+  isBuildKitWorkerClosed,
   isCacheExportUnsupported,
   isContainerBuilder,
+  recoverContainerBuilder,
 } from "../src/buildx-builder.ts";
 
 const GB = 1024 ** 3;
@@ -28,6 +31,7 @@ function fakeExecutor(handler: (cmd: string) => { stdout: string; stderr: string
   };
 }
 const ok = (stdout = "") => ({ stdout, stderr: "", exitCode: 0 });
+const RUNNING = "Driver: docker-container\nNodes:\nName: syncbay-builder0\nStatus: running\nBuildKit version: v0.16.0\n";
 const fail = (stderr = "nope") => ({ stdout: "", stderr, exitCode: 1 });
 
 test("builderName validates env override", () => {
@@ -41,15 +45,55 @@ test("isContainerBuilder detects driver", () => {
   assert.ok(!isContainerBuilder("Driver: docker\n"));
 });
 
-test("ensure reuses existing container builder", async () => {
-  const ex = fakeExecutor(() => ok("Driver: docker-container"));
+test("ensure reuses existing container builder with running worker", async () => {
+  const ex = fakeExecutor((cmd) =>
+    cmd.includes("version") ? ok("github.com/docker/buildx v0.17.1") : ok(RUNNING)
+  );
   assert.equal(await ensureContainerBuilder(ex, () => {}, {}, BIG), "syncbay-builder");
-  assert.deepEqual(ex.commands, ["docker buildx inspect syncbay-builder"]);
+  assert.deepEqual(ex.commands, [
+    "docker buildx version",
+    "docker buildx inspect syncbay-builder",
+    "docker buildx inspect --bootstrap syncbay-builder",
+  ]);
+});
+
+test("worker-closed detection and running-worker parsing", () => {
+  assert.ok(isBuildKitWorkerClosed("ERROR: listing workers for Build: failed to list workers: is closed"));
+  assert.ok(isBuildKitWorkerClosed("listing workers: connection is closed"));
+  assert.ok(!isBuildKitWorkerClosed("npm ERR! build failed"));
+  assert.ok(hasRunningBuilderWorker(RUNNING));
+  assert.ok(!hasRunningBuilderWorker("Status: inactive"));
+});
+
+test("ensure recreates builder whose worker is closed, keeping state", async () => {
+  let bootstraps = 0;
+  const ex = fakeExecutor((cmd) => {
+    if (cmd.includes("version")) return ok("github.com/docker/buildx v0.17.1");
+    if (cmd.includes("--bootstrap")) return ++bootstraps === 1 ? fail("listing workers: is closed") : ok(RUNNING);
+    if (cmd.includes("inspect")) return ok("Driver: docker-container");
+    return ok("");
+  });
+  assert.equal(await ensureContainerBuilder(ex, () => {}, {}, BIG), "syncbay-builder");
+  assert.ok(ex.commands.includes("docker buildx rm --keep-state syncbay-builder"), ex.commands.join(" | "));
+  assert.ok(ex.commands.some((c) => c.includes("create --name syncbay-builder")), ex.commands.join(" | "));
+});
+
+test("recover force-recreates builder keep-state", async () => {
+  const ex = fakeExecutor((cmd) => {
+    if (cmd.includes("version")) return ok("github.com/docker/buildx v0.17.1");
+    if (cmd.includes("--bootstrap")) return ok(RUNNING);
+    if (cmd.includes("inspect")) return ex.commands.some((c) => c.includes("create")) ? ok(RUNNING) : fail();
+    return ok("");
+  });
+  assert.equal(await recoverContainerBuilder(ex, () => {}, {}, BIG), "syncbay-builder");
+  assert.equal(ex.commands[0], "docker buildx rm --keep-state syncbay-builder");
 });
 
 test("ensure creates builder when missing", async () => {
   let inspected = 0;
   const ex = fakeExecutor((cmd) => {
+    if (cmd.includes("version")) return ok("github.com/docker/buildx v0.17.1");
+    if (cmd.includes("--bootstrap")) return ok(RUNNING);
     if (cmd.includes("inspect")) return ++inspected === 1 ? fail() : ok("Driver: docker-container");
     return ok("syncbay-builder");
   });
@@ -58,7 +102,7 @@ test("ensure creates builder when missing", async () => {
 });
 
 test("ensure falls back when create fails or disabled", async () => {
-  const ex = fakeExecutor((cmd) => (cmd.includes("create") ? fail() : fail()));
+  const ex = fakeExecutor((cmd) => (cmd.includes("version") ? ok("github.com/docker/buildx v0.17.1") : fail()));
   assert.equal(await ensureContainerBuilder(ex, () => {}, {}, BIG), null);
   assert.equal(await ensureContainerBuilder(ex, () => {}, { RUNNER_BUILDX_CONTAINER_BUILDER: "false" }, BIG), null);
 });
@@ -134,9 +178,10 @@ test("ensure recreates a drifted builder keeping state, then reuses the capped o
   const caps = builderCaps({}, MICRO);
   let phase = 0;
   const ex = fakeExecutor((cmd) => {
+    if (cmd.includes("version")) return ok("github.com/docker/buildx v0.17.1");
+    if (cmd.includes("--bootstrap")) return ok(`Driver: docker-container\nDriver Options: env.SYNCBAY_BUILDER_CAPS="${caps.fingerprint}"\nStatus: running`);
     if (cmd.includes("inspect")) {
       phase += 1;
-      // First inspect: pre-caps builder (no fingerprint). Later: capped builder.
       return phase === 1
         ? ok('Driver: docker-container\nDriver Options: network="host"')
         : ok(`Driver: docker-container\nDriver Options: env.SYNCBAY_BUILDER_CAPS="${caps.fingerprint}"`);
@@ -149,11 +194,17 @@ test("ensure recreates a drifted builder keeping state, then reuses the capped o
   // Second ensure sees the matching fingerprint and does not recreate.
   const before = ex.commands.length;
   assert.equal(await ensureContainerBuilder(ex, () => {}, {}, MICRO), "syncbay-builder");
-  assert.deepEqual(ex.commands.slice(before), ["docker buildx inspect syncbay-builder"]);
+  assert.deepEqual(ex.commands.slice(before), [
+    "docker buildx version",
+    "docker buildx inspect syncbay-builder",
+    "docker buildx inspect --bootstrap syncbay-builder",
+  ]);
 });
 
 test("ensure retries uncapped when capped creation is rejected, without churn", async () => {
   const ex = fakeExecutor((cmd) => {
+    if (cmd.includes("version")) return ok("github.com/docker/buildx v0.17.1");
+    if (cmd.includes("--bootstrap")) return ok(RUNNING);
     if (cmd.includes("inspect")) return ex.commands.some((c) => c.includes("create") && !c.includes("memory=")) ? ok("Driver: docker-container") : fail();
     if (cmd.includes("memory=")) return fail("invalid driver option");
     return ok("");

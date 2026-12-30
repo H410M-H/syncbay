@@ -35,5 +35,8 @@
  * 1.11.3  stock-nginx customer Dockerfiles (root entrypoint envsubst + worker
  *        setgid) get minimal cap-adds at launch, detected from the built
  *        image config; generated-template images (USER nginx) unchanged
+ * 1.11.6  buildx builder worker probe/recovery: bootstrap-inspect must show a
+ *        running worker; closed-worker builders are recreated keep-state and
+ *        the build retried once instead of failing the deployment
  */
-export const RUNNER_VERSION = "1.11.5";
+export const RUNNER_VERSION = "1.11.6";
