@@ -4,6 +4,15 @@
  * Shared by `/api/v1/services/edge-resolve` and the `DbResolveStore` L2 tier of
  * the edge service registry, so the proxy can hydrate routes straight from
  * Postgres without self-fetching an API route.
+ *
+ * Routing is EXACT only. A platform host resolves through its own registered
+ * `Domain` row (or, for internal callers, an exact service id). The previous
+ * fuzzy fallbacks — hostname `startsWith`, first-hyphen-token service slug,
+ * service-name prefix, newest-first — could cross-route similarly named
+ * services (e.g. every tenant named `web`, or `web-production` vs
+ * `web-production-2`) to whichever service was created most recently, so a
+ * tenant root could serve another tenant's app. Never reintroduce them:
+ * `claimDefaultHostname()` gives every service its own Domain row.
  */
 
 import { db } from "@/lib/db";
@@ -13,15 +22,30 @@ interface ResolveOptions {
   /**
    * Only match a `Domain` row whose hostname equals the input exactly and is
    * verified (`ACTIVE`). Used for custom domains so arbitrary hosts never
-   * fuzzy-match a service by name.
+   * match a service by name.
    */
   exactHostname?: boolean;
 }
 
 /**
- * Resolves a subdomain (`web-production`), platform hostname or custom domain to
- * a route entry using the latest deployment of the matching service.
- * Returns `null` when no service matches.
+ * Exact `Domain.hostname` candidates for an input that may be a bare platform
+ * subdomain (`web-production`), a full platform hostname
+ * (`web-production.syncbay.app`) or a custom domain. No prefixes, ever.
+ */
+export function exactHostnameCandidates(subdomainOrHost: string): string[] {
+  const input = (subdomainOrHost || "").trim().toLowerCase().replace(/\.$/, "");
+  if (!input) return [];
+  const candidates = new Set<string>([input]);
+  if (!input.includes(".")) {
+    candidates.add(`${input}.syncbay.app`);
+  }
+  return [...candidates];
+}
+
+/**
+ * Resolves a subdomain (`web-production`), platform hostname or custom domain
+ * to a route entry using the latest deployment of the matching service.
+ * Returns `null` when no service matches exactly.
  */
 export async function resolveServiceRouteFromDb(
   subdomainOrHost: string,
@@ -35,16 +59,12 @@ export async function resolveServiceRouteFromDb(
     deployments: { orderBy: { createdAt: "desc" as const }, take: 8 },
   };
 
-  // 1. Resolve exact registered Domain record first (excluding deleted services)
+  // 1. Exact registered Domain record only (excluding deleted services).
   const domain = await db.domain.findFirst({
     where: options.exactHostname
       ? { hostname: subdomain, status: "ACTIVE", service: { deletedAt: null } }
       : {
-          OR: [
-            { hostname: subdomain },
-            { hostname: `${subdomain}.syncbay.app` },
-            { hostname: { startsWith: `${subdomain}.` } },
-          ],
+          hostname: { in: exactHostnameCandidates(subdomain) },
           service: { deletedAt: null },
         },
     include: { service: { include: serviceInclude } },
@@ -52,20 +72,12 @@ export async function resolveServiceRouteFromDb(
 
   let service = domain?.service ?? null;
 
-  // 2. Fall back to service-name heuristics for platform subdomains only
+  // 2. Internal callers (domain-upstream) resolve by exact service id.
+  //    No service-name or slug heuristics: names are not unique across
+  //    workspaces, so name matching cross-routes tenants.
   if (!service && !options.exactHostname) {
-    const serviceSlug = subdomain.split("-")[0];
     service = await db.service.findFirst({
-      where: {
-        deletedAt: null,
-        OR: [
-          { id: subdomain },
-          { name: subdomain },
-          { name: serviceSlug },
-          { name: { startsWith: `${serviceSlug}-` } },
-        ],
-      },
-      orderBy: { createdAt: "desc" },
+      where: { id: subdomain, deletedAt: null },
       include: serviceInclude,
     });
   }
