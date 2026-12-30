@@ -28,6 +28,7 @@ export function parseDotEnv(rawContent: string): Record<string, string> {
       val = val.slice(1, -1);
     }
 
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
     result[key] = val;
   }
 

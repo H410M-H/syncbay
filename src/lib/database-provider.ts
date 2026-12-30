@@ -8,6 +8,7 @@
  * production provisioning fails closed instead of fabricating a database.
  */
 
+import { randomBytes } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { getRunnerBaseUrl, runnerJson } from "@/lib/runner-client";
 import { encrypt, maybeDecrypt } from "@/lib/crypto/env-encryption";
@@ -181,8 +182,8 @@ export async function provisionManagedDatabase(params: {
     throw new Error("External partner database provisioning requires cloud credentials");
   }
 
-  const mockId = `sb-db-${provider.toLowerCase()}-${Math.random().toString(36).substring(2, 9)}`;
-  const mockPass = Math.random().toString(36).substring(2, 14);
+  const mockId = `sb-db-${provider.toLowerCase()}-${randomBytes(6).toString("hex")}`;
+  const mockPass = randomBytes(18).toString("base64url");
   const mockHost = `${mockId}.${region}.syncbay-db.internal`;
 
   let mockUrl = "";

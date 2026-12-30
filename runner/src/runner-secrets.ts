@@ -142,7 +142,7 @@ export function verifyRunnerSecretHeaders(
 
   let bearer: string | undefined;
   if (authorization !== undefined) {
-    const match = /^Bearer[ \t]+(.+)$/i.exec(authorization.trim());
+    const match = /^Bearer[ \t]+(\S{1,512})$/i.exec(authorization.trim());
     if (!match) return null;
     bearer = match[1].trim();
   }

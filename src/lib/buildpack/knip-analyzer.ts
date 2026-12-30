@@ -168,9 +168,9 @@ function readFileContent(filePath: string, options: KnipScanOptions): string | n
 
   if (options.rootDir) {
     try {
-      const full = path.isAbsolute(filePath)
-        ? filePath
-        : path.resolve(options.rootDir, filePath);
+      const root = path.resolve(options.rootDir);
+      const full = path.resolve(root, filePath.replace(/^\/+/, ""));
+      if (full !== root && !full.startsWith(root + path.sep)) return null;
       if (fs.existsSync(full) && fs.statSync(full).isFile()) {
         return fs.readFileSync(full, "utf-8");
       }

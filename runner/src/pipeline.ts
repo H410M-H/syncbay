@@ -767,7 +767,8 @@ export class BuildPipeline {
       this.activeProcesses.delete(containerId);
     } else {
       try {
-        const res = await this.executor.execute(`docker stop ${containerId} && docker rm -f ${containerId}`);
+        const safeContainerId = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(containerId) ? containerId : "";
+        const res = safeContainerId ? await this.executor.execute(`docker stop ${safeContainerId} && docker rm -f ${safeContainerId}`) : { exitCode: 1 };
         stopped = res.exitCode === 0;
       } catch {}
     }
@@ -1098,23 +1099,25 @@ export class BuildPipeline {
 
     const jobId = options.jobId;
     const serviceName = (options.serviceName || "service").toLowerCase().replace(/[^a-z0-9_-]/g, "-");
-    const imageTag = `syncbay-${serviceName}:${jobId.slice(0, 8)}`;
+    const safeJobTag = jobId.replace(/[^a-zA-Z0-9_.-]/g, "-").slice(0, 8) || "job";
+    const imageTag = `syncbay-${serviceName}:${safeJobTag}`;
     // Stable per-service tag used as the BuildKit inline cache source on subsequent builds.
     const cacheTag = `syncbay-${serviceName}:buildcache`;
     // One container per deployment: a fast redeploy reuses the build id as job id, and its new
     // container must start beside the live one (which is only stopped after this one is healthy).
     const deployTag = (options.deploymentId || "").replace(/[^a-zA-Z0-9]/g, "").slice(-6).toLowerCase();
-    const containerName = `syncbay-${serviceName}-${jobId.slice(0, 8)}${deployTag ? `-${deployTag}` : ""}`;
+    const containerName = `syncbay-${serviceName}-${safeJobTag}${deployTag ? `-${deployTag}` : ""}`;
     /** Lets a restarted daemon re-adopt this app container (`adoptRunningContainers`). */
     const appJobLabel = jobId.replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 128) || "job";
-    const targetPort = options.targetPort || 3000;
+    const targetPort = Number.isInteger(options.targetPort) && options.targetPort! >= 1 && options.targetPort! <= 65535 ? options.targetPort! : 3000;
     // Stable per-service workspace: the clone, dependency caches and framework caches survive
     // across deployments (a per-build directory re-cloned and re-downloaded everything). The
     // per-service lock above makes sharing it safe.
-    const workspaceKey = (options.serviceId || serviceName).replace(/[^a-zA-Z0-9_.-]/g, "-");
+    const workspaceKeyRaw = (options.serviceId || serviceName).replace(/[^a-zA-Z0-9_.-]/g, "-");
+    const workspaceKey = workspaceKeyRaw === "." || workspaceKeyRaw === ".." || workspaceKeyRaw.startsWith(".") ? `svc-${workspaceKeyRaw.replace(/^\.+/, "") || "service"}` : workspaceKeyRaw;
     const baseWorkDir = options.workDir || path.join(process.cwd(), ".runner_workspace", "services", workspaceKey);
     // Content-addressed image tag: redeploying the same commit reuses the built image outright.
-    const commitTag = options.commitSha ? `syncbay-${serviceName}:sha-${options.commitSha.trim().slice(0, 12).toLowerCase()}` : null;
+    const commitTag = options.commitSha && /^[0-9a-f]{7,64}$/i.test(options.commitSha.trim()) ? `syncbay-${serviceName}:sha-${options.commitSha.trim().slice(0, 12).toLowerCase()}` : null;
 
     log(`Initiating automated build pipeline for job ${jobId} (Service: ${serviceName})`);
 
@@ -1156,6 +1159,9 @@ export class BuildPipeline {
           trimmedUrl = `https://github.com/${trimmedUrl}.git`;
         }
 
+        if (!/^https:\/\//i.test(trimmedUrl)) {
+          throw new Error("Invalid git repoUrl: only https:// repository URLs are allowed");
+        }
         if (/[\s;`$|&><'"\\]/.test(trimmedUrl) || trimmedUrl.startsWith("-")) {
           throw new Error(`Invalid git repoUrl "${options.repoUrl}": contains disallowed shell characters or flags`);
         }
@@ -1310,9 +1316,11 @@ server.listen(port, "0.0.0.0", () => {
       }
 
       // Step 3: Determine build strategy (Dockerfile → Syncbay stack template → Nixpacks → native process)
-      const dockerfilePath = options.dockerfile
-        ? path.join(sourceDir, options.dockerfile)
-        : path.join(sourceDir, "Dockerfile");
+      const dockerfilePath = (() => {
+        const candidate = path.resolve(sourceDir, (options.dockerfile || "Dockerfile").replace(/^\/+/, ""));
+        const root = path.resolve(sourceDir);
+        return candidate === root || candidate.startsWith(root + path.sep) ? candidate : path.join(root, "Dockerfile");
+      })();
 
       const hasDockerfile = await this.executor.fileExists(dockerfilePath);
       const isMockExecutor = !(this.executor instanceof DefaultPipelineExecutor);
@@ -1849,7 +1857,8 @@ const server = http.createServer((req, res) => {
     return res.end(JSON.stringify({ status: "ok", port }));
   }
   const urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
-  let safePath = path.normalize(path.join(root, urlPath));
+  let safePath = path.resolve(root, "." + urlPath);
+  if (safePath !== root && !safePath.startsWith(root + path.sep)) { res.writeHead(403); return res.end("Forbidden"); }
   if (fs.existsSync(safePath) && fs.statSync(safePath).isDirectory()) {
     safePath = path.join(safePath, "index.html");
   }

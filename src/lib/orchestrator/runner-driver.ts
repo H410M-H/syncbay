@@ -1186,7 +1186,11 @@ export class CliSshClient implements SshClient {
       .replace(/`/g, "\\`")
       .replace(/;/g, "\\;")
       .replace(/&/g, "\\&")
-      .replace(/\|/g, "\\|");
+      .replace(/\|/g, "\\|")
+      .replace(/</g, "\\<")
+      .replace(/>/g, "\\>")
+      .replace(/\n/g, "\\n")
+      .replace(/\r/g, "\\r");
   }
 
   public async execute(command: string): Promise<SshExecResult> {
