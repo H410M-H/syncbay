@@ -26,9 +26,11 @@ import {
   browserUploadPresignOptions,
   ensureBrowserUploadCors,
   r2BrowserUploadClientConfig,
+  resolvePlatformBucket,
 } from "@/lib/storage/r2-browser-cors";
 
-const BACKUP_BUCKET = process.env.R2_BACKUP_BUCKET || process.env.R2_BUCKET_NAME || "";
+const platformBucket = resolvePlatformBucket();
+const BACKUP_BUCKET = platformBucket.bucket;
 const RESTORE_TTL_SECS = 3600;
 
 /** Presigned-PUT lifetime for restore ingress: short, clamped 60–900 s. */
@@ -95,7 +97,7 @@ function getR2Client(): S3Client | null {
   const accessKeyId = process.env.R2_ACCESS_KEY_ID;
   const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
   if (!endpoint || !accessKeyId || !secretAccessKey || !BACKUP_BUCKET) return null;
-  return new S3Client(r2BrowserUploadClientConfig(endpoint, { accessKeyId, secretAccessKey }));
+  return new S3Client(r2BrowserUploadClientConfig(endpoint, { accessKeyId, secretAccessKey }, BACKUP_BUCKET));
 }
 
 export interface RestoreIngressUpload {
@@ -118,7 +120,7 @@ export async function createRestoreIngressUpload(
   rawInput: { sizeBytes: unknown; checksumSha256: unknown }
 ): Promise<{ ok: true; upload: RestoreIngressUpload } | { ok: false; error: string }> {
   const client = getR2Client();
-  if (!client) return { ok: false, error: "R2 backup storage not configured (R2_BACKUP_BUCKET/R2_ENDPOINT/keys)" };
+  if (!client) return { ok: false, error: platformBucket.error || "R2 backup storage not configured (R2_BACKUP_BUCKET/R2_ENDPOINT/keys)" };
   let input: RestoreIngressInput;
   try {
     input = validateRestoreIngressInput(rawInput);
@@ -209,7 +211,7 @@ export async function validateRestoreIngressObject(
 ): Promise<{ ok: true; sizeBytes: number; checksumSha256: string } | { ok: false; error: string }> {
   if (!isRestoreIngressKey(backupKey, databaseId)) return { ok: false, error: "Invalid restore ingress key for this database" };
   const client = getR2Client();
-  if (!client) return { ok: false, error: "R2 backup storage not configured (R2_BACKUP_BUCKET/R2_ENDPOINT/keys)" };
+  if (!client) return { ok: false, error: platformBucket.error || "R2 backup storage not configured (R2_BACKUP_BUCKET/R2_ENDPOINT/keys)" };
   try {
     const head = await client.send(
       new HeadObjectCommand({ Bucket: BACKUP_BUCKET, Key: backupKey, ChecksumMode: "ENABLED" })
@@ -224,7 +226,7 @@ export async function validateRestoreIngressObject(
 export async function deleteRestoreIngressObject(databaseId: string, backupKey: string): Promise<{ ok: boolean; error?: string }> {
   if (!isRestoreIngressKey(backupKey, databaseId)) return { ok: false, error: "Refusing to delete a non-ingress backup object" };
   const client = getR2Client();
-  if (!client) return { ok: false, error: "R2 backup storage not configured" };
+  if (!client) return { ok: false, error: platformBucket.error || "R2 backup storage not configured" };
   try {
     await client.send(new DeleteObjectCommand({ Bucket: BACKUP_BUCKET, Key: backupKey }));
     return { ok: true };
@@ -239,7 +241,7 @@ export async function restoreDatabase(
 ): Promise<{ ok: boolean; error?: string }> {
   if (!isExactBackupKey(backupKey, databaseId)) return { ok: false, error: "Invalid backup key for this database" };
   const client = getR2Client();
-  if (!client) return { ok: false, error: "R2 backup storage not configured (R2_BACKUP_BUCKET/R2_ENDPOINT/keys)" };
+  if (!client) return { ok: false, error: platformBucket.error || "R2 backup storage not configured (R2_BACKUP_BUCKET/R2_ENDPOINT/keys)" };
   const presignedUrl = await getSignedUrl(
     client,
     new GetObjectCommand({ Bucket: BACKUP_BUCKET, Key: backupKey }),
