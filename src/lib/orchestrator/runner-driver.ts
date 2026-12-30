@@ -80,6 +80,7 @@ export interface BuildDispatchParams {
   startCommand?: string;
   dockerfile?: string;
   prebuiltImage?: string;
+  prebuiltTarball?: { url: string; sha256: string; sizeBytes: number; commitSha?: string; nodeMajor?: number; arch?: string };
   port?: number;
   hostPort?: number;
   containerPort?: number;
@@ -695,6 +696,7 @@ export class WebhookRunnerDriver implements RunnerDriver {
       startCommand: params.startCommand,
       dockerfile: params.dockerfile,
       prebuiltImage: params.prebuiltImage,
+      prebuiltTarball: params.prebuiltTarball,
       port: params.port,
       healthCheckPath: params.healthCheckPath,
       cleanBuild: params.cleanBuild,
@@ -1534,6 +1536,7 @@ export class LocalRunnerDriver implements RunnerDriver {
         startCommand: params.startCommand,
         dockerfile: params.dockerfile,
         prebuiltImage: params.prebuiltImage,
+        prebuiltTarball: params.prebuiltTarball,
         targetPort: params.targetPort || params.port || 3000,
         healthCheckPath: params.healthCheckPath,
         instanceType: params.instanceType,

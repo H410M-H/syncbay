@@ -1,0 +1,1 @@
+ALTER TABLE "services" ADD COLUMN "artifactKey" TEXT, ADD COLUMN "artifactSha256" TEXT, ADD COLUMN "artifactSizeBytes" INTEGER, ADD COLUMN "artifactCommitSha" TEXT, ADD COLUMN "artifactNodeMajor" INTEGER, ADD COLUMN "artifactArch" TEXT;

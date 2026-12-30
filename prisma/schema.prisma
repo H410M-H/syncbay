@@ -286,11 +286,17 @@ model Service {
   id                 String    @id @default(cuid())
   environmentId      String
   name               String
-  sourceType         String // "github" | "docker" | "empty" | "prebuilt-image" (dockerImage = digest-pinned ref)
+  sourceType         String // "github" | "docker" | "empty" | "prebuilt-image" | "prebuilt-tarball"
   repoUrl            String?
   branch             String?
   rootDir            String?
   dockerImage        String?
+  artifactKey        String?
+  artifactSha256     String?
+  artifactSizeBytes  Int?
+  artifactCommitSha  String?
+  artifactNodeMajor  Int?
+  artifactArch       String?
   buildCommand       String?
   startCommand       String?
   // The app's own listening port (inside its container). The host port a runner assigns to an
