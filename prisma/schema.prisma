@@ -310,7 +310,8 @@ model Service {
   autoDeployOnPush   Boolean   @default(true)
   // Always-on unless the user opts in; PR previews opt in (pr-manager).
   scaleToZero        Boolean   @default(false)
-  replicas           Int       @default(1) // desired replicas, spread across runner pool
+  // Prebuilt replicas (1-5, prebuilt-image/tarball only; see src/lib/replicas.ts).
+  replicas           Int       @default(1)
   idleTimeoutSecs    Int       @default(1800)
   isPaused           Boolean   @default(false)
   // Health monitor: when the instance was last restarted automatically.
@@ -385,6 +386,7 @@ model Deployment {
   runnerDriver     String? // webhook | ssh | queue | local
   runnerId         String? // pool node that built/hosts this deployment (load balancing affinity)
   runnerUrl        String? // that node's base URL; edge routes tenant traffic (incl. /api/*) there
+  replicaPorts     Int[]     @default([]) // extra prebuilt replica host ports on the hosting runner
   // Health monitor (cron): consecutive failed probes of the live instance and the last result.
   healthFailures   Int              @default(0)
   lastProbeAt      DateTime?
@@ -767,7 +769,6 @@ model DeploymentJob {
   heartbeatAt            DateTime?
   orchestratorLeaseUntil DateTime?
   attempts               Int                 @default(0)
-  priority               Int                 @default(0) // higher claimed first (prebuilt/production > preview)
   maxAttempts            Int                 @default(3)
   result                 Json?
   exitCode               Int?

@@ -15,8 +15,8 @@ import { promisify } from "node:util";
 import { logEventBus } from "../telemetry/event-bus";
 import { dockerVolumeArgs, type VolumePayload } from "@/lib/orchestrator/volume-payload";
 import { missingRunnerSecretMessage, missingRunnerUrlMessage, normalizeRunnerDriver, RunnerConfigError, unknownDriverMessage } from "./runner-config";
-import { parseRunnerPool } from "./runner-pool";
 import { readRunnerSecret } from "./runner-secret";
+import { parseRunnerPool } from "./runner-pool";
 import { resolveTierCaps, type InstanceType, type TierEnforcementMode } from "@/lib/tiers";
 
 const execAsync = promisify(exec);
@@ -82,6 +82,8 @@ export interface BuildDispatchParams {
   dockerfile?: string;
   prebuiltImage?: string;
   prebuiltTarball?: { url: string; sha256: string; sizeBytes: number; commitSha?: string; nodeMajor?: number; arch?: string };
+  /** Prebuilt replica count 1-5 (clamped in engine + runner). */
+  replicas?: number;
   port?: number;
   hostPort?: number;
   containerPort?: number;
@@ -98,10 +100,6 @@ export interface BuildDispatchParams {
   instanceType?: InstanceType;
   tierEnforcement?: TierEnforcementMode;
   tierGrandfathered?: boolean;
-  /** Queue priority (higher first); prebuilt/production outrank previews. */
-  priority?: number;
-  /** Desired replica count (spread across pool runners when >1). */
-  replicas?: number;
   onLog?: (line: string) => void;
 }
 
@@ -702,6 +700,7 @@ export class WebhookRunnerDriver implements RunnerDriver {
       dockerfile: params.dockerfile,
       prebuiltImage: params.prebuiltImage,
       prebuiltTarball: params.prebuiltTarball,
+      replicas: params.replicas,
       port: params.port,
       healthCheckPath: params.healthCheckPath,
       cleanBuild: params.cleanBuild,
@@ -898,7 +897,7 @@ export class LoadBalancedWebhookDriver implements RunnerDriver {
   public readonly type: RunnerDriverType = "webhook";
   private readonly drivers: Map<string, WebhookRunnerDriver>;
   private readonly affinity = new Map<string, string>();
-  private rankedCache: { at: number; value: any[] } | null = null;
+  private rankedCache: { at: number; value: Awaited<ReturnType<LoadBalancedWebhookDriver["rankedUncached"]>> } | null = null;
 
   constructor(
     private readonly nodes: Array<{ id: string; url: string; weight: number }>,
@@ -958,7 +957,7 @@ export class LoadBalancedWebhookDriver implements RunnerDriver {
         }
       }
       throw lastError ?? new RunnerDriverError("No runner available for dispatch", "DISPATCH_FAILED", "webhook");
-    }, params.priority ?? 0);
+    }, { priority: params.prebuiltImage || params.prebuiltTarball ? 10 : 0 });
   }
 
   private async withAffinity<T>(key: string, fn: (driver: WebhookRunnerDriver, nodeId: string) => Promise<T>, isNotFound: (v: T) => boolean): Promise<T> {
@@ -1665,6 +1664,7 @@ export class LocalRunnerDriver implements RunnerDriver {
         dockerfile: params.dockerfile,
         prebuiltImage: params.prebuiltImage,
         prebuiltTarball: params.prebuiltTarball,
+        replicas: params.replicas,
         targetPort: params.targetPort || params.port || 3000,
         healthCheckPath: params.healthCheckPath,
         instanceType: params.instanceType,
@@ -1698,6 +1698,7 @@ export class LocalRunnerDriver implements RunnerDriver {
           strategy: result.strategy,
           imageTag: result.imageTag,
           simulated: Boolean(result.simulated),
+          ...(result.replicaPorts?.length ? { replicaPorts: result.replicaPorts } : {}),
         },
       };
     }

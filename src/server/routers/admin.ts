@@ -16,7 +16,8 @@ import { restoreService, setUserSuspended, suspendWorkspace, takedownService, un
 import { billingPeriodStart, workspaceUsageTotals } from "@/lib/usage/metering";
 import { priceUsage, subscriptionAccess } from "@/lib/billing/pricing";
 import { getPolarClient, PolarNotConfiguredError } from "@/lib/billing/polar";
-import { checkRunnerHealth, getRunnerConfigStatus } from "@/lib/orchestrator/runner-config";
+import { checkRunnerHealth, checkRunnerPoolHealth, getRunnerConfigStatus } from "@/lib/orchestrator/runner-config";
+import { summarizeRunnerMonitoring } from "@/lib/orchestrator/monitoring";
 import { needsRebuild, redeployFromDeployment } from "@/lib/orchestrator/service-actions";
 import { assertServiceMayRun } from "@/lib/admin/guards";
 import { requireRunnerReady } from "@/server/runner-preflight";
@@ -143,6 +144,9 @@ export const adminRouter = createTRPCRouter({
       : null;
     const runnerConfig = getRunnerConfigStatus();
     const runnerHealth = runnerConfig.problem ? null : await checkRunnerHealth().catch(() => null);
+    const runnerMonitoring = runnerConfig.problem
+      ? null
+      : summarizeRunnerMonitoring(await checkRunnerPoolHealth().catch(() => []));
     return {
       workspaces,
       suspended,
@@ -155,7 +159,7 @@ export const adminRouter = createTRPCRouter({
       openReports,
       staff,
       revenue,
-      runner: { mode: runnerConfig.mode, host: runnerConfig.urlHost, problem: runnerConfig.problem ?? null, health: runnerHealth },
+      runner: { mode: runnerConfig.mode, host: runnerConfig.urlHost, problem: runnerConfig.problem ?? null, health: runnerHealth, monitoring: runnerMonitoring },
       recentFailures: recentFailures.map((d: any) => ({
         id: d.id,
         createdAt: d.createdAt,

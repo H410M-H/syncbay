@@ -91,6 +91,7 @@ export interface JobState {
   logs: string[];
   containerId?: string;
   assignedPort?: number;
+  replicaPorts?: number[];
   strategy?: "dockerfile" | "template" | "nixpacks" | "prebuilt" | "prebuilt-tarball";
   stack?: string;
   startedAt: string;
@@ -612,21 +613,7 @@ export class RunnerDaemon {
 
     // Health Check Endpoint — answered before any body read and without touching
     // build state beyond counters, so it stays responsive while builds run.
-    if ((pathname === "/health" || pathname === "/health/live" || pathname === "/health/ready") && (method === "GET" || method === "HEAD")) {
-      // Liveness: daemon answers regardless of build load (never restart a
-      // busy-but-alive runner). Readiness: can accept a new build now.
-      if (pathname === "/health/live") {
-        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        res.end(method === "HEAD" ? undefined : JSON.stringify({ status: "ok", live: true, version: RUNNER_VERSION }));
-        return;
-      }
-      if (pathname === "/health/ready") {
-        const resources = hostResources({ heapCapMb: buildMemoryMb(), concurrency: buildConcurrencySnapshot() });
-        const ready = resources.ramFreeMb >= 128 && resources.concurrency.active < Math.max(1, resources.concurrency.limit);
-        res.writeHead(ready ? 200 : 503, { "Content-Type": "application/json", "Cache-Control": "no-store", "Retry-After": ready ? "0" : "15" });
-        res.end(method === "HEAD" ? undefined : JSON.stringify({ status: ready ? "ok" : "saturated", ready, resources }));
-        return;
-      }
+    if (pathname === "/health" && (method === "GET" || method === "HEAD")) {
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       // HEAD probes (uptime monitors, load balancers) get headers only; this
       // used to fall through to a 404, reading as "runner down".
@@ -1240,6 +1227,7 @@ export class RunnerDaemon {
         dockerfile: params.dockerfile,
         prebuiltImage: typeof params.prebuiltImage === "string" ? params.prebuiltImage : undefined,
         prebuiltTarball: params.prebuiltTarball && typeof params.prebuiltTarball === "object" ? params.prebuiltTarball : undefined,
+        replicas: typeof params.replicas === "number" ? params.replicas : undefined,
         targetPort: params.targetPort || params.port || 3000,
         healthCheckPath: sanitizeHealthPath(params.healthCheckPath),
         instanceType: typeof params.instanceType === "string" ? params.instanceType : undefined,
@@ -1264,6 +1252,7 @@ export class RunnerDaemon {
         job.status = "ACTIVE";
         job.containerId = result.containerId;
         job.assignedPort = result.assignedPort;
+        job.replicaPorts = result.replicaPorts;
         job.containerPort = result.containerPort;
         job.strategy = result.strategy;
         job.stack = result.stack;
@@ -1325,7 +1314,7 @@ export class RunnerDaemon {
         errorMessage: job.error,
         exitCode: job.exitCode,
         simulated: Boolean(job.simulated),
-        metadata: { simulated: Boolean(job.simulated), ...(job.containerPort ? { containerPort: job.containerPort } : {}), ...(job.strategy ? { strategy: job.strategy } : {}), ...(job.stack ? { stack: job.stack } : {}) },
+        metadata: { simulated: Boolean(job.simulated), ...(job.containerPort ? { containerPort: job.containerPort } : {}), ...(job.strategy ? { strategy: job.strategy } : {}), ...(job.stack ? { stack: job.stack } : {}), ...(job.replicaPorts?.length ? { replicaPorts: job.replicaPorts } : {}) },
         // Only lines after the caller's offset; totalLogs lets it advance.
         totalLogs: (job.logLinesDropped ?? 0) + job.logs.length,
         logs: job.logs.slice(Math.max(0, sinceLogCount - (job.logLinesDropped ?? 0))),
