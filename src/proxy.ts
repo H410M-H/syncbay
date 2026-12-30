@@ -6,6 +6,7 @@ import { enforceWaf } from "@/lib/edge/waf";
 import { selectCanaryUpstream } from "@/lib/edge/canary";
 import { runnerProxyHeaders, stripRunnerProxyHeaders } from "@/lib/edge/proxy-auth-edge";
 import { RESERVED_PLATFORM_SUBDOMAINS } from "@/lib/domains/alias";
+import { imageProxyKey } from "@/lib/edge/image-fallback";
 
 /**
  * Syncbay edge proxy, exported through Next.js middleware.
@@ -352,6 +353,74 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
           // that surfaced as Chrome "This page couldn't load" ~2 s after the
           // styled page rendered. The signed header is proof enough — a
           // query-only request without it is refused by the runner anyway.
+        }
+
+        // Tenant image proxy (`/api/images/<key>`, incl. cdn-cgi URLs collapsed
+        // above): fetch through so a tenant whose app-level storage env is
+        // missing/invalid (emochipk: 500 "Failed to fetch image" while the
+        // object exists in its linked Syncbay bucket and on the public
+        // products host) falls back to that linked bucket, served by the
+        // edge with platform keys that never enter the tenant container.
+        // A working tenant image route is returned byte-for-byte; only a
+        // 5xx (or unreachable upstream) triggers the fallback, and only
+        // buckets in the owning service's project are consulted.
+        const imageKey =
+          req.method === "GET" || req.method === "HEAD" ? imageProxyKey(target.pathname) : null;
+        if (imageKey) {
+          let upstreamResponse: Response | null = null;
+          try {
+            upstreamResponse = await fetch(target.toString(), {
+              method: req.method,
+              headers: requestHeaders,
+              redirect: "manual",
+            });
+          } catch {
+            upstreamResponse = null;
+          }
+          if (upstreamResponse && upstreamResponse.status < 500) {
+            const headers = new Headers(upstreamResponse.headers);
+            if (headers.has("content-encoding")) headers.delete("content-length");
+            headers.delete("content-encoding");
+            headers.delete("transfer-encoding");
+            headers.delete("connection");
+            headers.set("x-syncbay-edge", "tenant-image");
+            return new NextResponse(req.method === "HEAD" ? null : upstreamResponse.body, {
+              status: upstreamResponse.status,
+              headers,
+            });
+          }
+          const { serveLinkedBucketImage } = await import("@/lib/edge/image-fallback");
+          const linked = await serveLinkedBucketImage(host, imageKey);
+          if (linked) {
+            const headers = new Headers({
+              "Content-Type": linked.contentType,
+              "Cache-Control": "public, max-age=31536000, s-maxage=31536000, immutable",
+              "X-Content-Type-Options": "nosniff",
+              "Content-Security-Policy": "default-src 'none'; sandbox",
+              "x-syncbay-edge": "linked-bucket-image",
+            });
+            if (linked.contentLength !== undefined) headers.set("Content-Length", String(linked.contentLength));
+            if (linked.etag) headers.set("ETag", linked.etag);
+            if (linked.etag && req.headers.get("if-none-match") === linked.etag) {
+              return new NextResponse(null, { status: 304, headers });
+            }
+            return new NextResponse(req.method === "HEAD" ? null : linked.body, { status: 200, headers });
+          }
+          if (upstreamResponse) {
+            const headers = new Headers(upstreamResponse.headers);
+            if (headers.has("content-encoding")) headers.delete("content-length");
+            headers.delete("content-encoding");
+            headers.delete("transfer-encoding");
+            headers.delete("connection");
+            return new NextResponse(req.method === "HEAD" ? null : upstreamResponse.body, {
+              status: upstreamResponse.status,
+              headers,
+            });
+          }
+          return NextResponse.json(
+            { error: "Failed to fetch image" },
+            { status: 502, headers: { "Cache-Control": "no-store", "x-syncbay-edge": "tenant-image-unreachable" } }
+          );
         }
 
         const rewritten = NextResponse.rewrite(target, {

@@ -26,6 +26,7 @@ import {
   UpstashRestStore,
 } from "../src/lib/edge/service-registry";
 import { proxy, tenantUpstreamPathname } from "../src/proxy";
+import { imageProxyKey, serveLinkedBucketImage } from "../src/lib/edge/image-fallback";
 
 // ─── Controllable clock ──────────────────────────────────────────────────────
 const realNow = Date.now.bind(Date);
@@ -79,6 +80,13 @@ globalThis.fetch = (async (input: any, init?: any) => {
     upstashCalls.push(...commands);
     const results = commands.map((c) => ({ result: runCommand(c) }));
     return new Response(JSON.stringify(pipeline ? results : results[0]), { status: 200 });
+  }
+  if ((url.includes("runner.example.test") || url.includes("127.0.0.1")) && url.includes("/api/images/")) {
+    const status = (globalThis as any).__imageUpstreamStatus ?? 200;
+    return new Response(status === 200 ? "webp-bytes" : JSON.stringify({ error: "Failed to fetch image" }), {
+      status,
+      headers: { "content-type": status === 200 ? "image/webp" : "application/json" },
+    });
   }
   return originalFetch(input, init);
 }) as typeof fetch;
@@ -398,11 +406,16 @@ async function run() {
     // slashes and image paths reach the owning tenant exactly; cdn-cgi
     // image URLs collapse to the tenant's own inner image path, and an
     // absolute pre-migration source never leaves the tenant upstream.
-    for (const path of ["/backend/health/", "/backend/routes/", "/api/images/products/x.webp"]) {
+    for (const path of ["/backend/health/", "/backend/routes/"]) {
       const res = await proxy(req("shop.example.com", path));
       const rewrite = res.headers.get("x-middleware-rewrite") || "";
       assert.ok(rewrite.includes("10040") && rewrite.endsWith(path), `tenant ${path} exact upstream, got ${rewrite}`);
     }
+    // Tenant image paths fetch through to the owning tenant (linked-bucket
+    // fallback only on tenant 5xx; see section [11]).
+    const tenantImage = await proxy(req("shop.example.com", "/api/images/products/x.webp"));
+    assert.strictEqual(tenantImage.status, 200, "tenant image route served by owning tenant");
+    assert.strictEqual(tenantImage.headers.get("x-syncbay-edge"), "tenant-image");
     assert.strictEqual(tenantUpstreamPathname("/backend/health/"), "/backend/health/");
     assert.strictEqual(
       tenantUpstreamPathname("/cdn-cgi/image/width=400,quality=80/api/images/products/x.webp"),
@@ -415,11 +428,8 @@ async function run() {
     const cdn = await proxy(
       req("shop.example.com", "/cdn-cgi/image/width=400/https://old.example/api/images/products/x.webp")
     );
-    const cdnRewrite = cdn.headers.get("x-middleware-rewrite") || "";
-    assert.ok(
-      cdnRewrite.includes("10040") && cdnRewrite.endsWith("/api/images/products/x.webp") && !cdnRewrite.includes("old.example"),
-      `cdn-cgi image stays on tenant upstream, got ${cdnRewrite}`
-    );
+    assert.strictEqual(cdn.status, 200, "cdn-cgi image collapses to tenant image route");
+    assert.strictEqual(cdn.headers.get("x-syncbay-edge"), "tenant-image", "cdn-cgi image stays on tenant upstream, never old.example");
     console.log("  \u2714 tenant /backend, trailing-slash and cdn-cgi image paths stay isolated");
     console.log("  ✔ only *.syncbay.app, *.localhost and registered custom domains are service hosts");
   }
@@ -505,6 +515,69 @@ async function run() {
     assert.strictEqual(health.headers.get("cache-control"), "no-store", "/health is no-store");
     delete process.env.RUNNER_URL;
     console.log("  ✔ tenant rewrites carry a host-scoped cache key; documents private, health no-store");
+  }
+
+  // ─── 12. Tenant image proxy fallback to linked bucket ───────────────────
+  console.log("\n[11] Tenant /api/images fallback to linked bucket...");
+  {
+    // Key extraction/validation: exact image-proxy paths only, no traversal.
+    assert.strictEqual(imageProxyKey("/api/images/products/a.webp"), "products/a.webp");
+    assert.strictEqual(imageProxyKey("/api/images/products/my%20photo.webp"), "products/my photo.webp");
+    assert.strictEqual(imageProxyKey("/api/images/../secret"), null, "traversal rejected");
+    assert.strictEqual(imageProxyKey("/api/images/products/%2e%2e/secret"), null, "encoded traversal rejected");
+    assert.strictEqual(imageProxyKey("/api/images/"), null);
+    assert.strictEqual(imageProxyKey("/api/trpc/product.getAll"), null, "non-image API untouched");
+
+    // Linked-bucket serve: exact host -> owning service's project buckets only.
+    const tried: string[] = [];
+    const fakeDb = {
+      domain: {
+        findFirst: async ({ where }: any) =>
+          where.hostname === "shop-production.syncbay.app"
+            ? { hostname: where.hostname, service: { environment: { projectId: "proj_shop" } } }
+            : null,
+      },
+      bucket: {
+        findMany: async ({ where }: any) =>
+          where.projectId === "proj_shop" ? [{ r2BucketRef: "sb-bkt-shop" }] : [{ r2BucketRef: "sb-bkt-other" }],
+      },
+    };
+    const hit = await serveLinkedBucketImage("shop-production.syncbay.app", "products/a.webp", {
+      db: fakeDb,
+      getObject: async (bucketRef: string, key: string) => {
+        tried.push(`${bucketRef}:${key}`);
+        return { body: null, contentType: "image/webp", contentLength: 10, etag: '"e1"' };
+      },
+    });
+    assert.strictEqual(hit?.bucketRef, "sb-bkt-shop", "served from owning project's bucket");
+    assert.strictEqual(hit?.contentType, "image/webp");
+    assert.deepStrictEqual(tried, ["sb-bkt-shop:products/a.webp"], "other tenants' buckets never consulted");
+    const miss = await serveLinkedBucketImage("unknown.syncbay.app", "products/a.webp", {
+      db: fakeDb,
+      getObject: async () => ({ body: null, contentType: "image/webp" }),
+    });
+    assert.strictEqual(miss, null, "unknown host gets no bucket fallback");
+
+    // Proxy fetch-through: working tenant image route passes through;
+    // tenant 500 with no linked bucket returns the tenant's 500 unchanged.
+    reset();
+    setEnv({ upstash: false, db: true });
+    process.env.RUNNER_URL = "https://runner.example.test";
+    dbState.services = [
+      { id: "srv_img", name: "img", port: 10090, isPaused: false, deployments: [{ status: "ACTIVE", assignedPort: 10090, runnerDriver: "webhook" }] },
+    ];
+    dbState.domains = [{ hostname: "img-production.syncbay.app", serviceId: "srv_img", status: "ACTIVE" }];
+    (globalThis as any).__imageUpstreamStatus = 200;
+    const ok = await proxy(req("img-production.syncbay.app", "/api/images/products/a.webp"));
+    assert.strictEqual(ok.status, 200, "working tenant image route passes through");
+    assert.strictEqual(ok.headers.get("x-syncbay-edge"), "tenant-image");
+    assert.strictEqual(await ok.text(), "webp-bytes");
+    (globalThis as any).__imageUpstreamStatus = 500;
+    const broken = await proxy(req("img-production.syncbay.app", "/api/images/products/a.webp"));
+    assert.strictEqual(broken.status, 500, "no linked bucket: tenant 500 preserved, not masked");
+    delete (globalThis as any).__imageUpstreamStatus;
+    delete process.env.RUNNER_URL;
+    console.log("  ✔ image key validation, project-scoped bucket fallback, tenant passthrough");
   }
 
   console.log("\n================================================================================");

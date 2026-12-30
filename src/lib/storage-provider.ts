@@ -324,6 +324,34 @@ export async function generatePresignedUrl(
   return getSignedUrl(s3For(deps), command, { expiresIn });
 }
 
+export interface BucketObject {
+  body: ReadableStream<Uint8Array> | null;
+  contentType?: string;
+  contentLength?: number;
+  etag?: string;
+}
+
+/**
+ * Reads one object from a bucket with the platform keys (server-side only;
+ * keys are never handed to tenant containers). Returns null when the object
+ * or bucket does not exist; other storage errors throw.
+ */
+export async function getBucketObject(bucketRef: string, key: string, deps?: StorageDeps): Promise<BucketObject | null> {
+  try {
+    const res = await s3For(deps).send(new GetObjectCommand({ Bucket: bucketRef, Key: key }));
+    const body = (res.Body as any)?.transformToWebStream
+      ? ((res.Body as any).transformToWebStream() as ReadableStream<Uint8Array>)
+      : null;
+    return { body, contentType: res.ContentType, contentLength: res.ContentLength, etag: res.ETag };
+  } catch (err) {
+    const e = err as { name?: string; Code?: string; code?: string; $metadata?: { httpStatusCode?: number } };
+    if (e?.name === "NoSuchKey" || e?.name === "NoSuchBucket" || e?.name === "NotFound" || e?.Code === "NoSuchKey" || e?.code === "NoSuchKey" || e?.$metadata?.httpStatusCode === 404) {
+      return null;
+    }
+    throw err;
+  }
+}
+
 export const storageProvider = {
   describeBucket,
   provisionBucket,
@@ -332,4 +360,5 @@ export const storageProvider = {
   generatePresignedUrl,
   isStorageConfigured,
   checkBucket,
+  getBucketObject,
 };
