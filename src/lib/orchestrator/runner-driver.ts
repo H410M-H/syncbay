@@ -878,6 +878,129 @@ export class WebhookRunnerDriver implements RunnerDriver {
   }
 }
 
+// ─── 1b. LOAD-BALANCED WEBHOOK DRIVER (multi-runner pool) ───────────────────
+
+/**
+ * Dispatches to the least-loaded healthy runner from RUNNER_URLS, failing
+ * over to the next runner when a dispatch is refused/unreachable. Job and
+ * container affinity is remembered per process; on a cold process,
+ * status/stop/restart probe runners in ranked order until one owns the job
+ * (a 404/not-found from one runner is not terminal). Tenant traffic itself
+ * is affinity-routed by the edge via the deployment's recorded runnerUrl —
+ * a container only exists on the host that built it.
+ */
+export class LoadBalancedWebhookDriver implements RunnerDriver {
+  public readonly type: RunnerDriverType = "webhook";
+  private readonly drivers: Map<string, WebhookRunnerDriver>;
+  private readonly affinity = new Map<string, string>();
+  private rankedCache: { at: number; value: Awaited<ReturnType<LoadBalancedWebhookDriver["rankedUncached"]>> } | null = null;
+
+  constructor(
+    private readonly nodes: Array<{ id: string; url: string; weight: number }>,
+    webhookSecret: string,
+    options: { fetchFn?: typeof fetch; timeoutMs?: number } = {}
+  ) {
+    if (!nodes.length) throw new RunnerDriverError("LoadBalancedWebhookDriver needs at least one runner", "INVALID_CONFIG", "webhook");
+    this.drivers = new Map(
+      nodes.map((n) => [n.id, new WebhookRunnerDriver({ runnerUrl: n.url, webhookSecret, fetchFn: options.fetchFn, timeoutMs: options.timeoutMs })])
+    );
+  }
+
+  private async ranked() {
+    if (this.rankedCache && Date.now() - this.rankedCache.at < 5_000) return this.rankedCache.value;
+    const value = await this.rankedUncached();
+    this.rankedCache = { at: Date.now(), value };
+    return value;
+  }
+
+  private async rankedUncached() {
+    const { checkRunnerPoolHealth } = await import("./runner-config");
+    const ranked = await checkRunnerPoolHealth().catch(() => []);
+    // Nodes configured here but absent from env health (tests/options) rank last.
+    const known = new Set(ranked.map((r) => r.node.id));
+    const extra = this.nodes
+      .filter((n) => !known.has(n.id))
+      .map((node) => ({ node, health: { online: true, status: "online" as const }, score: 50, eligible: true, reason: undefined }));
+    const mine = ranked.filter((r) => this.drivers.has(r.node.id));
+    return [...mine, ...extra];
+  }
+
+  public async dispatchBuild(params: BuildDispatchParams): Promise<BuildDispatchResult> {
+    const { dispatchQueue, recordRunnerFailure, recordRunnerSuccess } = await import("./runner-pool");
+    return dispatchQueue.run(async () => {
+      const ranked = await this.ranked();
+      const eligible = ranked.filter((r) => r.eligible);
+      const attempts = eligible.length ? eligible : ranked;
+      let lastError: Error | null = null;
+      for (const candidate of attempts) {
+        const driver = this.drivers.get(candidate.node.id)!;
+        try {
+          const result = await driver.dispatchBuild(params);
+          recordRunnerSuccess(candidate.node.id);
+          this.affinity.set(result.jobId, candidate.node.id);
+          if (result.containerId) this.affinity.set(result.containerId, candidate.node.id);
+          return {
+            ...result,
+            metadata: { ...(result.metadata || {}), runnerId: candidate.node.id, runnerUrl: candidate.node.url, loadScore: candidate.score },
+          };
+        } catch (err: any) {
+          lastError = err;
+          recordRunnerFailure(candidate.node.id);
+          // Auth/config errors are pool-wide (shared secret); failing over
+          // would only repeat them on every host.
+          if (err instanceof AuthenticationError) throw err;
+          emitLog(params, `[runner:lb] dispatch to ${candidate.node.id} failed (${err?.message || err}); failing over`);
+        }
+      }
+      throw lastError ?? new RunnerDriverError("No runner available for dispatch", "DISPATCH_FAILED", "webhook");
+    });
+  }
+
+  private async withAffinity<T>(key: string, fn: (driver: WebhookRunnerDriver, nodeId: string) => Promise<T>, isNotFound: (v: T) => boolean): Promise<T> {
+    const ranked = await this.ranked();
+    const preferred = this.affinity.get(key);
+    const order = [...ranked].sort((a, b) => (a.node.id === preferred ? -1 : b.node.id === preferred ? 1 : 0));
+    let lastError: Error | null = null;
+    let lastValue: T | undefined;
+    for (const candidate of order) {
+      try {
+        const value = await fn(this.drivers.get(candidate.node.id)!, candidate.node.id);
+        if (!isNotFound(value)) {
+          this.affinity.set(key, candidate.node.id);
+          return value;
+        }
+        lastValue = value;
+      } catch (err: any) {
+        lastError = err;
+        if (err instanceof AuthenticationError) throw err;
+        if (!/not found|404/i.test(String(err?.message || err))) {
+          // Transient failure on the affinity runner: keep trying peers,
+          // but remember the error in case none owns the job.
+          continue;
+        }
+      }
+    }
+    if (lastValue !== undefined) return lastValue;
+    throw lastError ?? new RunnerDriverError(`No runner owns ${key}`, "STATUS_CHECK_FAILED", "webhook");
+  }
+
+  public async checkStatus(jobId: string, options?: { sinceLogCount?: number }): Promise<BuildStatusResult> {
+    const result = await this.withAffinity(jobId, (d) => d.checkStatus(jobId, options), () => false);
+    const nodeId = this.affinity.get(jobId);
+    const node = this.nodes.find((n) => n.id === nodeId);
+    if (result.containerId && nodeId) this.affinity.set(result.containerId, nodeId);
+    return { ...result, metadata: { ...(result.metadata || {}), ...(node ? { runnerId: node.id, runnerUrl: node.url } : {}) } };
+  }
+
+  public async stopContainer(containerId: string, options: Partial<StopContainerParams> = {}): Promise<StopContainerResult> {
+    return this.withAffinity(containerId, (d) => d.stopContainer(containerId, options), (v) => !v.stopped);
+  }
+
+  public async restartContainer(containerId: string): Promise<RestartContainerResult> {
+    return this.withAffinity(containerId, (d) => d.restartContainer(containerId), (v) => !v.restarted);
+  }
+}
+
 // ─── 2. QUEUE / DB POLLING RUNNER DRIVER ─────────────────────────────────────
 
 export interface QueueRunnerDriverConfig {
@@ -1741,11 +1864,18 @@ export function getRunnerDriver(
   const pullMode = queueMode === "pull" || queueMode === "true";
   if (normalized === "webhook" || (process.env.RUNNER_URL && !pullMode && !normalized)) {
     const webhookSecret = options?.webhookSecret || resolveRunnerSecret();
-    if (!process.env.RUNNER_URL && !options?.runnerUrl && process.env.NODE_ENV === "production") {
+    if (!process.env.RUNNER_URL && !process.env.RUNNER_URLS && !options?.runnerUrl && !options?.runnerUrls && process.env.NODE_ENV === "production") {
       throw new RunnerConfigError(missingRunnerUrlMessage());
     }
+    const { parseRunnerPool } = require("./runner-pool") as typeof import("./runner-pool");
+    const pool = options?.runnerUrls
+      ? parseRunnerPool({ RUNNER_URLS: Array.isArray(options.runnerUrls) ? options.runnerUrls.join(",") : String(options.runnerUrls) })
+      : parseRunnerPool();
+    if (pool.length > 1 && !options?.runnerUrl) {
+      return new LoadBalancedWebhookDriver(pool, webhookSecret, options);
+    }
     return RunnerDriverFactory.createDriver("webhook", {
-      runnerUrl: process.env.RUNNER_URL || "http://localhost:8080",
+      runnerUrl: options?.runnerUrl || pool[0]?.url || process.env.RUNNER_URL || "http://localhost:8080",
       webhookSecret,
       ...options,
     });

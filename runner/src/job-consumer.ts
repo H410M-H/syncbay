@@ -217,7 +217,12 @@ export class JobPullConsumer {
   }
 
   private async claim(): Promise<ClaimedJob | null> {
-    const res = await this.post("/api/v1/runner/jobs/claim", { runnerId: this.runnerId });
+    const res = await this.post("/api/v1/runner/jobs/claim", {
+      runnerId: this.runnerId,
+      load1: os.loadavg()[0],
+      ramFreeMb: Math.round(os.freemem() / 1048576),
+      activeJobs: 0,
+    });
     if (res.status === 204) {
       this.lastPollOkAtValue = Date.now();
       return null;

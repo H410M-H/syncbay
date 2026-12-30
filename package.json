@@ -85,7 +85,8 @@
     "test:runner-polling": "node node_modules/tsx/dist/cli.mjs tests/verify-runner-status-polling.ts",
     "test:prebuilt": "node node_modules/tsx/dist/cli.mjs tests/verify-prebuilt-image.ts",
     "test:prebuilt-tarball": "node node_modules/tsx/dist/cli.mjs tests/verify-prebuilt-tarball.ts",
-    "test:r2-upload": "node node_modules/tsx/dist/cli.mjs tests/verify-r2-browser-upload.ts"
+    "test:r2-upload": "node node_modules/tsx/dist/cli.mjs tests/verify-r2-browser-upload.ts",
+    "test:load-balancing": "node node_modules/tsx/dist/cli.mjs tests/verify-load-balancing.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"

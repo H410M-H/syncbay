@@ -1042,6 +1042,13 @@ export class RunnerDaemon {
   public startJob(params: any): { job: JobState; done: Promise<void> } {
     const jobId = params.jobId || params.buildId || params.deploymentId || "job_" + crypto.randomUUID();
 
+    // Idempotent dispatch: load-balanced failover may re-POST the same jobId
+    // when a response was lost. Never run the same build twice on this host.
+    const existing = this.jobs.get(jobId);
+    if (existing && (existing.status === "BUILDING" || existing.status === "ACTIVE")) {
+      return { job: existing, done: Promise.resolve() };
+    }
+
     // Register Job in memory
     const jobState: JobState = {
       jobId,

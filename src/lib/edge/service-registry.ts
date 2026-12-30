@@ -29,12 +29,28 @@ export type ServiceRouteStatus =
   | "CANCELLED"
   | string;
 
+export interface ServiceUpstream {
+  runnerId?: string;
+  runnerUrl?: string;
+  targetPort?: number;
+  upstreamUrl?: string;
+  /** Relative traffic weight when several replicas serve one hostname. */
+  weight?: number;
+  healthy?: boolean;
+}
+
 export interface ServiceRouteEntry {
   hostname: string;
   targetPort?: number;
   status: ServiceRouteStatus;
   upstreamUrl?: string;
   isLocal?: boolean;
+  /** Runner node hosting this tenant (affinity); edge must not send its
+   *  traffic — including /api/* — to a different runner's port space. */
+  runnerId?: string;
+  runnerUrl?: string;
+  /** Replica upstreams for load-balanced failover, when more than one exists. */
+  upstreams?: ServiceUpstream[];
   updatedAt: number;
 }
 
@@ -89,7 +105,8 @@ export class EdgeServiceRegistry {
     targetPort?: number,
     status: ServiceRouteStatus = "ACTIVE",
     upstreamUrl?: string,
-    isLocal?: boolean
+    isLocal?: boolean,
+    affinity?: { runnerId?: string; runnerUrl?: string; upstreams?: ServiceUpstream[] }
   ): ServiceRouteEntry | null {
     const normalized = normalizeHostname(hostname);
     if (!normalized) return null;
@@ -103,6 +120,9 @@ export class EdgeServiceRegistry {
       status,
       upstreamUrl: resolvedUpstream,
       isLocal,
+      runnerId: affinity?.runnerId,
+      runnerUrl: affinity?.runnerUrl,
+      upstreams: affinity?.upstreams,
       updatedAt: Date.now(),
     };
     this.setEntry(normalized, entry);
@@ -442,9 +462,10 @@ export function registerServiceRoute(
   targetPort?: number,
   status: ServiceRouteStatus = "ACTIVE",
   upstreamUrl?: string,
-  isLocal?: boolean
+  isLocal?: boolean,
+  affinity?: { runnerId?: string; runnerUrl?: string; upstreams?: ServiceUpstream[] }
 ): void {
-  const entry = defaultRegistry.registerServiceRoute(hostname, targetPort, status, upstreamUrl, isLocal);
+  const entry = defaultRegistry.registerServiceRoute(hostname, targetPort, status, upstreamUrl, isLocal, affinity);
   if (entry) {
     negativeCache.delete(entry.hostname);
     memoryStore.setSync(entry.hostname, entry);
@@ -485,9 +506,10 @@ export async function registerServiceRouteAsync(
   targetPort?: number,
   status: ServiceRouteStatus = "ACTIVE",
   upstreamUrl?: string,
-  isLocal?: boolean
+  isLocal?: boolean,
+  affinity?: { runnerId?: string; runnerUrl?: string; upstreams?: ServiceUpstream[] }
 ): Promise<ServiceRouteEntry | null> {
-  registerServiceRoute(hostname, targetPort, status, upstreamUrl, isLocal);
+  registerServiceRoute(hostname, targetPort, status, upstreamUrl, isLocal, affinity);
   const entry = defaultRegistry.getServiceRoute(hostname);
   if (!entry) return null;
   const store = getL2Store();

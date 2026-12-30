@@ -382,6 +382,8 @@ model Deployment {
   // Team A: where the running instance lives, so lifecycle ops (stop/restart/rollback) reach it
   assignedPort     Int?
   runnerDriver     String? // webhook | ssh | queue | local
+  runnerId         String? // pool node that built/hosts this deployment (load balancing affinity)
+  runnerUrl        String? // that node's base URL; edge routes tenant traffic (incl. /api/*) there
   // Health monitor (cron): consecutive failed probes of the live instance and the last result.
   healthFailures   Int              @default(0)
   lastProbeAt      DateTime?
@@ -1197,4 +1199,23 @@ model RunnerKeyRotation {
 
   @@index([status, createdAt])
   @@map("runner_key_rotations")
+}
+
+/// Load-balancing registry: one row per runner node that has claimed work or
+/// heartbeated. Pull-mode claim admission uses lastSeenAt + load to defer a
+/// saturated node when a healthier peer was seen recently. Push-mode nodes
+/// are configured via RUNNER_URLS and need no row.
+model RunnerNode {
+  id          String   @id // operator-chosen node id (RUNNER_ID / RUNNER_URLS id)
+  url         String?
+  version     String?
+  load1       Float?
+  ramFreeMb   Int?
+  activeJobs  Int      @default(0)
+  lastSeenAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([lastSeenAt])
+  @@map("runner_nodes")
 }

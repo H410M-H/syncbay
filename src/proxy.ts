@@ -240,7 +240,27 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
     let targetPort = route.targetPort;
     const canary = await selectCanaryUpstream(req, host, upstreamBase);
     if (canary) [upstreamBase, targetPort] = [canary.upstreamUrl, canary.targetPort];
-    const runnerUrl = process.env.RUNNER_URL;
+    // Replica load balancing: when several healthy upstreams serve this
+    // hostname, pick by weight (deterministic per-request hash of host+path
+    // keeps a client's page and its /api/* calls on one replica).
+    let replicaRunnerUrl: string | undefined;
+    if (!canary && route.upstreams && route.upstreams.length > 1) {
+      const healthy = route.upstreams.filter((u) => u.healthy !== false && (u.upstreamUrl || u.targetPort));
+      if (healthy.length > 1) {
+        const totalWeight = healthy.reduce((sum, u) => sum + Math.max(u.weight ?? 1, 0.01), 0);
+        let hash = 0;
+        const key = `${host}${pathname}`;
+        for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+        let pick = (hash / 0xffffffff) * totalWeight;
+        const chosen = healthy.find((u) => (pick -= Math.max(u.weight ?? 1, 0.01)) <= 0) ?? healthy[0];
+        upstreamBase = chosen.upstreamUrl || `http://127.0.0.1:${chosen.targetPort}`;
+        targetPort = chosen.targetPort ?? targetPort;
+        replicaRunnerUrl = chosen.runnerUrl;
+      }
+    }
+    // Affinity: tenant traffic goes to the runner that hosts the container,
+    // never blindly to the single legacy RUNNER_URL (wrong port space).
+    const runnerUrl = replicaRunnerUrl || route.runnerUrl || process.env.RUNNER_URL;
 
     let viaRunner = false;
     if (upstreamBase && upstreamBase.includes("127.0.0.1") && runnerUrl && !route.isLocal && process.env.RUNNER_FORCE_LOCAL !== "true") {

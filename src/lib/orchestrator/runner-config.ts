@@ -97,6 +97,8 @@ export interface RunnerHealth {
   tunnel?: { driver: string; status: string };
   /** Host resources from /health (runner >= 1.9.0): RAM/swap, heap cap, build concurrency, builder limits. */
   resources?: RunnerResources;
+  /** Per-node pool health when RUNNER_URLS configures >1 runner (least-loaded first). */
+  runners?: Array<{ id: string; host: string; online: boolean; eligible: boolean; score: number | null; version?: string | null; error?: string }>;
 }
 
 export interface RunnerResources {
@@ -236,7 +238,7 @@ function selectedDriver(): RunnerDriverName {
   if (driver === "local" || process.env.RUNNER_FORCE_LOCAL === "true") return "local";
   const queueMode = (process.env.RUNNER_QUEUE_MODE || "").trim().toLowerCase();
   const pullMode = queueMode === "pull" || queueMode === "true";
-  if (driver === "webhook" || (process.env.RUNNER_URL && !pullMode && driver !== "queue" && driver !== "ssh" && !driver)) {
+  if (driver === "webhook" || ((process.env.RUNNER_URL || process.env.RUNNER_URLS) && !pullMode && driver !== "queue" && driver !== "ssh" && !driver)) {
     return "webhook";
   }
   if (driver === "queue" || (pullMode && driver !== "ssh")) return "queue";
@@ -315,7 +317,7 @@ function runnerBaseUrl(): string | null {
 }
 
 function runnerUrlHost(): string | null | undefined {
-  const base = runnerBaseUrl();
+  const base = baseOverride ?? runnerBaseUrl();
   if (!base) return null;
   try {
     const url = new URL(base);
@@ -397,7 +399,7 @@ export function getRunnerConfigStatus(): RunnerConfigStatus {
   }
   if (driver === "local") {
     // The in-process pipeline uses MockPipelineExecutor on serverless hosts without RUNNER_URL.
-    const simulated = isServerless() && !process.env.RUNNER_URL;
+    const simulated = isServerless() && !process.env.RUNNER_URL && !process.env.RUNNER_URLS;
     const status: RunnerConfigStatus = { mode: simulated ? "simulated" : "local", ...base };
     if (prod && process.env.RUNNER_FORCE_LOCAL === "true") {
       status.problem =
@@ -418,10 +420,10 @@ export function getRunnerConfigStatus(): RunnerConfigStatus {
     const status: RunnerConfigStatus = { mode: "webhook", ...base };
     if (host === undefined) {
       status.problem = `Runner not configured: RUNNER_URL ${where()} is not a valid http(s) URL. Set it to the runner's public URL (https://<RUNNER_DOMAIN> see ${RUNNER_DOC}) ${apply()}`;
-    } else if (prod && !process.env.RUNNER_URL && !secretConfigured) {
+    } else if (prod && !process.env.RUNNER_URL && !process.env.RUNNER_URLS && !secretConfigured) {
       const platform = isVercel() ? "Vercel" : "AWS Amplify";
       status.problem = `Runner not configured: RUNNER_DRIVER=webhook is set but RUNNER_URL and RUNNER_SECRET are missing ${where()}. Set RUNNER_URL to the runner's public URL and configure the same RUNNER_SECRET for the runner and ${platform} (see ${RUNNER_DOC}) ${apply()}`;
-    } else if (prod && !process.env.RUNNER_URL) {
+    } else if (prod && !process.env.RUNNER_URL && !process.env.RUNNER_URLS) {
       status.problem = missingRunnerUrlMessage();
     } else if (prod && !secretConfigured) {
       status.problem = missingSecretMessage(driver);
@@ -469,13 +471,13 @@ export function runnerHealthTimeoutMs(env: NodeJS.ProcessEnv = process.env): num
  * Without RUNNER_URL there is nothing to probe: the in-process driver counts as online, every
  * other mode reports why it cannot be checked.
  */
-export async function checkRunnerHealth(): Promise<RunnerHealth> {
+async function probeRunnerHealth(baseOverride?: string): Promise<RunnerHealth> {
   const config = getRunnerConfigStatus();
   const meta = {
     ...(config.problem ? { configProblem: config.problem } : {}),
     ...(config.warnings.length ? { warnings: config.warnings } : {}),
   };
-  const base = runnerBaseUrl();
+  const base = baseOverride ?? runnerBaseUrl();
   if (!base) {
     const { mode } = config;
     if (mode === "local") return { online: true, status: "online", ...meta };
@@ -542,4 +544,69 @@ export async function checkRunnerHealth(): Promise<RunnerHealth> {
       ...meta,
     };
   }
+}
+
+/**
+ * Pool-aware health: probes every configured runner in parallel and reports
+ * the least-loaded eligible node as the headline health, with per-node detail
+ * in `runners`. Online when at least one runner is eligible — one dead host
+ * no longer takes the whole platform's status (or dispatch) down with it.
+ */
+export async function checkRunnerHealth(): Promise<RunnerHealth> {
+  const { parseRunnerPool, rankRunners, scoreRunnerHealth, breakerOpen } = await import("./runner-pool");
+  const nodes = parseRunnerPool();
+  if (nodes.length <= 1) return probeRunnerHealth(nodes[0]?.url);
+  const probed = await Promise.all(
+    nodes.map(async (node) => {
+      const health = await probeRunnerHealth(node.url).catch(
+        (err: Error): RunnerHealth => ({ online: false, status: "offline", error: err.message })
+      );
+      const scored = scoreRunnerHealth(health, node.weight);
+      const open = breakerOpen(node.id);
+      return {
+        node,
+        health,
+        score: open ? Infinity : scored.score,
+        eligible: scored.eligible && !open,
+        reason: open ? "circuit breaker open" : scored.reason,
+      };
+    })
+  );
+  const ranked = rankRunners(probed);
+  const best = ranked.find((r) => r.eligible) ?? ranked[0];
+  const runners = ranked.map((r) => ({
+    id: r.node.id,
+    host: (() => { try { return new URL(r.node.url).host; } catch { return r.node.url; } })(),
+    online: r.health.online,
+    eligible: r.eligible,
+    score: Number.isFinite(r.score) ? Math.round(r.score * 100) / 100 : null,
+    version: r.health.version ?? null,
+    ...(r.eligible ? {} : { error: r.reason || r.health.error || "ineligible" }),
+  }));
+  if (!best?.eligible) {
+    return {
+      online: false,
+      status: ranked.some((r) => r.health.status === "timeout") ? "timeout" : "offline",
+      error: `All ${nodes.length} runners offline or ineligible: ${runners.map((r) => `${r.id} (${r.error || "offline"})`).join(", ")}`,
+      runners,
+    };
+  }
+  return { ...best.health, runners };
+}
+
+/** Health of every pool node, ranked least-loaded first (dispatch scheduling). */
+export async function checkRunnerPoolHealth() {
+  const { parseRunnerPool, rankRunners, scoreRunnerHealth, breakerOpen } = await import("./runner-pool");
+  const nodes = parseRunnerPool();
+  const probed = await Promise.all(
+    nodes.map(async (node) => {
+      const health = await probeRunnerHealth(node.url).catch(
+        (err: Error): RunnerHealth => ({ online: false, status: "offline", error: err.message })
+      );
+      const scored = scoreRunnerHealth(health, node.weight);
+      const open = breakerOpen(node.id);
+      return { node, health, score: open ? Infinity : scored.score, eligible: scored.eligible && !open, reason: open ? "circuit breaker open" : scored.reason };
+    })
+  );
+  return rankRunners(probed);
 }

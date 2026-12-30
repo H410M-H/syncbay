@@ -580,7 +580,7 @@ export async function executeDeployment(
     // Shift traffic & promote to ACTIVE in Edge Service Registry
     const isLocalDriver = driver.type === "local";
     for (const host of targetHostnames) {
-      await registerServiceRouteAsync(host, targetPort, "ACTIVE", `http://127.0.0.1:${targetPort}`, isLocalDriver);
+      await registerServiceRouteAsync(host, targetPort, "ACTIVE", `http://127.0.0.1:${targetPort}`, isLocalDriver, { runnerId: runnerMeta.runnerId ? String(runnerMeta.runnerId) : undefined, runnerUrl: runnerMeta.runnerUrl ? String(runnerMeta.runnerUrl) : undefined });
     }
     log(`[proxy] Edge reverse proxy targets shifted to container instance ${containerId || "active"} on port ${targetPort}`, "system");
     log(`[proxy] Service routing live at: https://${defaultUrl}`, "system");
@@ -601,6 +601,8 @@ export async function executeDeployment(
         status: "ACTIVE",
         cfContainerId: containerId,
         assignedPort: targetPort,
+        ...(runnerMeta.runnerId ? { runnerId: String(runnerMeta.runnerId) } : {}),
+        ...(runnerMeta.runnerUrl ? { runnerUrl: String(runnerMeta.runnerUrl) } : {}),
         completedAt: new Date(),
         errorMessage: null,
       },

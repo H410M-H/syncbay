@@ -106,6 +106,8 @@ export async function resolveServiceRouteFromDb(
     status,
     upstreamUrl: `http://127.0.0.1:${targetPort}`,
     isLocal,
+    runnerId: (latest as any)?.runnerId ?? undefined,
+    runnerUrl: (latest as any)?.runnerUrl ?? undefined,
     updatedAt: Date.now(),
   };
 }

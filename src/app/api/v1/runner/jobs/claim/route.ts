@@ -5,7 +5,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { claimNextJob } from "@/lib/orchestrator/job-queue";
+import { claimNextJob, heartbeatRunnerNode, shouldDeferClaim } from "@/lib/orchestrator/job-queue";
 import { verifyRunnerRequest } from "@/lib/orchestrator/runner-request-auth";
 
 export const dynamic = "force-dynamic";
@@ -16,8 +16,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized: invalid or missing HMAC signature" }, { status: 401 });
   }
   let runnerId = "";
+  let beat: Record<string, unknown> = {};
   try {
-    runnerId = String(JSON.parse(body || "{}").runnerId || "");
+    const parsed = JSON.parse(body || "{}");
+    runnerId = String(parsed.runnerId || "");
+    beat = parsed && typeof parsed === "object" ? parsed : {};
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
@@ -25,6 +28,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "runnerId is required" }, { status: 400 });
   }
 
+  await heartbeatRunnerNode(runnerId, beat as any);
+  if (await shouldDeferClaim(runnerId, beat as any)) {
+    // Saturated and a healthier peer is polling: leave the job queued for it.
+    return new NextResponse(null, { status: 204, headers: { "x-syncbay-deferred": "load" } });
+  }
   const job = await claimNextJob(runnerId);
   if (!job) return new NextResponse(null, { status: 204 });
   return NextResponse.json({ job });
