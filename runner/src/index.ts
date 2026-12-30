@@ -1552,9 +1552,15 @@ export class RunnerDaemon {
         const jobId = file.slice(0, -5);
         if (seen.has(jobId)) continue;
         seen.add(jobId);
-        const job = this.jobs.get(jobId) || this.loadJobFromDisk(jobId);
-        if (!job || job.status !== "ACTIVE" || !job.assignedPort || !job.hostnames?.length) continue;
-        if (!this.isLiveAppPort(job.assignedPort)) continue;
+        const inMemory = this.jobs.get(jobId);
+        const job = inMemory || this.loadJobFromDisk(jobId);
+        if (!job || job.status !== "ACTIVE" || !job.assignedPort || !job.hostnames?.length || !this.isLiveAppPort(job.assignedPort)) {
+          // A persisted job whose container did not survive must not squat in
+          // the jobs map: startJob's idempotent-dispatch check would return
+          // it as ACTIVE and never run the redeploy.
+          if (!inMemory && job) this.jobs.delete(jobId);
+          continue;
+        }
         for (const host of job.hostnames) {
           if (isValidIngressHostname(host)) {
             this.ingressRoutes.set(host.toLowerCase(), { port: job.assignedPort, jobId: job.jobId, containerId: job.containerId });
