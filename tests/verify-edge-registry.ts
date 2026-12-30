@@ -358,6 +358,22 @@ async function run() {
     assert.strictEqual(sse.headers.get("x-middleware-rewrite"), null, "/api/deployments bypasses rewrite on service hosts");
     const wake = await proxy(req("logs-app.syncbay.app", "/api/v1/services/wake"));
     assert.strictEqual(wake.headers.get("x-middleware-rewrite"), null, "/api/v1/services/wake bypasses rewrite");
+    // Tenant /api/* belongs to the deployed app, not the platform handlers:
+    // an ACTIVE service's own tRPC/auth routes rewrite to its upstream…
+    for (const path of ["/api/trpc/product.getAll", "/api/auth/session", "/api/webhooks/stripe", "/api/gmc/feed"]) {
+      const res = await proxy(req("shop.example.com", path));
+      const rewrite = res.headers.get("x-middleware-rewrite") || "";
+      assert.ok(rewrite.includes("10040") && rewrite.includes(path), `tenant ${path} routes upstream, got ${rewrite}`);
+    }
+    // …while the same paths on the control plane pass through untouched,
+    // and a non-ACTIVE service's API gets the splash, not platform tRPC.
+    const platformTrpc = await proxy(req("www.syncbay.app", "/api/trpc/service.list"));
+    assert.strictEqual(platformTrpc.headers.get("x-middleware-rewrite"), null, "control-plane /api/trpc passes through");
+    const buildingApi = await proxy(req("logs-app.syncbay.app", "/api/trpc/product.getAll"));
+    assert.ok(
+      (buildingApi.headers.get("x-middleware-rewrite") || "").includes("/service-preview/"),
+      "BUILDING service /api/* rewrites to preview, not platform tRPC"
+    );
     console.log("  ✔ only *.syncbay.app, *.localhost and registered custom domains are service hosts");
   }
 
