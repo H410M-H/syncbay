@@ -185,6 +185,9 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
           <p className="page-subtitle">
             Project: {service.environment?.project?.name} | Source: {service.sourceType}
           </p>
+          <p style={{ marginTop: "8px" }}>
+            <a href="#prebuilt-tarball" className="btn btn-secondary btn-sm">Prebuilt tarball deploy ↓</a>
+          </p>
         </div>
       </div>
 
