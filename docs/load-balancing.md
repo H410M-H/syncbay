@@ -35,8 +35,7 @@ All runners share `RUNNER_SECRET`. Each runner should set a stable
   response cannot double-build. Auth failures are pool-wide and do not
   fail over. Repeated failures open a per-node circuit breaker (30 s).
 - **Queue** — dispatches pass a bounded admission queue instead of
-  stampeding a saturated host. Prebuilt dispatches (no on-host build) get
-  priority over queued source builds; FIFO within a priority. Pull-mode claim admission defers a saturated
+  stampeding a saturated host. Pull-mode claim admission defers a saturated
   node (load ≥ 4 or <128 MiB free) when a healthier peer heartbeated within
   30 s; a lone runner never defers, so nothing starves.
 - **Tenant routing / affinity** — a container exists only on the host that
@@ -49,20 +48,40 @@ All runners share `RUNNER_SECRET`. Each runner should set a stable
 ## Limits
 
 This balances *placement and dispatch* across existing runners; it does not
-provision hosts or move a running container between hosts.
-
-## Prebuilt replicas, queue priority, monitoring
-
-- **Replicas** — a `prebuilt-image` / `prebuilt-tarball` service may set
-  `replicas` (1–5, service create/update). The runner launches that many
-  identical containers from the same digest/checksum artifact on the hosting
-  runner, health-probes each, and reports extra ports as `replicaPorts`;
-  the edge balances across primary + replica upstreams. A replica that
-  fails its probe is dropped (degraded, primary still promotes). Services
-  with volumes and source builds stay single-instance.
-- **Monitoring** — the admin overview carries `runner.monitoring`: per-node
-  online/eligible/score/version/RAM/load, circuit-breaker state, and the
-  dispatch queue snapshot (active/waiting, enqueued/completed/rejected,
-  average/max wait, oldest waiting age). Counters are per control-plane
-  process, like the breaker. A tenant whose runner dies needs a redeploy, which the
+provision hosts, replicate tenant containers, or move a running container
+between hosts. A tenant whose runner dies needs a redeploy, which the
 scheduler will place on a surviving node.
+
+## Serving deploys under increased load
+
+- **Admission / backpressure** — `RUNNER_ADMISSION=strict` makes the
+  deployments API answer `429 + Retry-After` before creating a row when all
+  runners are offline/saturated or the dispatch queue is full. Default keeps
+  durable queueing. Critical work still queues at the head.
+- **Queue priority** — prebuilt (no build) > production > preview, in both
+  the in-process dispatch queue (with aging, so previews cannot starve) and
+  the durable pull queue (`deployment_jobs.priority`, claimed
+  `ORDER BY priority DESC, createdAt`).
+- **Build/runtime isolation** — build memory cap is at most half of free RAM
+  (`buildMemoryCapMb`), runtime cap at most 60% of host RAM; a saturated
+  host defers builds while tenant traffic and `/health` keep serving.
+- **Separate health** — runner `/health/live` (daemon alive, ignore build
+  load), `/health/ready` (can accept a build; 503 + Retry-After when
+  saturated), `/health` (full detail). Pool health probes are cached 3 s.
+- **Caching** — content-hashed `/_next/static/*` is immutable-cached at the
+  edge; route registry L1/L2 and build layer cache already existed;
+  prebuilt image/tarball deploys skip building entirely and get priority.
+- **Replicas** — `Service.replicas` (default 1, max 8) with `planReplicas`
+  spreading placements across eligible runners and weighted edge selection
+  across healthy replica upstreams. Degraded placement is reported, not faked.
+
+## Replica execution + monitoring (1.11.7)
+
+`planReplicas` placement is now executed for prebuilt services: the runner
+launches identical containers from the same digest/checksum artifact on the
+hosting runner, health-probes each replica (a failed replica is dropped
+degraded, the primary still promotes; volume services stay single-instance),
+and reports extra ports as `replicaPorts`, stored on the deployment and
+populated as weighted edge upstreams. The admin overview carries
+`runner.monitoring` (per-node health/score/breaker + dispatch-queue snapshot:
+active/waiting/enqueued/completed/rejected/avg+max wait/oldest waiting).

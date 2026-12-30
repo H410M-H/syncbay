@@ -44,7 +44,7 @@ async function main() {
     let release!: () => void;
     const first = q.run(async () => { await new Promise<void>((r) => (release = r)); order.push("first"); });
     const source = q.run(async () => { order.push("source"); });
-    const prebuilt = q.run(async () => { order.push("prebuilt"); }, { priority: 10 });
+    const prebuilt = q.run(async () => { order.push("prebuilt"); }, 50);
     assert.equal(q.snapshot().waiting, 2);
     release();
     await Promise.all([first, source, prebuilt]);
@@ -85,12 +85,12 @@ async function main() {
 
   // Wiring: engine, resolve, runner pipeline, admin monitoring
   const read = (p: string) => readFileSync(p, "utf8");
-  assert.match(read("src/lib/orchestrator/engine.ts"), /replicas: clampReplicas/);
+  assert.match(read("src/lib/orchestrator/engine.ts"), /replicaPorts = parseReplicaPorts/);
   assert.match(read("src/lib/orchestrator/engine.ts"), /upstreams: replicaUpstreams/);
   assert.match(read("src/lib/edge/resolve.ts"), /replicaUpstreams\(\[targetPort/);
   assert.match(read("runner/src/pipeline.ts"), /\[replicas\] replica/);
   assert.match(read("runner/src/pipeline.ts"), /options\.volumes\?\.length/);
-  assert.match(read("src/lib/orchestrator/runner-driver.ts"), /priority: params\.prebuiltImage \|\| params\.prebuiltTarball \? 10 : 0/);
+  assert.match(read("src/lib/orchestrator/runner-driver.ts"), /replicas: params\.replicas/);
   assert.match(read("src/server/routers/admin.ts"), /summarizeRunnerMonitoring/);
   assert.match(read("prisma/schema.prisma"), /replicaPorts\s+Int\[\]/);
 

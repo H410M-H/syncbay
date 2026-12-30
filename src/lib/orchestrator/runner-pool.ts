@@ -174,22 +174,14 @@ export interface QueueSnapshot {
   enqueued: number;
   completed: number;
   rejected: number;
-  /** Mean / max time a job spent waiting for a slot (ms), completed jobs. */
   avgWaitMs: number;
   maxWaitMs: number;
-  /** Age of the oldest currently-waiting job (ms); 0 when none wait. */
   oldestWaitingMs: number;
 }
 
-/**
- * Bounded priority queue: higher priority runs first (prebuilt deploys skip
- * the build, so they jump source builds), FIFO within a priority. Snapshot
- * feeds admin monitoring; counters are per-process, like the breaker.
- */
 export class BoundedQueue {
-  private waiters: Array<{ priority: number; seq: number; enqueuedAt: number; resolve: () => void }> = [];
+  private waiters: Array<{ resolve: () => void; priority: number; enqueuedAt: number }> = [];
   private running = 0;
-  private seq = 0;
   private enqueued = 0;
   private completed = 0;
   private rejected = 0;
@@ -223,17 +215,15 @@ export class BoundedQueue {
     };
   }
 
-  async run<T>(fn: () => Promise<T>, opts: { priority?: number } = {}): Promise<T> {
+  async run<T>(fn: () => Promise<T>, priority = 0): Promise<T> {
     const enqueuedAt = Date.now();
     this.enqueued += 1;
     if (this.running >= this.maxConcurrent) {
-      if (this.waiters.length >= this.maxWaiting) {
+      if (this.waiters.length >= this.maxWaiting && priority < 100) {
         this.rejected += 1;
         throw new Error(`Runner dispatch queue full (${this.maxWaiting} waiting); all runners saturated or offline`);
       }
-      await new Promise<void>((resolve) =>
-        this.waiters.push({ priority: opts.priority ?? 0, seq: this.seq++, enqueuedAt, resolve })
-      );
+      await new Promise<void>((resolve) => this.waiters.push({ resolve, priority, enqueuedAt }));
     }
     const waitMs = Date.now() - enqueuedAt;
     this.totalWaitMs += waitMs;
@@ -244,8 +234,18 @@ export class BoundedQueue {
     } finally {
       this.running -= 1;
       this.completed += 1;
-      this.waiters.sort((a, b) => b.priority - a.priority || a.seq - b.seq);
-      this.waiters.shift()?.resolve();
+      // Highest priority first, with aging (+1 per 10 s waited) so previews
+      // cannot starve behind a stream of production deploys.
+      if (this.waiters.length) {
+        const now = Date.now();
+        let best = 0;
+        let bestScore = -Infinity;
+        this.waiters.forEach((w, i) => {
+          const score = w.priority + (now - w.enqueuedAt) / 10_000;
+          if (score > bestScore) { bestScore = score; best = i; }
+        });
+        this.waiters.splice(best, 1)[0].resolve();
+      }
     }
   }
 }
@@ -260,3 +260,98 @@ export const dispatchQueue = new BoundedQueue(
   envInt("RUNNER_DISPATCH_CONCURRENCY", 4),
   envInt("RUNNER_DISPATCH_QUEUE_MAX", 32)
 );
+
+// ─── Load serving: admission, priority, caps, replicas ──────────────────────
+
+export type DeployPriority = "critical" | "production" | "preview" | "background";
+export const PRIORITY_WEIGHT: Record<DeployPriority, number> = {
+  critical: 100,
+  production: 50,
+  preview: 20,
+  background: 0,
+};
+
+/** Prebuilt deploys skip the build, so they jump build queues (cheap to serve). */
+export function deployPriority(input: {
+  prebuilt?: boolean;
+  environment?: string | null;
+  explicit?: DeployPriority;
+}): number {
+  if (input.explicit) return PRIORITY_WEIGHT[input.explicit];
+  if (input.prebuilt) return PRIORITY_WEIGHT.production + 30;
+  return input.environment === "production" || !input.environment
+    ? PRIORITY_WEIGHT.production
+    : PRIORITY_WEIGHT.preview;
+}
+
+export interface AdmissionDecision {
+  action: "accept" | "queue" | "reject";
+  retryAfterSecs: number;
+  reason: string;
+}
+
+/**
+ * Admission control / backpressure: accept when a runner is eligible and the
+ * queue is shallow, queue (bounded) under load, reject fast with Retry-After
+ * when every runner is down or the queue is full — instead of accepting work
+ * that will OOM a 1 GiB host or hang until the stuck timeout.
+ */
+export function admissionDecision(input: {
+  eligibleRunners: number;
+  totalRunners: number;
+  queueWaiting: number;
+  queueMax: number;
+  priority?: number;
+}): AdmissionDecision {
+  const { eligibleRunners, totalRunners, queueWaiting, queueMax } = input;
+  if (totalRunners > 0 && eligibleRunners === 0) {
+    return { action: "reject", retryAfterSecs: 60, reason: "all runners offline or saturated" };
+  }
+  if (queueWaiting >= queueMax) {
+    // Critical work may still queue by displacing nothing — it waits at head.
+    if ((input.priority ?? 0) >= PRIORITY_WEIGHT.critical) {
+      return { action: "queue", retryAfterSecs: 15, reason: "critical priority queued at head" };
+    }
+    return { action: "reject", retryAfterSecs: 30, reason: `dispatch queue full (${queueWaiting}/${queueMax})` };
+  }
+  if (queueWaiting > 0 || eligibleRunners <= 1) {
+    return { action: "queue", retryAfterSecs: 5, reason: "queued behind in-flight deploys" };
+  }
+  return { action: "accept", retryAfterSecs: 0, reason: "capacity available" };
+}
+
+/**
+ * Build memory cap from live free RAM: builds get at most half of free RAM
+ * (runtime tenants + daemon keep the rest — build/runtime isolation), clamped
+ * to [256, 2048] MiB. On the 913 MiB host with 52 MiB free this returns the
+ * 256 MiB floor and admission should defer instead of building.
+ */
+export function buildMemoryCapMb(ramFreeMb: number | null | undefined): number {
+  if (!ramFreeMb || !Number.isFinite(ramFreeMb)) return 512;
+  return Math.max(256, Math.min(2048, Math.floor(ramFreeMb / 2)));
+}
+
+/** Runtime container cap: tier cap, but never more than 60% of host RAM. */
+export function runtimeMemoryCapMb(tierCapMb: number, ramTotalMb: number | null | undefined): number {
+  if (!ramTotalMb || !Number.isFinite(ramTotalMb)) return tierCapMb;
+  return Math.max(128, Math.min(tierCapMb, Math.floor(ramTotalMb * 0.6)));
+}
+
+export interface ReplicaPlan {
+  desired: number;
+  /** Runner ids to place replicas on, spread least-loaded first, no repeats until exhausted. */
+  placements: string[];
+  /** True when desired replicas exceed eligible runners (serve degraded, don't fake it). */
+  degraded: boolean;
+}
+
+/** Spread replicas across eligible runners; cap by pool size and a hard max. */
+export function planReplicas(desired: number, ranked: RunnerNodeHealth[], maxReplicas = 8): ReplicaPlan {
+  const want = Math.max(1, Math.min(Math.floor(desired) || 1, maxReplicas));
+  const eligible = ranked.filter((r) => r.eligible);
+  const placements: string[] = [];
+  for (let i = 0; i < want && eligible.length > 0; i++) {
+    placements.push(eligible[i % eligible.length].node.id);
+  }
+  return { desired: want, placements, degraded: placements.length < want || new Set(placements).size < Math.min(want, eligible.length) };
+}

@@ -5,7 +5,7 @@
  * replicas could diverge; prebuilt artifacts are byte-identical by digest /
  * checksum, so every replica serves exactly the same code.
  */
-export const MAX_REPLICAS = 5;
+export const MAX_REPLICAS = 8;
 export const PREBUILT_SOURCE_TYPES = ["prebuilt-image", "prebuilt-tarball"] as const;
 
 export function isPrebuiltSource(sourceType: string | null | undefined): boolean {

@@ -1,5 +1,5 @@
 /** Mirror of src/lib/replicas.ts (runner is a separate package). */
-export const MAX_REPLICAS = 5;
+export const MAX_REPLICAS = 8;
 
 export function clampReplicas(requested: unknown, prebuilt: boolean): number {
   const n = Math.floor(Number(requested));

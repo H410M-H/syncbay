@@ -137,7 +137,7 @@ export const serviceRouter = createTRPCRouter({
         instanceType: instanceTypeSchema.default("lite"),
         // Services stay up around the clock unless the user opts into scale-to-zero.
         scaleToZero: z.boolean().default(false),
-        replicas: z.number().int().min(1).max(5).default(1),
+        replicas: z.number().int().min(1).max(8).default(1),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -198,7 +198,7 @@ export const serviceRouter = createTRPCRouter({
         port: z.number().int().min(1).max(65535).optional().nullable(),
         instanceType: instanceTypeSchema.optional(),
         scaleToZero: z.boolean().optional(),
-        replicas: z.number().int().min(1).max(5).optional(),
+        replicas: z.number().int().min(1).max(8).optional(),
         autoDeployOnPush: z.boolean().optional(),
         idleTimeoutSecs: z.number().int().optional(),
       })
@@ -319,7 +319,7 @@ export const serviceRouter = createTRPCRouter({
         serviceId: z.string(),
         instanceType: instanceTypeSchema.optional(),
         scaleToZero: z.boolean().optional(),
-        replicas: z.number().int().min(1).max(5).optional(),
+        replicas: z.number().int().min(1).max(8).optional(),
         idleTimeoutSecs: z.number().int().min(60).max(86400).optional(),
       })
     )

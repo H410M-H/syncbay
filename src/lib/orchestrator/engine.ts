@@ -9,6 +9,7 @@ import { resolveGithubToken } from "@/lib/github";
 import { assertServiceMayRun } from "@/lib/admin/guards";
 import { runKnipAnalysis } from "@/lib/buildpack/knip-analyzer";
 import { registerServiceRouteAsync } from "@/lib/edge/service-registry";
+import { deployPriority } from "./runner-pool";
 import { applyDatabaseEnv } from "@/lib/database-provider";
 import { maybeDecrypt } from "@/lib/crypto/env-encryption";
 import { requestTunnelReload } from "@/lib/tunnel/tunnel-sync";
@@ -29,7 +30,7 @@ import { coerceInstanceType, isTierGrandfathered, tierEnforcementMode } from "@/
 import { deployPollBudgetMs, markJobDispatched, recordJobProgress, releaseOrchestratorLease, renewOrchestratorLease } from "@/lib/orchestrator/job-queue";
 import { redactSecrets } from "@/lib/telemetry/redact";
 import { presignTarballDownload, deleteTarballObject } from "@/lib/prebuilt-tarball";
-import { clampReplicas, parseReplicaPorts, replicaUpstreams } from "@/lib/replicas";
+import { parseReplicaPorts, replicaUpstreams } from "@/lib/replicas";
 
 export interface TriggerOptions {
   serviceId: string;
@@ -312,7 +313,6 @@ export async function executeDeployment(
       dockerfile: service?.sourceType === "prebuilt-image" ? undefined : undefined,
       prebuiltImage: service?.sourceType === "prebuilt-image" ? service?.dockerImage || undefined : undefined,
       prebuiltTarball,
-      replicas: clampReplicas((service as any)?.replicas, service?.sourceType),
       port: service?.port || 3000,
       targetPort: service?.port || 3000,
       healthCheckPath: service?.healthCheckUrl || undefined,
@@ -323,6 +323,8 @@ export async function executeDeployment(
       instanceType: coerceInstanceType(service?.instanceType),
       tierEnforcement: tierEnforcementMode(),
       tierGrandfathered: isTierGrandfathered(service?.createdAt),
+      priority: deployPriority({ prebuilt: service?.sourceType === "prebuilt-image" || service?.sourceType === "prebuilt-tarball" }),
+      replicas: Math.max(1, Math.min(8, Number((service as any)?.replicas) || 1)),
       onLog: dispatchOnLog,
     };
 

@@ -38,7 +38,7 @@
  * 1.11.6  buildx builder worker probe/recovery: bootstrap-inspect must show a
  *        running worker; closed-worker builders are recreated keep-state and
  *        the build retried once instead of failing the deployment
- * 1.11.7  prebuilt replicas: identical containers from one digest/checksum
- *        artifact, per-replica health probe, replicaPorts in job metadata
+ * 1.11.7  prebuilt replica execution: identical containers per artifact,
+ *        per-replica probe, replicaPorts in job metadata
  */
 export const RUNNER_VERSION = "1.11.7";

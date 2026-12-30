@@ -73,7 +73,7 @@ export interface PipelineOptions {
   /** Digest-pinned OCI image built outside the runner (repository@sha256:...). */
   prebuiltImage?: string;
   prebuiltTarball?: PrebuiltTarball;
-  /** Prebuilt replica count 1-5; ignored for source builds / volume services. */
+  /** Prebuilt replica count 1-8; ignored for source builds / volume services. */
   replicas?: number;
   targetPort?: number;
   environmentVariables?: Record<string, string>;
@@ -1649,8 +1649,7 @@ server.listen(port, "0.0.0.0", () => {
           return id;
         };
         containerPort = appPort;
-        // Clear stale replicas from a previous deployment of this job name.
-        for (let i = 1; i < 5; i++) await this.executor.execute(`docker rm -f ${replicaContainerName(containerName, i)}`).catch(() => null);
+        for (let i = 1; i < 8; i++) await this.executor.execute(`docker rm -f ${replicaContainerName(containerName, i)}`).catch(() => null);
         containerId = await dockerLaunch(containerPort);
       } else {
         // Containerless native process execution mode (Termux / Linux host without Docker daemon).
