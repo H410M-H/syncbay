@@ -380,8 +380,15 @@ function ServiceItem({
             Take down
           </button>
         )}
-        {!s.moderationLockedAt && !s.isPaused && latest && canRedeploy && (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onRedeploy} aria-label={`Redeploy service ${s.name}`}>
+        {!s.moderationLockedAt && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onRedeploy}
+            disabled={!canRedeploy || s.isPaused || !latest}
+            title={!canRedeploy ? "Your staff role cannot redeploy services" : s.isPaused ? "Service is paused" : !latest ? "No prior deployment to redeploy" : "Staff redeploy (audited)"}
+            aria-label={`Redeploy service ${s.name}`}
+          >
             Redeploy
           </button>
         )}
