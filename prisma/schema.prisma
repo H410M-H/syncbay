@@ -310,6 +310,7 @@ model Service {
   autoDeployOnPush   Boolean   @default(true)
   // Always-on unless the user opts in; PR previews opt in (pr-manager).
   scaleToZero        Boolean   @default(false)
+  replicas           Int       @default(1) // desired replicas, spread across runner pool
   idleTimeoutSecs    Int       @default(1800)
   isPaused           Boolean   @default(false)
   // Health monitor: when the instance was last restarted automatically.
@@ -766,6 +767,7 @@ model DeploymentJob {
   heartbeatAt            DateTime?
   orchestratorLeaseUntil DateTime?
   attempts               Int                 @default(0)
+  priority               Int                 @default(0) // higher claimed first (prebuilt/production > preview)
   maxAttempts            Int                 @default(3)
   result                 Json?
   exitCode               Int?

@@ -315,10 +315,12 @@ export async function enqueuePullJob(params: BuildDispatchParams, client: Client
       buildId: params.buildId,
       serviceId: params.serviceId,
       driverType: "queue",
+      priority: Math.floor(params.priority ?? 0),
       payload,
     },
     update: {
       mode: "pull",
+      priority: Math.floor(params.priority ?? 0),
       status: "QUEUED",
       driverType: "queue",
       payload,
@@ -434,7 +436,7 @@ export async function claimNextJob(runnerId: string, client: Client = db): Promi
         SELECT "id" FROM "deployment_jobs"
          WHERE "status" = 'QUEUED' AND "mode" = 'pull'
            AND ("targetRunnerId" IS NULL OR "targetRunnerId" = $1)
-         ORDER BY "createdAt" ASC
+         ORDER BY "priority" DESC, "createdAt" ASC
          FOR UPDATE SKIP LOCKED
          LIMIT 1)
       RETURNING "id", "kind", "deploymentId", "payload", "targetContainerId", "leaseExpiresAt", "attempts"`,

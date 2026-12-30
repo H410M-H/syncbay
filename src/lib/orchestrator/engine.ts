@@ -9,6 +9,7 @@ import { resolveGithubToken } from "@/lib/github";
 import { assertServiceMayRun } from "@/lib/admin/guards";
 import { runKnipAnalysis } from "@/lib/buildpack/knip-analyzer";
 import { registerServiceRouteAsync } from "@/lib/edge/service-registry";
+import { deployPriority } from "./runner-pool";
 import { applyDatabaseEnv } from "@/lib/database-provider";
 import { maybeDecrypt } from "@/lib/crypto/env-encryption";
 import { requestTunnelReload } from "@/lib/tunnel/tunnel-sync";
@@ -321,6 +322,8 @@ export async function executeDeployment(
       instanceType: coerceInstanceType(service?.instanceType),
       tierEnforcement: tierEnforcementMode(),
       tierGrandfathered: isTierGrandfathered(service?.createdAt),
+      priority: deployPriority({ prebuilt: service?.sourceType === "prebuilt-image" || service?.sourceType === "prebuilt-tarball" }),
+      replicas: Math.max(1, Math.min(8, Number((service as any)?.replicas) || 1)),
       onLog: dispatchOnLog,
     };
 

@@ -15,3 +15,7 @@ CREATE TABLE IF NOT EXISTS "runner_nodes" (
     CONSTRAINT "runner_nodes_pkey" PRIMARY KEY ("id")
 );
 CREATE INDEX IF NOT EXISTS "runner_nodes_lastSeenAt_idx" ON "runner_nodes"("lastSeenAt");
+
+ALTER TABLE "services" ADD COLUMN IF NOT EXISTS "replicas" INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE "deployment_jobs" ADD COLUMN IF NOT EXISTS "priority" INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS "deployment_jobs_queue_idx" ON "deployment_jobs"("status", "priority" DESC, "createdAt");

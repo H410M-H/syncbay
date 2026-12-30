@@ -51,3 +51,26 @@ This balances *placement and dispatch* across existing runners; it does not
 provision hosts, replicate tenant containers, or move a running container
 between hosts. A tenant whose runner dies needs a redeploy, which the
 scheduler will place on a surviving node.
+
+## Serving deploys under increased load
+
+- **Admission / backpressure** — `RUNNER_ADMISSION=strict` makes the
+  deployments API answer `429 + Retry-After` before creating a row when all
+  runners are offline/saturated or the dispatch queue is full. Default keeps
+  durable queueing. Critical work still queues at the head.
+- **Queue priority** — prebuilt (no build) > production > preview, in both
+  the in-process dispatch queue (with aging, so previews cannot starve) and
+  the durable pull queue (`deployment_jobs.priority`, claimed
+  `ORDER BY priority DESC, createdAt`).
+- **Build/runtime isolation** — build memory cap is at most half of free RAM
+  (`buildMemoryCapMb`), runtime cap at most 60% of host RAM; a saturated
+  host defers builds while tenant traffic and `/health` keep serving.
+- **Separate health** — runner `/health/live` (daemon alive, ignore build
+  load), `/health/ready` (can accept a build; 503 + Retry-After when
+  saturated), `/health` (full detail). Pool health probes are cached 3 s.
+- **Caching** — content-hashed `/_next/static/*` is immutable-cached at the
+  edge; route registry L1/L2 and build layer cache already existed;
+  prebuilt image/tarball deploys skip building entirely and get priority.
+- **Replicas** — `Service.replicas` (default 1, max 8) with `planReplicas`
+  spreading placements across eligible runners and weighted edge selection
+  across healthy replica upstreams. Degraded placement is reported, not faked.

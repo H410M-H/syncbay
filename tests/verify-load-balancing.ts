@@ -128,3 +128,34 @@ assert.equal(route?.runnerUrl, "https://b.example");
 assert.equal(route?.targetPort, 10004);
 
 console.log("verify-load-balancing: all assertions passed");
+
+// ─── Load serving: admission, priority, caps, replicas ──────────────────────
+import {
+  admissionDecision,
+  buildMemoryCapMb,
+  runtimeMemoryCapMb,
+  deployPriority,
+  planReplicas,
+  PRIORITY_WEIGHT,
+} from "../src/lib/orchestrator/runner-pool";
+
+assert.equal(admissionDecision({ eligibleRunners: 0, totalRunners: 2, queueWaiting: 0, queueMax: 32 }).action, "reject");
+assert.equal(admissionDecision({ eligibleRunners: 2, totalRunners: 2, queueWaiting: 0, queueMax: 32 }).action, "accept");
+assert.equal(admissionDecision({ eligibleRunners: 1, totalRunners: 2, queueWaiting: 32, queueMax: 32 }).action, "reject");
+assert.equal(
+  admissionDecision({ eligibleRunners: 1, totalRunners: 2, queueWaiting: 32, queueMax: 32, priority: PRIORITY_WEIGHT.critical }).action,
+  "queue"
+);
+assert.ok(deployPriority({ prebuilt: true }) > deployPriority({ environment: "production" }));
+assert.ok(deployPriority({ environment: "production" }) > deployPriority({ environment: "preview" }));
+assert.equal(buildMemoryCapMb(52), 256);
+assert.equal(buildMemoryCapMb(913), 456);
+assert.equal(runtimeMemoryCapMb(1024, 913), 547);
+{
+  const plan = planReplicas(3, ranked);
+  assert.equal(plan.placements.length, 3);
+  assert.equal(plan.degraded, false);
+  const degraded = planReplicas(3, ranked.slice(0, 1));
+  assert.equal(degraded.placements.length, 3, "replicas still placed, spread limited");
+}
+console.log("verify-load-balancing: load-serving assertions passed");

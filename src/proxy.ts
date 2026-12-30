@@ -319,7 +319,10 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
         // after the CSP fix shipped. Static assets keep their own caching.
         const accept = req.headers.get("accept") || "";
         const isDocument = accept.includes("text/html") || req.headers.get("rsc") === "1" || req.headers.get("next-router-prefetch") === "1";
-        if (isDocument && !pathname.startsWith("/_next/static/")) {
+        if (pathname.startsWith("/_next/static/")) {
+          // Content-hashed assets: cache hard at edge/browser, off the runner.
+          rewritten.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+        } else if (isDocument) {
           rewritten.headers.set("Cache-Control", "private, no-cache, must-revalidate");
           rewritten.headers.delete("content-security-policy");
         }

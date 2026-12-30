@@ -595,7 +595,17 @@ export async function checkRunnerHealth(): Promise<RunnerHealth> {
 }
 
 /** Health of every pool node, ranked least-loaded first (dispatch scheduling). */
+let poolHealthCache: { at: number; value: Awaited<ReturnType<typeof probeRunnerPoolHealth>> } | null = null;
+
 export async function checkRunnerPoolHealth() {
+  // 3 s cache: status polls must not stampede a saturated runner with probes.
+  if (poolHealthCache && Date.now() - poolHealthCache.at < 3_000) return poolHealthCache.value;
+  const value = await probeRunnerPoolHealth();
+  poolHealthCache = { at: Date.now(), value };
+  return value;
+}
+
+async function probeRunnerPoolHealth() {
   const { parseRunnerPool, rankRunners, scoreRunnerHealth, breakerOpen } = await import("./runner-pool");
   const nodes = parseRunnerPool();
   const probed = await Promise.all(
