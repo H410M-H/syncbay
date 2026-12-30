@@ -44,5 +44,8 @@
  *        exited labelled containers with a launch spec are restarted and
  *        re-adopted, and tunnel ingress + edge routes are rebuilt from
  *        persisted ACTIVE jobs after a daemon restart/host resize
+ * 1.11.9  prebuilt tarball download/extract streams through disk: the whole
+ *        gzip + gunzipped tar no longer sit in daemon memory, which OOM-
+ *        killed the 192 MiB-capped runner mid-deploy on large artifacts
  */
-export const RUNNER_VERSION = "1.11.8";
+export const RUNNER_VERSION = "1.11.9";

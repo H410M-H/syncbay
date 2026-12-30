@@ -122,7 +122,19 @@ export async function resolveServiceRouteFromDb(
 
   // The live version keeps serving while a newer deployment builds, and after one fails.
   const newest = service.deployments?.[0];
-  const live = service.deployments?.find((d) => d.status === "ACTIVE" && d.assignedPort);
+  let live = service.deployments?.find((d) => d.status === "ACTIVE" && d.assignedPort);
+  if (!live && typeof (db as any).deployment?.findFirst === "function") {
+    // The window above is only the newest few deployments: after enough failed
+    // retries (emochipk: 9) the still-running ACTIVE version falls out of it
+    // and the host answered 502 "Service is in FAILED state" while its
+    // container was up. Ask for the live version directly.
+    live = await (db as any).deployment
+      .findFirst({
+        where: { serviceId: service.id, status: "ACTIVE", assignedPort: { not: null } },
+        orderBy: { createdAt: "desc" },
+      })
+      .catch(() => null);
+  }
   const latest = live || newest;
   const status = service.isPaused ? "SLEEPING" : latest?.status || "NOT_FOUND";
   // `assignedPort` is the host port on the runner; `service.port` (the app's own port) is only a
