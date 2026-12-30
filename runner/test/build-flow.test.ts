@@ -190,3 +190,30 @@ test("node server images are multi-stage with dev deps pruned; standalone ships 
   const localClean = buildxCacheArgs("svc1", true, {}, "/cache/svc1").args;
   assert.ok(!localClean.includes("--cache-from") && localClean.includes("--cache-to type=local"));
 });
+
+test("static nginx template runs non-root so cap-drop=ALL cannot kill it at startup", () => {
+  const stack = detectStack(mem({ "index.html": "<h1>hi</h1>" }))!;
+  const df = generateDockerfile(stack, { port: 8080, cacheKey: "svc123" });
+  // Root nginx master + --cap-drop=ALL = setgid(101) EPERM exit; run as nginx user.
+  assert.match(df, /^USER nginx$/m);
+  assert.match(df, /chown -R nginx:nginx \/etc\/nginx\/conf\.d/);
+  assert.match(df, /pid \/tmp\/nginx\.pid/);
+  // envsubst must substitute $PORT only, never a service var colliding with $uri.
+  assert.match(df, /NGINX_ENVSUBST_FILTER=\^PORT\$/);
+  assert.match(df, /listen \$\{PORT\};/);
+});
+
+test("micro npm install heap is capped below the build heap so npm ci fits beside buildkitd", () => {
+  const stack = detectStack(
+    mem({
+      "package.json": JSON.stringify({ name: "app", scripts: { build: "next build", start: "next start" }, dependencies: { next: "15" } }),
+      "package-lock.json": "{}",
+    })
+  )!;
+  const df = generateDockerfile(stack, { port: 3000, cacheKey: "svc123", buildMemoryMb: 512 });
+  const installLine = df.split("\n").find((l) => l.includes("npm ci"))!;
+  assert.match(installLine, /--max-old-space-size=384/);
+  assert.match(installLine, /npm_config_maxsockets=4/);
+  // The framework build step keeps the full validated micro heap.
+  assert.match(df, /--max-old-space-size=512/);
+});

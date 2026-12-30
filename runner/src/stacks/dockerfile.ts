@@ -91,8 +91,8 @@ const isMicroBuild = (opts: DockerfileOptions) => {
  * memory), and the heap cap appended last to NODE_OPTIONS after stripping any
  * app-supplied heap size, so the cap wins while other flags survive.
  */
-function microStepPrefix(opts: DockerfileOptions): string {
-  const cap = effectiveHeapCapMb(opts);
+function microStepPrefix(opts: DockerfileOptions, capMb?: number): string {
+  const cap = capMb ?? effectiveHeapCapMb(opts);
   return (
     `export UV_THREADPOOL_SIZE=2 RAYON_NUM_THREADS=2; ` +
     `export NODE_OPTIONS="$(printf %s "$NODE_OPTIONS" | sed -E 's/--max-old-space-size(=[0-9]+|[[:space:]]+[0-9]+)?//g') --max-old-space-size=${cap}"; `
@@ -100,9 +100,18 @@ function microStepPrefix(opts: DockerfileOptions): string {
 }
 
 /** A Node RUN step, thread/heap-capped in exec form on micro runners, plain otherwise. */
-function nodeRunStep(opts: DockerfileOptions, command: string, mounts = ""): string {
-  return isMicroBuild(opts) ? runUser(`${microStepPrefix(opts)}${command}`, mounts) : `RUN ${mounts}${command}`;
+function nodeRunStep(opts: DockerfileOptions, command: string, mounts = "", capMb?: number): string {
+  return isMicroBuild(opts) ? runUser(`${microStepPrefix(opts, capMb)}${command}`, mounts) : `RUN ${mounts}${command}`;
 }
+
+/**
+ * Heap cap for dependency *install* steps on a micro runner. The builder container's
+ * memory ceiling is shared with buildkitd itself, so an install running at the full
+ * 512 MB build heap OOM-kills `npm ci` on large lockfiles (emochipk) inside a
+ * 768-896 MB builder. Installs are I/O + arborist work: 384 MB with GC pressure
+ * completes where 512 MB + buildkitd does not fit.
+ */
+const installHeapCapMb = (opts: DockerfileOptions) => Math.min(effectiveHeapCapMb(opts), 384);
 
 function nodeImage(plan: StackPlan, opts: DockerfileOptions): string {
   if (plan.packageManager === "bun") return "oven/bun:1";
@@ -151,8 +160,11 @@ function nodeInstall(plan: StackPlan, opts: DockerfileOptions): string[] {
       return [
         nodeRunStep(
           opts,
-          `if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then npm ci --include=dev --prefer-offline --no-audit --no-fund; else npm install --include=dev --prefer-offline --no-audit --no-fund; fi`,
-          cacheMount(opts, "npm", "/root/.npm")
+          // Fewer parallel sockets on a micro runner: each in-flight tarball is buffered
+          // in memory, and the builder ceiling is shared with buildkitd.
+          `${isMicroBuild(opts) ? "export npm_config_maxsockets=4; " : ""}if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then npm ci --include=dev --prefer-offline --no-audit --no-fund; else npm install --include=dev --prefer-offline --no-audit --no-fund; fi`,
+          cacheMount(opts, "npm", "/root/.npm"),
+          installHeapCapMb(opts)
         ),
       ];
   }
@@ -305,7 +317,17 @@ const shArg = (value: string) => {
 function nginxStage(port: number): string[] {
   return [
     "FROM nginx:1.27-alpine",
-    `RUN rm -f /etc/nginx/conf.d/default.conf && mkdir -p /etc/nginx/templates && printf '%s\\n' ${NGINX_TEMPLATE.map(shArg).join(" ")} > /etc/nginx/templates/default.conf.template`,
+    // Tenant containers run --cap-drop=ALL + no-new-privileges: a root nginx master
+    // then cannot setgid/setuid its workers and exits at startup ("setgid(101)
+    // failed"). Run the whole image as the nginx user instead: pre-create/chown
+    // every path the entrypoint (envsubst template rendering) and master write to,
+    // and keep the pid file in /tmp. NGINX_ENVSUBST_FILTER pins substitution to
+    // $PORT only, so a service variable named e.g. `uri` can never rewrite the
+    // SPA fallback's $uri at container start.
+    `RUN rm -f /etc/nginx/conf.d/default.conf && mkdir -p /etc/nginx/templates /var/cache/nginx /var/log/nginx && printf '%s\\n' ${NGINX_TEMPLATE.map(shArg).join(" ")} > /etc/nginx/templates/default.conf.template && chown -R nginx:nginx /etc/nginx/conf.d /etc/nginx/templates /var/cache/nginx /var/log/nginx /usr/share/nginx/html`,
+    "ENV NGINX_ENVSUBST_FILTER=^PORT$",
+    "USER nginx",
+    `CMD ["nginx", "-g", "daemon off; pid /tmp/nginx.pid;"]`,
   ].concat(portEnv(port));
 }
 
