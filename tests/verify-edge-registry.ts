@@ -101,6 +101,7 @@ function matchHostname(cond: any, hostname: string): boolean {
   domain: {
     findFirst: async ({ where }: any) => {
       dbState.calls++;
+      if (where.serviceId) return dbState.domains.find((d) => d.serviceId === where.serviceId && d.isGenerated) ?? null;
       const domain = dbState.domains.find((d) => {
         if (where.OR) return where.OR.some((c: any) => matchHostname(c.hostname, d.hostname));
         return matchHostname(where.hostname, d.hostname) && (!where.status || where.status === d.status);
@@ -108,6 +109,12 @@ function matchHostname(cond: any, hostname: string): boolean {
       if (!domain) return null;
       return { ...domain, service: dbState.services.find((s) => s.id === domain.serviceId) ?? null };
     },
+    findUnique: async ({ where }: any) => {
+      const d = dbState.domains.find((x) => x.hostname === where.hostname);
+      return d ? { ...d, service: dbState.services.find((s) => s.id === d.serviceId) ?? null } : null;
+    },
+    create: async ({ data }: any) => { const d = { id: `dom_${dbState.domains.length + 1}`, ...data }; dbState.domains.push(d); return d; },
+    update: async ({ where, data }: any) => { const d = dbState.domains.find((x) => x.id === where.id); Object.assign(d, data); return d; },
   },
   service: {
     findFirst: async ({ where }: any) => {
@@ -120,6 +127,7 @@ function matchHostname(cond: any, hostname: string): boolean {
         ) ?? null
       );
     },
+    findMany: async () => dbState.services.filter((s) => !s.deletedAt),
   },
   deployment: { findUnique: async () => null },
 };
@@ -378,6 +386,24 @@ async function run() {
       "BUILDING service /api/* rewrites to preview, not platform tRPC"
     );
     console.log("  ✔ only *.syncbay.app, *.localhost and registered custom domains are service hosts");
+  }
+
+  // ─── 9. Registry self-heal: missing generated Domain row ────────────────
+  console.log("\n[8] Missing generated Domain row self-heals (registry persistence)...");
+  {
+    reset();
+    setEnv({ upstash: false, db: true });
+    dbState.services = [
+      { id: "srv_legacy", name: "emochipk", port: 10060, isPaused: false, environment: { name: "production" }, deployments: [{ status: "ACTIVE", assignedPort: 10060, runnerDriver: "webhook" }] },
+      { id: "srv_other", name: "emochipk", port: 10061, isPaused: false, environment: { name: "staging" }, deployments: [{ status: "ACTIVE", assignedPort: 10061, runnerDriver: "webhook" }] },
+    ];
+    dbState.domains = []; // legacy service: route lived only in memory/Redis
+    const healed = await resolveServiceRoute("emochipk-production.syncbay.app");
+    assert.strictEqual(healed?.status, "ACTIVE", "exact generated host resolves despite missing Domain row");
+    assert.strictEqual(healed?.targetPort, 10060);
+    assert.ok(dbState.domains.some((d) => d.hostname === "emochipk-production.syncbay.app" && d.serviceId === "srv_legacy" && d.isGenerated), "Domain row claimed and persisted");
+    assert.strictEqual(await resolveServiceRoute("emochipk-prod.syncbay.app"), null, "near-miss host still 404s (no fuzzy match)");
+    console.log("  ✔ exact generated host claims its Domain row; near-miss stays unknown");
   }
 
   console.log("\n================================================================================");

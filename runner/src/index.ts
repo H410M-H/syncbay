@@ -482,12 +482,13 @@ export class RunnerDaemon {
               "Use only as a temporary escape hatch for a control plane that does not sign x-syncbay-proxy-auth yet."
           );
         }
-        this.adoption = this.pipeline.adoptRunningContainers().then(
-          (n) => {
-            if (n > 0) console.log(`[runner-daemon] Re-adopted ${n} running app container(s)`);
-          },
-          () => undefined
-        );
+        this.adoption = this.pipeline
+          .adoptRunningContainers()
+          .then(async (n) => {
+            if (n > 0) console.log(`[runner-daemon] Re-adopted ${n} app container(s)`);
+            await this.restoreIngressFromPersistedJobs();
+          })
+          .catch(() => undefined);
         void ensureBuildx();
         void prewarmBaseImages(new DefaultPipelineExecutor()).catch(() => undefined);
 
@@ -1109,13 +1110,19 @@ export class RunnerDaemon {
     return { job: jobState, done: this.runJobPipeline(jobId, { ...params, jobId }, abort.signal) };
   }
 
-  private getLogFilePath(jobId: string): string {
-    const candidates = [
+  /** Job records live in the state volume first so they survive daemon recreates/resizes. */
+  private jobDirs(): string[] {
+    const stateDir = (process.env.RUNNER_STATE_DIR || "").trim();
+    return [
+      ...(stateDir ? [path.join(stateDir, "jobs")] : []),
       path.resolve(process.cwd(), ".runner_logs"),
       path.resolve(process.cwd(), "..", ".runner_logs"),
       path.resolve(process.cwd(), ".runner_workspace", "logs"),
     ];
-    for (const dir of candidates) {
+  }
+
+  private getLogFilePath(jobId: string): string {
+    for (const dir of this.jobDirs()) {
       try {
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
         return path.join(dir, `${jobId}.json`);
@@ -1139,6 +1146,7 @@ export class RunnerDaemon {
         completedAt: job.completedAt,
         error: job.error,
         exitCode: job.exitCode,
+        hostnames: job.hostnames || [],
         // Bounded: stringifying an unbounded log synchronously on the daemon's event
         // loop is exactly what would stall /health during a verbose build.
         logs: job.logs.slice(-MAX_PERSISTED_LOG_LINES),
@@ -1149,11 +1157,7 @@ export class RunnerDaemon {
 
   private loadJobFromDisk(jobId: string): JobState | null {
     try {
-      const candidates = [
-        path.resolve(process.cwd(), ".runner_logs", `${jobId}.json`),
-        path.resolve(process.cwd(), "..", ".runner_logs", `${jobId}.json`),
-        path.resolve(process.cwd(), ".runner_workspace", "logs", `${jobId}.json`),
-      ];
+      const candidates = this.jobDirs().map((dir) => path.join(dir, `${jobId}.json`));
       for (const p of candidates) {
         if (fs.existsSync(p)) {
           const raw = fs.readFileSync(p, "utf8");
@@ -1170,6 +1174,7 @@ export class RunnerDaemon {
             completedAt: data.completedAt,
             error: data.error,
             exitCode: typeof data.exitCode === "number" ? data.exitCode : undefined,
+            hostnames: Array.isArray(data.hostnames) ? data.hostnames.filter((h: unknown) => typeof h === "string") : [],
             logs: data.logs || [],
             sseClients: new Set(),
           };
@@ -1513,6 +1518,9 @@ export class RunnerDaemon {
     for (const h of hosts) {
       this.ingressRoutes.set(h.toLowerCase(), { port, jobId: job.jobId, containerId: job.containerId });
     }
+    // Persist hostnames with the job so a daemon restart/resize can rebuild
+    // the ingress + edge registry without a redeploy.
+    this.saveJobToDisk(job.jobId, job);
     await this.syncTunnelIngress(log);
   }
 
@@ -1526,6 +1534,40 @@ export class RunnerDaemon {
       }
     }
     if (removed) await this.syncTunnelIngress();
+  }
+
+  /**
+   * Rebuilds tunnel ingress + edge routes from persisted ACTIVE jobs whose
+   * containers were re-adopted after a daemon restart/host resize. Without
+   * this the registry was process-memory only and every service answered
+   * "Service not found" until manually redeployed.
+   */
+  private async restoreIngressFromPersistedJobs(): Promise<void> {
+    const seen = new Set<string>();
+    let restored = 0;
+    for (const dir of this.jobDirs()) {
+      let files: string[] = [];
+      try { files = fs.readdirSync(dir).filter((f) => f.endsWith(".json")); } catch { continue; }
+      for (const file of files) {
+        const jobId = file.slice(0, -5);
+        if (seen.has(jobId)) continue;
+        seen.add(jobId);
+        const job = this.jobs.get(jobId) || this.loadJobFromDisk(jobId);
+        if (!job || job.status !== "ACTIVE" || !job.assignedPort || !job.hostnames?.length) continue;
+        if (!this.isLiveAppPort(job.assignedPort)) continue;
+        for (const host of job.hostnames) {
+          if (isValidIngressHostname(host)) {
+            this.ingressRoutes.set(host.toLowerCase(), { port: job.assignedPort, jobId: job.jobId, containerId: job.containerId });
+          }
+        }
+        await this.registerEdgeRoute({ domains: job.hostnames }, job.assignedPort, () => undefined).catch(() => undefined);
+        restored++;
+      }
+    }
+    if (restored > 0) {
+      console.log(`[runner-daemon] Restored ingress/edge routes for ${restored} persisted job(s)`);
+      await this.syncTunnelIngress();
+    }
   }
 
   public getIngressRoutes(): Array<{ hostname: string; port: number }> {

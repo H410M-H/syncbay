@@ -17,6 +17,8 @@
 
 import { db } from "@/lib/db";
 import type { ServiceRouteEntry } from "@/lib/edge/service-registry";
+import { claimDefaultHostname } from "@/lib/domains/claim";
+import { generateDefaultSubdomain } from "@/lib/domains/service-hosts";
 
 interface ResolveOptions {
   /**
@@ -80,6 +82,39 @@ export async function resolveServiceRouteFromDb(
       where: { id: subdomain, deletedAt: null },
       include: serviceInclude,
     });
+  }
+
+  // 3. Registry self-heal: a legacy service whose generated Domain row was
+  //    never claimed (created before claimDefaultHostname, or the claim
+  //    failed silently at deploy time) answered "Service not found" forever
+  //    even while its container was ACTIVE — the route existed only in the
+  //    in-memory/Redis registry and vanished on restart. If exactly one
+  //    non-deleted service's generated hostname equals this platform host
+  //    exactly, claim the row now (persisting the registry in Postgres) and
+  //    resolve through it. Exact equality + uniqueness only: never prefix,
+  //    never newest-first, ambiguity stays a 404.
+  if (!service && !options.exactHostname && typeof (db as any).service?.findMany === "function") {
+    const host = subdomain.includes(".") ? subdomain : `${subdomain}.syncbay.app`;
+    if (host.endsWith(".syncbay.app")) {
+      const candidates = await (db as any).service
+        .findMany({
+          where: { deletedAt: null },
+          include: { environment: true, ...serviceInclude },
+          take: 500,
+        })
+        .catch(() => []);
+      const owners = (candidates || []).filter(
+        (s: any) => generateDefaultSubdomain(s.name || "web", s.environment?.name || "production") === host
+      );
+      if (owners.length === 1) {
+        const claimed = await claimDefaultHostname(db, {
+          id: owners[0].id,
+          name: owners[0].name,
+          environment: { name: owners[0].environment?.name },
+        }).catch(() => null);
+        if (claimed === host) service = owners[0];
+      }
+    }
   }
 
   if (!service) return null;
