@@ -21,7 +21,7 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
-      "connect-src 'self' https://*.syncbay.app wss://*.syncbay.app https://api.github.com https://github.com https://api.stripe.com https://accounts.google.com https://*.ingest.sentry.io https://*.ingest.us.sentry.io",
+      "connect-src 'self' https://*.syncbay.app wss://*.syncbay.app https://api.github.com https://github.com https://api.stripe.com https://accounts.google.com https://*.ingest.sentry.io https://*.ingest.us.sentry.io https://*.r2.cloudflarestorage.com",
       "frame-src 'none'",
       "object-src 'none'",
       "base-uri 'self'",

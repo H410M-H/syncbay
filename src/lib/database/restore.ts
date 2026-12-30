@@ -22,6 +22,7 @@ import {
   DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { ensureBrowserUploadCors } from "@/lib/storage/r2-browser-cors";
 
 const BACKUP_BUCKET = process.env.R2_BACKUP_BUCKET || process.env.R2_BUCKET_NAME || "";
 const RESTORE_TTL_SECS = 3600;
@@ -119,6 +120,11 @@ export async function createRestoreIngressUpload(
     input = validateRestoreIngressInput(rawInput);
   } catch (err: any) {
     return { ok: false, error: err?.message || "Invalid restore ingress input" };
+  }
+  try {
+    await ensureBrowserUploadCors(client, BACKUP_BUCKET);
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "R2 browser-upload CORS setup failed" };
   }
   const backupKey = restoreIngressKey(databaseId);
   const checksumBase64 = sha256HexToBase64(input.checksumSha256);

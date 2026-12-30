@@ -11,6 +11,7 @@ import { BackButton } from "@/components/ui/back-button";
 import { pushToast, confirmAction } from "@/components/ui/toast";
 import { classifyHostname } from "@/lib/domains/alias";
 import { DeploymentStatus } from "@/components/dashboard/deployment-status";
+import { TarballUpload } from "@/components/services/tarball-upload";
 
 export default function ServiceDetailsPage(props: { params: Promise<{ id: string }> }) {
   const params = use(props.params);
@@ -321,6 +322,8 @@ export default function ServiceDetailsPage(props: { params: Promise<{ id: string
             </div>
           </div>
         )}
+
+        <TarballUpload serviceId={serviceId} onDeployed={() => void refetch()} />
 
         {/* Custom Domains & Ingress Card */}
         <div className="card" style={{ padding: "24px" }}>
