@@ -19,6 +19,7 @@ import { pushToast, confirmAction } from "@/components/ui/toast";
 import { classifyHostname } from "@/lib/domains/alias";
 import { INSTANCE_TIERS, tierOptionLabel } from "@/lib/tiers";
 import { DeploymentStatus } from "@/components/dashboard/deployment-status";
+import { TarballUpload } from "@/components/services/tarball-upload";
 
 type ConsoleTab =
   | "services"
@@ -127,6 +128,7 @@ function ProjectConsoleContent() {
   const restartServiceMutation = trpc.service.restart.useMutation();
   const updateScalingMutation = trpc.service.updateScaling.useMutation();
   const [scalingServiceId, setScalingServiceId] = useState<string | null>(null);
+  const [tarballServiceId, setTarballServiceId] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
   const [deleteProjectError, setDeleteProjectError] = useState<string | null>(null);
@@ -1032,6 +1034,13 @@ function ProjectConsoleContent() {
                           📜 Logs
                         </button>
                         <button
+                          onClick={() => setTarballServiceId(tarballServiceId === svc.id ? null : svc.id)}
+                          className="btn btn-secondary btn-sm"
+                          title="Upload a prebuilt standalone tarball and deploy it (no runner build)"
+                        >
+                          📦 Tarball deploy
+                        </button>
+                        <button
                           onClick={() => handleTriggerDeploy(svc.id)}
                           className="btn btn-primary btn-sm"
                           disabled={triggerDeployMutation.isPending}
@@ -1053,6 +1062,15 @@ function ProjectConsoleContent() {
                         </button>
                       </div>
                     </div>
+
+                    {/* Prebuilt tarball deploy drawer: the project console is the route
+                        operators actually use, so the upload must live here too, not
+                        only on the orphan /dashboard/services/[id] page. */}
+                    {tarballServiceId === svc.id && (
+                      <div style={{ margin: "12px 0 16px 0" }}>
+                        <TarballUpload serviceId={svc.id} onDeployed={() => void refetchProject()} />
+                      </div>
+                    )}
 
                     {/* Live telemetry: runner reading / newest sample + proxied requests (no placeholder values) */}
                     <ServiceLiveGauges serviceId={svc.id} isPaused={svc.isPaused} />

@@ -6,4 +6,8 @@ assert(svc.includes("<TarballUpload"), "tarball card rendered unconditionally");
 const admin = readFileSync("src/app/admin/workspaces/[id]/page.tsx", "utf8");
 assert(admin.includes("disabled={!canRedeploy || s.isPaused || !latest}"), "redeploy always visible, disabled with reason");
 assert(admin.includes("Your staff role cannot redeploy services"), "permission reason shown");
+const project = readFileSync("src/app/dashboard/projects/[id]/page.tsx", "utf8");
+assert(project.includes('import { TarballUpload }'), "project console imports tarball upload");
+assert(project.includes("<TarballUpload serviceId={svc.id}"), "tarball deploy drawer on the actual project route");
+assert(project.includes("Tarball deploy"), "tarball deploy button visible per service");
 console.log("ui-visibility ok");

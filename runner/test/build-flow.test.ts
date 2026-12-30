@@ -198,9 +198,11 @@ test("static nginx template runs non-root so cap-drop=ALL cannot kill it at star
   assert.match(df, /^USER nginx$/m);
   assert.match(df, /chown -R nginx:nginx \/etc\/nginx\/conf\.d/);
   assert.match(df, /pid \/tmp\/nginx\.pid/);
-  // envsubst must substitute $PORT only, never a service var colliding with $uri.
-  assert.match(df, /NGINX_ENVSUBST_FILTER=\^PORT\$/);
-  assert.match(df, /listen \$\{PORT\};/);
+  // Listen port is baked in at build time: no envsubst template and no stock
+  // entrypoint scripts to fail as the non-root nginx user under cap-drop=ALL.
+  assert.match(df, /listen 8080;/);
+  assert.ok(!df.includes("envsubst") && !df.includes("/etc/nginx/templates"), "no envsubst template rendering");
+  assert.match(df, /^ENTRYPOINT \[\]$/m);
 });
 
 test("micro npm install heap is capped below the build heap so npm ci fits beside buildkitd", () => {

@@ -287,10 +287,13 @@ function nodeServer(stack: DetectedStack, opts: DockerfileOptions): string[] {
 
 // ─── STATIC SITES ────────────────────────────────────────────────────────────
 
-/** nginx server block: listen on $PORT (filled in by the image's envsubst templates), SPA fallback to index.html. */
-const NGINX_TEMPLATE = [
+/** nginx server block: listen port baked in at build time (the runner always
+ * publishes the service's app port and sets PORT to it), SPA fallback to index.html.
+ * No envsubst template: the stock entrypoint's template rendering is one more
+ * non-root startup failure mode under --cap-drop=ALL, for a value already known here. */
+const nginxServerBlock = (port: number) => [
   "server {",
-  "  listen ${PORT};",
+  `  listen ${port};`,
   "  server_name _;",
   "  root /usr/share/nginx/html;",
   "  index index.html;",
@@ -319,14 +322,13 @@ function nginxStage(port: number): string[] {
     "FROM nginx:1.27-alpine",
     // Tenant containers run --cap-drop=ALL + no-new-privileges: a root nginx master
     // then cannot setgid/setuid its workers and exits at startup ("setgid(101)
-    // failed"). Run the whole image as the nginx user instead: pre-create/chown
-    // every path the entrypoint (envsubst template rendering) and master write to,
-    // and keep the pid file in /tmp. NGINX_ENVSUBST_FILTER pins substitution to
-    // $PORT only, so a service variable named e.g. `uri` can never rewrite the
-    // SPA fallback's $uri at container start.
-    `RUN rm -f /etc/nginx/conf.d/default.conf && mkdir -p /etc/nginx/templates /var/cache/nginx /var/log/nginx && printf '%s\\n' ${NGINX_TEMPLATE.map(shArg).join(" ")} > /etc/nginx/templates/default.conf.template && chown -R nginx:nginx /etc/nginx/conf.d /etc/nginx/templates /var/cache/nginx /var/log/nginx /usr/share/nginx/html`,
-    "ENV NGINX_ENVSUBST_FILTER=^PORT$",
+    // failed"). Run the whole image as the nginx user instead, write the server
+    // block directly (no envsubst template / stock entrypoint scripts to fail as
+    // non-root), pre-create/chown every path the master/workers write to, and keep
+    // the pid file in /tmp.
+    `RUN mkdir -p /etc/nginx/conf.d /var/cache/nginx/client_temp /var/cache/nginx/proxy_temp /var/cache/nginx/fastcgi_temp /var/cache/nginx/uwsgi_temp /var/cache/nginx/scgi_temp /var/log/nginx && printf '%s\\n' ${nginxServerBlock(port).map(shArg).join(" ")} > /etc/nginx/conf.d/default.conf && chown -R nginx:nginx /etc/nginx/conf.d /var/cache/nginx /var/log/nginx /usr/share/nginx/html`,
     "USER nginx",
+    "ENTRYPOINT []",
     `CMD ["nginx", "-g", "daemon off; pid /tmp/nginx.pid;"]`,
   ].concat(portEnv(port));
 }
