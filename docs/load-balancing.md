@@ -74,3 +74,14 @@ scheduler will place on a surviving node.
 - **Replicas** — `Service.replicas` (default 1, max 8) with `planReplicas`
   spreading placements across eligible runners and weighted edge selection
   across healthy replica upstreams. Degraded placement is reported, not faked.
+
+## Replica execution + monitoring (1.11.7)
+
+`planReplicas` placement is now executed for prebuilt services: the runner
+launches identical containers from the same digest/checksum artifact on the
+hosting runner, health-probes each replica (a failed replica is dropped
+degraded, the primary still promotes; volume services stay single-instance),
+and reports extra ports as `replicaPorts`, stored on the deployment and
+populated as weighted edge upstreams. The admin overview carries
+`runner.monitoring` (per-node health/score/breaker + dispatch-queue snapshot:
+active/waiting/enqueued/completed/rejected/avg+max wait/oldest waiting).

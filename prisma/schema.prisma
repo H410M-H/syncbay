@@ -385,6 +385,7 @@ model Deployment {
   runnerDriver     String? // webhook | ssh | queue | local
   runnerId         String? // pool node that built/hosts this deployment (load balancing affinity)
   runnerUrl        String? // that node's base URL; edge routes tenant traffic (incl. /api/*) there
+  replicaPorts     Int[]     @default([]) // extra prebuilt replica host ports on the hosting runner
   // Health monitor (cron): consecutive failed probes of the live instance and the last result.
   healthFailures   Int              @default(0)
   lastProbeAt      DateTime?

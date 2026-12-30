@@ -702,6 +702,7 @@ export class WebhookRunnerDriver implements RunnerDriver {
       dockerfile: params.dockerfile,
       prebuiltImage: params.prebuiltImage,
       prebuiltTarball: params.prebuiltTarball,
+      replicas: params.replicas,
       port: params.port,
       healthCheckPath: params.healthCheckPath,
       cleanBuild: params.cleanBuild,
@@ -1665,6 +1666,7 @@ export class LocalRunnerDriver implements RunnerDriver {
         dockerfile: params.dockerfile,
         prebuiltImage: params.prebuiltImage,
         prebuiltTarball: params.prebuiltTarball,
+        replicas: params.replicas,
         targetPort: params.targetPort || params.port || 3000,
         healthCheckPath: params.healthCheckPath,
         instanceType: params.instanceType,
@@ -1698,6 +1700,7 @@ export class LocalRunnerDriver implements RunnerDriver {
           strategy: result.strategy,
           imageTag: result.imageTag,
           simulated: Boolean(result.simulated),
+          ...(result.replicaPorts?.length ? { replicaPorts: result.replicaPorts } : {}),
         },
       };
     }

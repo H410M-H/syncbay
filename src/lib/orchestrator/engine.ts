@@ -30,6 +30,7 @@ import { coerceInstanceType, isTierGrandfathered, tierEnforcementMode } from "@/
 import { deployPollBudgetMs, markJobDispatched, recordJobProgress, releaseOrchestratorLease, renewOrchestratorLease } from "@/lib/orchestrator/job-queue";
 import { redactSecrets } from "@/lib/telemetry/redact";
 import { presignTarballDownload, deleteTarballObject } from "@/lib/prebuilt-tarball";
+import { parseReplicaPorts, replicaUpstreams } from "@/lib/replicas";
 
 export interface TriggerOptions {
   serviceId: string;
@@ -582,9 +583,15 @@ export async function executeDeployment(
 
     // Shift traffic & promote to ACTIVE in Edge Service Registry
     const isLocalDriver = driver.type === "local";
+    const replicaPorts = parseReplicaPorts(runnerMeta.replicaPorts).filter((p) => p !== targetPort);
+    const affinity = { runnerId: runnerMeta.runnerId ? String(runnerMeta.runnerId) : undefined, runnerUrl: runnerMeta.runnerUrl ? String(runnerMeta.runnerUrl) : undefined };
     for (const host of targetHostnames) {
-      await registerServiceRouteAsync(host, targetPort, "ACTIVE", `http://127.0.0.1:${targetPort}`, isLocalDriver, { runnerId: runnerMeta.runnerId ? String(runnerMeta.runnerId) : undefined, runnerUrl: runnerMeta.runnerUrl ? String(runnerMeta.runnerUrl) : undefined });
+      await registerServiceRouteAsync(host, targetPort, "ACTIVE", `http://127.0.0.1:${targetPort}`, isLocalDriver, {
+        ...affinity,
+        ...(replicaPorts.length ? { upstreams: replicaUpstreams([targetPort, ...replicaPorts], affinity) } : {}),
+      });
     }
+    if (replicaPorts.length) log(`[replicas] ${replicaPorts.length + 1} prebuilt replicas live on ports ${[targetPort, ...replicaPorts].join(", ")}`, "system");
     log(`[proxy] Edge reverse proxy targets shifted to container instance ${containerId || "active"} on port ${targetPort}`, "system");
     log(`[proxy] Service routing live at: https://${defaultUrl}`, "system");
 
@@ -604,6 +611,7 @@ export async function executeDeployment(
         status: "ACTIVE",
         cfContainerId: containerId,
         assignedPort: targetPort,
+        replicaPorts,
         ...(runnerMeta.runnerId ? { runnerId: String(runnerMeta.runnerId) } : {}),
         ...(runnerMeta.runnerUrl ? { runnerUrl: String(runnerMeta.runnerUrl) } : {}),
         completedAt: new Date(),

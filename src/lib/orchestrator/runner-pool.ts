@@ -166,9 +166,27 @@ export function resetRunnerBreakers(): void {
 // instead of stampeding a dying host or failing instantly. Bounded so a
 // long outage surfaces as an error, not unbounded memory / silent hangs.
 
+export interface QueueSnapshot {
+  active: number;
+  waiting: number;
+  maxConcurrent: number;
+  maxWaiting: number;
+  enqueued: number;
+  completed: number;
+  rejected: number;
+  avgWaitMs: number;
+  maxWaitMs: number;
+  oldestWaitingMs: number;
+}
+
 export class BoundedQueue {
   private waiters: Array<{ resolve: () => void; priority: number; enqueuedAt: number }> = [];
   private running = 0;
+  private enqueued = 0;
+  private completed = 0;
+  private rejected = 0;
+  private totalWaitMs = 0;
+  private maxWaitMs = 0;
   constructor(
     private readonly maxConcurrent: number,
     private readonly maxWaiting: number
@@ -181,18 +199,41 @@ export class BoundedQueue {
     return this.running;
   }
 
+  snapshot(now = Date.now()): QueueSnapshot {
+    const oldest = this.waiters.reduce((min, w) => Math.min(min, w.enqueuedAt), Infinity);
+    return {
+      active: this.running,
+      waiting: this.waiters.length,
+      maxConcurrent: this.maxConcurrent,
+      maxWaiting: this.maxWaiting,
+      enqueued: this.enqueued,
+      completed: this.completed,
+      rejected: this.rejected,
+      avgWaitMs: this.completed ? Math.round(this.totalWaitMs / this.completed) : 0,
+      maxWaitMs: this.maxWaitMs,
+      oldestWaitingMs: Number.isFinite(oldest) ? Math.max(0, now - oldest) : 0,
+    };
+  }
+
   async run<T>(fn: () => Promise<T>, priority = 0): Promise<T> {
+    const enqueuedAt = Date.now();
+    this.enqueued += 1;
     if (this.running >= this.maxConcurrent) {
       if (this.waiters.length >= this.maxWaiting && priority < 100) {
+        this.rejected += 1;
         throw new Error(`Runner dispatch queue full (${this.maxWaiting} waiting); all runners saturated or offline`);
       }
-      await new Promise<void>((resolve) => this.waiters.push({ resolve, priority, enqueuedAt: Date.now() }));
+      await new Promise<void>((resolve) => this.waiters.push({ resolve, priority, enqueuedAt }));
     }
+    const waitMs = Date.now() - enqueuedAt;
+    this.totalWaitMs += waitMs;
+    this.maxWaitMs = Math.max(this.maxWaitMs, waitMs);
     this.running += 1;
     try {
       return await fn();
     } finally {
       this.running -= 1;
+      this.completed += 1;
       // Highest priority first, with aging (+1 per 10 s waited) so previews
       // cannot starve behind a stream of production deploys.
       if (this.waiters.length) {

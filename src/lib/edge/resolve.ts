@@ -17,6 +17,7 @@
 
 import { db } from "@/lib/db";
 import type { ServiceRouteEntry } from "@/lib/edge/service-registry";
+import { parseReplicaPorts, replicaUpstreams } from "@/lib/replicas";
 
 interface ResolveOptions {
   /**
@@ -108,6 +109,12 @@ export async function resolveServiceRouteFromDb(
     isLocal,
     runnerId: (latest as any)?.runnerId ?? undefined,
     runnerUrl: (latest as any)?.runnerUrl ?? undefined,
+    ...(() => {
+      const ports = parseReplicaPorts((latest as any)?.replicaPorts).filter((p) => p !== targetPort);
+      return ports.length
+        ? { upstreams: replicaUpstreams([targetPort, ...ports], { runnerId: (latest as any)?.runnerId ?? undefined, runnerUrl: (latest as any)?.runnerUrl ?? undefined }) }
+        : {};
+    })(),
     updatedAt: Date.now(),
   };
 }

@@ -91,6 +91,7 @@ export interface JobState {
   logs: string[];
   containerId?: string;
   assignedPort?: number;
+  replicaPorts?: number[];
   strategy?: "dockerfile" | "template" | "nixpacks" | "prebuilt" | "prebuilt-tarball";
   stack?: string;
   startedAt: string;
@@ -1240,6 +1241,7 @@ export class RunnerDaemon {
         dockerfile: params.dockerfile,
         prebuiltImage: typeof params.prebuiltImage === "string" ? params.prebuiltImage : undefined,
         prebuiltTarball: params.prebuiltTarball && typeof params.prebuiltTarball === "object" ? params.prebuiltTarball : undefined,
+        replicas: typeof params.replicas === "number" ? params.replicas : undefined,
         targetPort: params.targetPort || params.port || 3000,
         healthCheckPath: sanitizeHealthPath(params.healthCheckPath),
         instanceType: typeof params.instanceType === "string" ? params.instanceType : undefined,
@@ -1264,6 +1266,7 @@ export class RunnerDaemon {
         job.status = "ACTIVE";
         job.containerId = result.containerId;
         job.assignedPort = result.assignedPort;
+        job.replicaPorts = result.replicaPorts;
         job.containerPort = result.containerPort;
         job.strategy = result.strategy;
         job.stack = result.stack;
@@ -1325,7 +1328,7 @@ export class RunnerDaemon {
         errorMessage: job.error,
         exitCode: job.exitCode,
         simulated: Boolean(job.simulated),
-        metadata: { simulated: Boolean(job.simulated), ...(job.containerPort ? { containerPort: job.containerPort } : {}), ...(job.strategy ? { strategy: job.strategy } : {}), ...(job.stack ? { stack: job.stack } : {}) },
+        metadata: { simulated: Boolean(job.simulated), ...(job.containerPort ? { containerPort: job.containerPort } : {}), ...(job.strategy ? { strategy: job.strategy } : {}), ...(job.stack ? { stack: job.stack } : {}), ...(job.replicaPorts?.length ? { replicaPorts: job.replicaPorts } : {}) },
         // Only lines after the caller's offset; totalLogs lets it advance.
         totalLogs: (job.logLinesDropped ?? 0) + job.logs.length,
         logs: job.logs.slice(Math.max(0, sinceLogCount - (job.logLinesDropped ?? 0))),
