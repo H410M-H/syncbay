@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { ensureBrowserUploadCors } from "@/lib/storage/r2-browser-cors";
 const BUCKET = process.env.R2_BACKUP_BUCKET || process.env.R2_BUCKET_NAME || "";
 const ID_RE=/^[A-Za-z0-9_-]+$/, SHA_RE=/^[0-9a-f]{64}$/;
 export interface TarballMeta{sizeBytes:number;checksumSha256:string;commitSha:string;nodeMajor:number;arch:string}
@@ -21,6 +22,7 @@ const b64=(h:string)=>Buffer.from(h,"hex").toString("base64");
 export async function createTarballUpload(serviceId:string,raw:any){
  const c=client(); if(!c)return{ok:false as const,error:"R2 artifact storage not configured"};
  let m:TarballMeta; try{m=validateTarballMeta(raw)}catch(e:any){return{ok:false as const,error:e.message}}
+ try{await ensureBrowserUploadCors(c,BUCKET)}catch(e:any){return{ok:false as const,error:e.message}}
  const key=tarballKey(serviceId),exp=900;
  const uploadUrl=await getSignedUrl(c,new PutObjectCommand({Bucket:BUCKET,Key:key,ContentType:"application/gzip",ContentLength:m.sizeBytes,ChecksumSHA256:b64(m.checksumSha256),Metadata:{sha256:m.checksumSha256,commit:m.commitSha,node:String(m.nodeMajor),arch:m.arch,"prebuilt-tarball":"1"}}),{expiresIn:exp});
  return{ok:true as const,upload:{uploadUrl,artifactKey:key,serviceId,...m,expiresAt:new Date(Date.now()+exp*1000).toISOString(),expiresInSeconds:exp,method:"PUT" as const,requiredHeaders:{"content-type":"application/gzip","content-length":String(m.sizeBytes),"x-amz-checksum-sha256":b64(m.checksumSha256),"x-amz-meta-sha256":m.checksumSha256,"x-amz-meta-commit":m.commitSha,"x-amz-meta-node":String(m.nodeMajor),"x-amz-meta-arch":m.arch,"x-amz-meta-prebuilt-tarball":"1"}}}}
