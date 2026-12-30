@@ -35,7 +35,7 @@ export function summarizeRunnerMonitoring(
     eligible: r.eligible,
     score: Number.isFinite(r.score) ? Math.round(r.score * 10) / 10 : null,
     reason: r.reason,
-    version: r.health.version,
+    version: r.health.version ?? undefined,
     activeJobs: r.health.activeJobs,
     ramFreeMb: r.health.resources?.ramFreeMb,
     ramTotalMb: r.health.resources?.ramTotalMb,
