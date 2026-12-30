@@ -92,6 +92,7 @@ const dbState = {
 
 function matchHostname(cond: any, hostname: string): boolean {
   if (typeof cond === "string") return cond === hostname;
+  if (Array.isArray(cond?.in)) return cond.in.includes(hostname);
   if (cond?.startsWith) return hostname.startsWith(cond.startsWith);
   return false;
 }
@@ -102,7 +103,13 @@ function matchHostname(cond: any, hostname: string): boolean {
       dbState.calls++;
       const domain = dbState.domains.find((d) => {
         if (where.OR) return where.OR.some((c: any) => matchHostname(c.hostname, d.hostname));
-        return matchHostname(where.hostname, d.hostname) && (!where.status || where.status === d.status);
+        if (!matchHostname(where.hostname, d.hostname)) return false;
+        if (where.status && where.status !== d.status) return false;
+        if (where.service?.deletedAt === null) {
+          const svc = dbState.services.find((s) => s.id === d.serviceId);
+          if (!svc || svc.deletedAt) return false;
+        }
+        return true;
       });
       if (!domain) return null;
       return { ...domain, service: dbState.services.find((s) => s.id === domain.serviceId) ?? null };
@@ -112,9 +119,13 @@ function matchHostname(cond: any, hostname: string): boolean {
     findFirst: async ({ where }: any) => {
       dbState.calls++;
       return (
-        dbState.services.find((s) =>
-          (where.OR || []).some((c: any) => (c.id && c.id === s.id) || (typeof c.name === "string" && c.name === s.name))
-        ) ?? null
+        dbState.services.find((s) => {
+          if (where.deletedAt === null && s.deletedAt) return false;
+          if (where.id) return where.id === s.id;
+          return (where.OR || []).some(
+            (c: any) => (c.id && c.id === s.id) || (typeof c.name === "string" && c.name === s.name)
+          );
+        }) ?? null
       );
     },
   },
