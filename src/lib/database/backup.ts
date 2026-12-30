@@ -13,7 +13,7 @@
 
 import { db } from "@/lib/db";
 import { runnerFetch } from "@/lib/runner-client";
-import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 const BACKUP_BUCKET = process.env.R2_BACKUP_BUCKET || process.env.R2_BUCKET_NAME || "";
@@ -71,10 +71,20 @@ export async function backupDatabase(databaseId: string): Promise<{ ok: boolean;
       const err = await res.text().catch(() => `HTTP ${res.status}`);
       throw new Error(err.slice(0, 300));
     }
-    const data = await res.json() as { sizeBytes?: number };
+    await res.json().catch(() => null);
+    // Verify the object actually landed in R2 before calling the backup
+    // COMPLETED: a runner-reported success with no object is a failed backup.
+    const client = getR2Client();
+    if (!client) throw new Error("R2 not configured for backup verification");
+    const head = await client.send(
+      new HeadObjectCommand({ Bucket: BACKUP_BUCKET, Key: r2Key }),
+    );
+    if (!head.ContentLength || head.ContentLength <= 0) {
+      throw new Error("Backup object missing or empty in R2 after upload");
+    }
     await db.databaseBackup.update({
       where: { id: backup.id },
-      data: { status: "COMPLETED", sizeBytes: data.sizeBytes ? BigInt(data.sizeBytes) : null, completedAt: new Date() },
+      data: { status: "COMPLETED", sizeBytes: BigInt(head.ContentLength), completedAt: new Date() },
     });
     return { ok: true };
   } catch (err: any) {

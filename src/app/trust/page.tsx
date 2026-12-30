@@ -80,6 +80,23 @@ export default function TrustPage() {
         {/* Security controls, shared with the landing page */}
         <SecurityCompliance />
 
+        <section aria-labelledby="reliability-heading" className="mx-auto max-w-5xl px-4 pb-16 sm:px-6">
+          <h2 id="reliability-heading" className="text-3xl font-black tracking-tight text-white">
+            Reliability, measured
+          </h2>
+          <p className="mt-3 max-w-2xl text-sm font-medium leading-relaxed text-slate-400">
+            Our <Link href="/status" className="font-bold text-cyan-400 underline">status page</Link>{" "}
+            reports live measured checks — control plane, runner, app health probes, managed
+            databases and their weekly backups, scheduled jobs, and the Vercel edge feed.
+            A check we cannot run shows as Unknown, never green, and we publish no uptime
+            percentage until probe history is recorded well enough to make it honest.
+            Managed Postgres databases are backed up weekly to object storage, and a backup
+            only counts as completed once the stored object is verified. Apps can run
+            replicas with load balancing across the runner pool; today that pool is a single
+            Syncbay-operated host, and we will say so plainly until a second host is live.
+          </p>
+        </section>
+
         <section aria-labelledby="subprocessors-heading" className="mx-auto max-w-5xl px-4 pb-16 sm:px-6">
           <h2 id="subprocessors-heading" className="text-3xl font-black tracking-tight text-white">
             Subprocessors
