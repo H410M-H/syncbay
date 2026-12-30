@@ -464,6 +464,49 @@ async function run() {
     console.log("  ✔ failed retries do not evict the live version from routing");
   }
 
+  // ─── 11. Host-scoped tenant cache isolation ───────────────────────────────
+  console.log("\n[10] Tenant root cache isolation (host-scoped rewrite key)...");
+  {
+    reset();
+    setEnv({ upstash: false, db: true });
+    process.env.RUNNER_URL = "https://runner.example.test";
+    dbState.services = [
+      { id: "srv_a", name: "alpha", port: 10080, isPaused: false, deployments: [{ status: "ACTIVE", assignedPort: 10080, runnerDriver: "webhook" }] },
+      { id: "srv_b", name: "beta", port: 10081, isPaused: false, deployments: [{ status: "ACTIVE", assignedPort: 10081, runnerDriver: "webhook" }] },
+    ];
+    dbState.domains = [
+      { hostname: "alpha-production.syncbay.app", serviceId: "srv_a", status: "ACTIVE" },
+      { hostname: "beta-production.syncbay.app", serviceId: "srv_b", status: "ACTIVE" },
+    ];
+    // Both tenants rewrite to the same runner URL + pathname; only headers
+    // differed, so the shared CDN/Next cache served the first tenant's `/`
+    // (portfolio, Age/X-Nextjs-Cache HIT) on every tenant host while ?cb=…
+    // reached each tenant. The rewrite target must carry the tenant host.
+    const rootA = await proxy(req("alpha-production.syncbay.app", "/"));
+    const rootB = await proxy(req("beta-production.syncbay.app", "/"));
+    const rewriteA = rootA.headers.get("x-middleware-rewrite") || "";
+    const rewriteB = rootB.headers.get("x-middleware-rewrite") || "";
+    assert.ok(rewriteA.includes("__sb_host=alpha-production.syncbay.app"), `alpha root cache key host-scoped, got ${rewriteA}`);
+    assert.ok(rewriteB.includes("__sb_host=beta-production.syncbay.app"), `beta root cache key host-scoped, got ${rewriteB}`);
+    assert.notStrictEqual(rewriteA, rewriteB, "tenant root rewrites must not share a cache key");
+    // A visitor-supplied __sb_host is overwritten, never trusted.
+    const spoof = await proxy(req("alpha-production.syncbay.app", "/?__sb_host=beta-production.syncbay.app"));
+    const spoofRewrite = spoof.headers.get("x-middleware-rewrite") || "";
+    assert.ok(spoofRewrite.includes("__sb_host=alpha-production.syncbay.app"), `spoofed __sb_host overwritten, got ${spoofRewrite}`);
+    assert.ok(!spoofRewrite.includes("beta-production"), "visitor cannot key into another tenant's cache entry");
+    // Document cache policy applies to curl/bot Accept too, not just browsers.
+    assert.strictEqual(rootA.headers.get("cache-control"), "private, no-cache, must-revalidate", "extensionless root is private/no-cache for any Accept");
+    // Tenant APIs keep the app's own Cache-Control (host key isolates them).
+    const api = await proxy(req("alpha-production.syncbay.app", "/api/trpc/product.getAll"));
+    assert.ok((api.headers.get("x-middleware-rewrite") || "").includes("__sb_host=alpha-production.syncbay.app"), "tenant API rewrite host-scoped");
+    assert.notStrictEqual(api.headers.get("cache-control"), "private, no-cache, must-revalidate", "tenant API cache policy stays the app's");
+    // Health/status answers are never shared-cached across tenants.
+    const health = await proxy(req("alpha-production.syncbay.app", "/health"));
+    assert.strictEqual(health.headers.get("cache-control"), "no-store", "/health is no-store");
+    delete process.env.RUNNER_URL;
+    console.log("  ✔ tenant rewrites carry a host-scoped cache key; documents private, health no-store");
+  }
+
   console.log("\n================================================================================");
   console.log("🎉 ALL EDGE REGISTRY & PROXY CHECKS PASSED");
   console.log("================================================================================");
