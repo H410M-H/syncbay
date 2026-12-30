@@ -22,7 +22,7 @@ import { redactSecrets } from "./redact.ts";
 import { stripRunnerSecretEnv } from "./runner-secrets.ts";
 import { dockerVolumeFlags, prepareNativeVolumes, type VolumeMount } from "./volumes.ts";
 import { COMMON_APP_PORTS, Semaphore, containerEnv, parseListeningPorts, pickNodeVersion, shq, tailText } from "./launch.ts";
-import { containerHardeningFlags, nativeExecutionAllowed } from "./container-hardening.ts";
+import { containerHardeningFlags, imageRunsRootNginx, nativeExecutionAllowed } from "./container-hardening.ts";
 import { buildAdmission, parsePrebuiltImageRef, verifyInspectedImage } from "./prebuilt-image.ts";
 import { downloadAndExtract, validateTarballInput, type PrebuiltTarball } from "./prebuilt-tarball.ts";
 import type { TierEnforcementMode } from "./tiers.ts";
@@ -1584,10 +1584,21 @@ server.listen(port, "0.0.0.0", () => {
         if (svcNetworkName) {
           await this.executor.execute(`docker network create --driver bridge ${svcNetworkName}`).catch(() => null);
         }
+        // Stock-nginx customer images need entrypoint caps (see container-hardening);
+        // detect from the built image config, never from the service name/stack guess.
+        let nginxRootCaps = false;
+        try {
+          const insp = await this.executor.execute(`docker image inspect ${imageTag} --format '{{json .Config}}'`);
+          if (insp.exitCode === 0) {
+            const cfg = JSON.parse(insp.stdout.trim().split("\n").pop() || "{}");
+            nginxRootCaps = imageRunsRootNginx(cfg);
+            if (nginxRootCaps) log("[launch] stock nginx image running as root: adding SETGID/SETUID/CHOWN/NET_BIND_SERVICE/DAC_OVERRIDE/FOWNER so its entrypoint envsubst + worker setgid can run under cap-drop=ALL");
+          }
+        } catch { /* inspect is best-effort; default hardening stands */ }
         dockerLaunch = async (appPort: number) => {
           const runEnv = containerEnv(appEnv, { PORT: String(appPort) }, { HOST: "0.0.0.0" });
           const networkFlag = svcNetworkName ? `--network ${svcNetworkName}` : "";
-          const runCmd = `docker run -d --name ${containerName} --label syncbay.app-job=${appJobLabel} --restart unless-stopped ${containerHardeningFlags(process.env, { instanceType: options.instanceType, tierEnforcement: options.tierEnforcement, tierGrandfathered: options.tierGrandfathered, hostMemoryMb: Math.floor(os.totalmem() / (1024 * 1024)), onLog: log })} -p 127.0.0.1:{{PORT}}:${appPort} ${networkFlag} ${dockerVolumeFlags(options.volumes)} ${runEnv.dockerFlags.join(" ")} ${imageTag}${startArgs}`
+          const runCmd = `docker run -d --name ${containerName} --label syncbay.app-job=${appJobLabel} --restart unless-stopped ${containerHardeningFlags(process.env, { instanceType: options.instanceType, tierEnforcement: options.tierEnforcement, tierGrandfathered: options.tierGrandfathered, hostMemoryMb: Math.floor(os.totalmem() / (1024 * 1024)), onLog: log }, { nginxRootCaps })} -p 127.0.0.1:{{PORT}}:${appPort} ${networkFlag} ${dockerVolumeFlags(options.volumes)} ${runEnv.dockerFlags.join(" ")} ${imageTag}${startArgs}`
             .replace(/\s+/g, " ")
             .trim();
           log(`Launching application container: ${runCmd.replace("{{PORT}}", String(assignedPort))}`);

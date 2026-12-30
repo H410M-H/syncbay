@@ -60,7 +60,29 @@ export interface TierFlagOptions {
  * would-be tier caps are logged but not applied. In "enforce" mode tier
  * caps apply, clamped by operator env ceilings and host RAM.
  */
-export function containerHardeningFlags(env: NodeJS.ProcessEnv = process.env, tier?: TierFlagOptions): string {
+export interface HardeningOptions {
+  /**
+   * Stock nginx images (a customer Dockerfile on `nginx:*`) start as root:
+   * the entrypoint renders /etc/nginx/templates/*.template via envsubst and
+   * the master then setgid/setuids its workers. Under --cap-drop=ALL both
+   * fail and the container exits at startup ("setgid(101) failed"), which no
+   * template fix can reach because the customer's own Dockerfile is used.
+   * For those images only, add back the minimal caps the stock entrypoint
+   * needs. Generated-template images run as USER nginx and do not get them.
+   */
+  nginxRootCaps?: boolean;
+}
+
+/** True when an image config runs stock nginx as root (entrypoint/cmd mentions nginx, no non-root USER). */
+export function imageRunsRootNginx(config: { User?: string; Entrypoint?: string[] | null; Cmd?: string[] | null } | null | undefined): boolean {
+  if (!config) return false;
+  const user = (config.User || "").trim();
+  if (user && user !== "root" && user !== "0" && !user.startsWith("0:")) return false;
+  const argv = [...(config.Entrypoint || []), ...(config.Cmd || [])].join(" ");
+  return /(^|[\s"'\/])nginx(\s|$|"|')/.test(argv);
+}
+
+export function containerHardeningFlags(env: NodeJS.ProcessEnv = process.env, tier?: TierFlagOptions, opts?: HardeningOptions): string {
   let memory = pick(env, "RUNNER_CONTAINER_MEMORY", "1g", MEMORY_RE);
   let cpus = pick(env, "RUNNER_CONTAINER_CPUS", "1", CPUS_RE);
   if (tier?.instanceType && tier.tierEnforcement && tier.tierEnforcement !== "off") {
@@ -104,6 +126,9 @@ export function containerHardeningFlags(env: NodeJS.ProcessEnv = process.env, ti
     // is only ever published on loopback to the runner proxy.
     "--sysctl=net.ipv4.ip_unprivileged_port_start=0",
   ];
+  if (opts?.nginxRootCaps) {
+    flags.push("--cap-add=SETGID", "--cap-add=SETUID", "--cap-add=CHOWN", "--cap-add=NET_BIND_SERVICE", "--cap-add=DAC_OVERRIDE", "--cap-add=FOWNER");
+  }
   const user = env.RUNNER_CONTAINER_USER?.trim();
   if (user && USER_RE.test(user)) flags.push(`--user=${user}`);
   if ((env.RUNNER_CONTAINER_READONLY || "").toLowerCase() === "true") {
