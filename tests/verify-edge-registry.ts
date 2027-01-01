@@ -344,7 +344,10 @@ async function run() {
 
     const callsAfterActive = dbState.calls;
     advance(10_000);
-    await proxy(req("api-staging.syncbay.app", "/"));
+    // /dashboard (private, rewrite path): "/" now fetch-throughs for the
+    // anonymous HTML micro-cache, and that upstream wait lets the debounced
+    // activity DB write land, which is not a route-registry lookup.
+    await proxy(req("api-staging.syncbay.app", "/dashboard"));
     assert.strictEqual(dbState.calls, callsAfterActive, "ACTIVE route served from L1 for 15s");
     console.log("  ✔ splash while BUILDING, upstream within ~2s of ACTIVE, ACTIVE cached 15s");
   }
