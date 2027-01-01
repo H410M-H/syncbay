@@ -19,7 +19,9 @@
  * TUNNEL_FALLBACK_SERVICE (default `http_status:404`).
  */
 
+import crypto from "node:crypto";
 import { db } from "@/lib/db";
+import { readRunnerSecret } from "@/lib/orchestrator/runner-secret";
 import { platformHostnames } from "@/lib/domains/service-hosts";
 import { reloadTunnel, validateHostname, type ReloadTunnelOptions, type RouteMapping } from "@/lib/tunnel/tunnel-config";
 
@@ -35,6 +37,58 @@ export interface TunnelSyncResult {
   hostnames?: string[];
   reasons: string[];
   error?: string;
+}
+
+/**
+ * Direct runner ingress push: when `RUNNER_INGRESS_PUSH=on`, every reload
+ * also POSTs the full host→port table to the runner daemon
+ * (`POST /api/ingress/routes`, canonical HMAC like `signRequest()` in
+ * runner-driver.ts) so tenant DNS can point at the runner's Caddy and
+ * bypass the Vercel edge entirely. Independent of tunnel configuration.
+ */
+export function isRunnerIngressPushEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.RUNNER_INGRESS_PUSH || "").trim().toLowerCase() === "on" && Boolean(env.RUNNER_URL);
+}
+
+export async function pushRunnerIngressSnapshot(
+  routes?: RouteMapping[],
+  deps: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv } = {}
+): Promise<{ status: "applied" | "skipped" | "error"; error?: string }> {
+  const env = deps.env || process.env;
+  if (!isRunnerIngressPushEnabled(env)) return { status: "skipped" };
+  const secret = readRunnerSecret();
+  if (!secret) return { status: "error", error: "RUNNER_SECRET is not configured" };
+  try {
+    const table = routes || (await buildIngressRoutesFromDb());
+    const generatedAt = Date.now();
+    const body = JSON.stringify({
+      version: generatedAt,
+      generatedAt,
+      routes: table.map((r) => ({ hostname: r.hostname, port: r.targetPort, status: "ACTIVE" })),
+    });
+    const pathname = "/api/ingress/routes";
+    const timestamp = String(Date.now());
+    const nonce = crypto.randomBytes(16).toString("hex");
+    const signature = crypto
+      .createHmac("sha256", secret)
+      .update(`${timestamp}.${nonce}.POST.${pathname}.${body}`)
+      .digest("hex");
+    const res = await (deps.fetchImpl || fetch)(`${env.RUNNER_URL!.replace(/\/$/, "")}${pathname}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Syncbay-Signature": `sha256=${signature}`,
+        "X-Syncbay-Timestamp": timestamp,
+        "X-Syncbay-Nonce": nonce,
+      },
+      body,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return { status: "error", error: `runner ingress push HTTP ${res.status}` };
+    return { status: "applied" };
+  } catch (err: any) {
+    return { status: "error", error: err?.message || String(err) };
+  }
 }
 
 export function getTunnelSyncMode(env: NodeJS.ProcessEnv = process.env): TunnelSyncMode | null {
@@ -128,7 +182,7 @@ const state = globalThis as unknown as { __syncbayTunnelBatch?: PendingBatch | n
  * (and one result). Resolves immediately with `skipped` when no tunnel is configured.
  */
 export function requestTunnelReload(reason: string, options: ReloadTunnelOptions & { debounceMs?: number } = {}): Promise<TunnelSyncResult> {
-  if (!getTunnelSyncMode()) {
+  if (!getTunnelSyncMode() && !isRunnerIngressPushEnabled()) {
     return Promise.resolve({ status: "skipped", reasons: [reason], error: "tunnel not configured" });
   }
   const pending = state.__syncbayTunnelBatch;
@@ -146,7 +200,18 @@ export function requestTunnelReload(reason: string, options: ReloadTunnelOptions
       const previous = state.__syncbayTunnelRun || Promise.resolve();
       const run = previous
         .catch(() => null)
-        .then(() => syncTunnelIngress(reasons, options))
+        .then(async (): Promise<TunnelSyncResult> => {
+          const result = getTunnelSyncMode()
+            ? await syncTunnelIngress(reasons, options)
+            : { status: "skipped" as const, reasons, error: "tunnel not configured" };
+          // Direct-ingress snapshot rides the same debounce/serial chain;
+          // a push failure never fails the tunnel reload (or the caller).
+          const push = await pushRunnerIngressSnapshot().catch(
+            (err: any) => ({ status: "error" as const, error: err?.message || String(err) })
+          );
+          if (push.status === "error") console.warn(`[tunnel-sync] runner ingress push failed: ${push.error}`);
+          return result;
+        })
         .catch((err: any): TunnelSyncResult => {
           console.warn(`[tunnel-sync] reload failed (${reasons.join(", ")}): ${err?.message || err}`);
           return { status: "error", reasons, error: err?.message || String(err) };

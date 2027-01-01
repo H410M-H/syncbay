@@ -10,7 +10,7 @@ import { PLATFORM_DOMAIN } from "./service-hosts";
 
 export const RESERVED_PLATFORM_SUBDOMAINS = new Set([
   "www", "runner", "api", "app", "dashboard", "admin", "auth", "mail",
-  "ftp", "ns1", "ns2", "status", "docs", "blog", "cname",
+  "ftp", "ns1", "ns2", "status", "docs", "blog", "cname", "ingress",
 ]);
 
 export type HostnameKind =
