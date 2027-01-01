@@ -1255,7 +1255,8 @@ export class RunnerDaemon {
         cleanBuild: params.cleanBuild,
         environmentVariables: params.environmentVariables,
         volumes: sanitizeVolumes(params.volumes),
-        rewriteEnv: (env, runtime) => this.services.rewriteEnv(env, runtime),
+        databaseIds: Array.isArray(params.databaseIds) ? params.databaseIds.filter((id: unknown) => typeof id === "string") : undefined,
+        rewriteEnv: (env, runtime, opts) => this.services.rewriteEnv(env, runtime, opts),
         onLog: log,
         signal,
       });

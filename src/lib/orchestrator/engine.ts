@@ -316,6 +316,7 @@ export async function executeDeployment(
       cleanBuild: options.cleanBuild,
       environmentVariables: envMap,
       volumes: await loadServiceVolumes(serviceId),
+      databaseIds: (service?.environment?.databases || []).filter((d) => d.status === "ACTIVE").map((d) => d.id),
       subdomain: defaultUrl,
       instanceType: coerceInstanceType(service?.instanceType),
       tierEnforcement: tierEnforcementMode(),

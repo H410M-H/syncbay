@@ -16,6 +16,8 @@ export interface DatabaseTarget {
   port: number;
   /** Address of the same port as seen by an app instance on this runner. */
   internalHost: string;
+  /** Port at internalHost; defaults to the published host port. Container-name targets use the engine port. */
+  internalPort?: number;
 }
 
 export interface RewriteResult {
@@ -41,7 +43,7 @@ export function rewriteDatabaseUrls(env: Record<string, string>, targets: Databa
     for (const t of active) {
       const host = t.publicHost.includes(":") ? `\\[?${escapeRegExp(t.publicHost)}\\]?` : escapeRegExp(t.publicHost);
       const pattern = new RegExp(`(://(?:[^@/\\s]*@)?)${host}:${t.port}(?![0-9])`, "g");
-      next = next.replace(pattern, `$1${t.internalHost}:${t.port}`);
+      next = next.replace(pattern, `$1${t.internalHost}:${t.internalPort ?? t.port}`);
     }
     if (next !== value) {
       out[key] = next;
