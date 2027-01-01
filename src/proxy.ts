@@ -193,7 +193,12 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
   // Custom domains are service hosts only when they resolve to a registered route
   const route = await resolveServiceRoute(host);
   if (platformSub === null && !route) {
-    return passThrough(req);
+    // A non-control-plane host reaching this proxy is a tenant custom domain
+    // attached to the deployment. If no verified Domain row routes it, answer
+    // unknown-service — never pass through to the Syncbay landing page, which
+    // masked a broken tenant claim as a healthy 200 (executivemochi.pk served
+    // the control-plane homepage while its store was unreachable).
+    return unknownServiceResponse(req, host, host);
   }
   // Unknown *.syncbay.app subdomain: a graceful Syncbay 404, not a splash that
   // implies a deployment is coming and not the platform's DEPLOYMENT_NOT_FOUND.
