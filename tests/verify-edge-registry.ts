@@ -107,8 +107,15 @@ function matchHostname(cond: any, hostname: string): boolean {
 
 (globalThis as any).prisma = {
   domain: {
-    findFirst: async ({ where }: any) => {
-      dbState.calls++;
+    findFirst: async ({ where, select }: any) => {
+      // Count only registry route lookups (include-bearing, resolve.ts).
+      // Select-only serviceId lookups are the fire-and-forget scale-to-zero
+      // activity write and the WAF-policy lookup; the activity write can
+      // land after reset(), so counting it makes dbState.calls timing-
+      // dependent (CI 1 !== 0 at the control-plane host assertion).
+      const serviceIdOnly =
+        select && Object.keys(select).length === 1 && select.serviceId === true;
+      if (!serviceIdOnly) dbState.calls++;
       if (where.serviceId) return dbState.domains.find((d) => d.serviceId === where.serviceId && d.isGenerated) ?? null;
       const domain = dbState.domains.find((d) => {
         if (where.OR) return where.OR.some((c: any) => matchHostname(c.hostname, d.hostname));
