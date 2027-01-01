@@ -87,7 +87,15 @@ caddy_ok() {
   local domain
   domain="$(env_value RUNNER_DOMAIN)"; [ -n "$domain" ] || domain=runner.syncbay.app
   curl -fsSk --max-time 5 --resolve "$domain:443:127.0.0.1" \
-    "https://$domain/health" >/dev/null 2>&1
+    "https://$domain/health" >/dev/null 2>&1 || return 1
+  # Ingress on but running config has no on-demand TLS = stale bind-mount
+  # inode (file swapped, container never recreated): tenant SNI fails
+  # with no ACME attempt while runner health stays green. Treat as
+  # unhealthy so the ladder force-recreates Caddy.
+  if [ "$(env_value RUNNER_HOST_INGRESS)" = "on" ]; then
+    curl -fsS --max-time 5 http://127.0.0.1:2019/config/ 2>/dev/null \
+      | grep -q '"on_demand":true' || return 1
+  fi
 }
 active_jobs() {
   printf '%s' "$runner_health" \
@@ -176,7 +184,9 @@ if ! validate_caddyfile "$CADDYFILE"; then
   done
   if [ -n "$restored" ]; then
     log "Caddyfile restored from $restored"
-    docker compose -f "$COMPOSE_FILE" up -d --no-build caddy >/dev/null 2>&1 || true
+    # Force-recreate: single-file bind mount + mv = new inode the old
+    # container never sees on plain up/restart.
+    docker compose -f "$COMPOSE_FILE" up -d --no-build --force-recreate caddy >/dev/null 2>&1 || true
     if wait_healthy; then
       log "healed by Caddyfile restore"
       consecutive=0; attempts=0; window_start=0
@@ -204,8 +214,10 @@ if [ "$attempts" -eq 1 ]; then
     log "runner unhealthy but $jobs active job(s); not restarting mid-build"
   fi
   if [ "$caddy_is_ok" = "0" ]; then
-    log "restarting caddy"
-    docker compose -f "$COMPOSE_FILE" restart caddy >/dev/null 2>&1 || true
+    # Recreate, not restart: a swapped Caddyfile (new bind-mount inode)
+    # only reaches Caddy in a fresh container.
+    log "force-recreating caddy"
+    docker compose -f "$COMPOSE_FILE" up -d --no-build --force-recreate caddy >/dev/null 2>&1 || true
   fi
 elif [ "$attempts" -eq 2 ]; then
   log "force-recreating unhealthy service(s)"

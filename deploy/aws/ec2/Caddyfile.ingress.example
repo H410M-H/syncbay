@@ -59,8 +59,18 @@
 # exact Host -> live app port routing and 404s unknown hosts. Visitor
 # X-Forwarded-* claims are replaced: Caddy appends the real peer, and the
 # daemon trusts only that appended hop.
-:443 {
-	tls {
+#
+# Address must be https:// (the canonical on-demand catch-all), not :443,
+# and tls carries the ACME account email like the runner site: with :443
+# and no email the 2027-01-02 activation validated and health-checked
+# green yet never attempted ACME for tenant SNI (ERR_SSL_PROTOCOL_ERROR,
+# no cert, no ACME log). deploy.sh/watchdog also force-recreate Caddy on
+# every Caddyfile swap — the single-file bind mount keeps the old inode
+# across `compose up -d`/restart, so a swapped file alone never reaches
+# the running process — and verify the RUNNING config (admin API) has
+# on-demand enabled before calling ingress healthy.
+https:// {
+	tls {$RUNNER_TLS:admin@syncbay.app} {
 		on_demand
 	}
 	encode gzip {
