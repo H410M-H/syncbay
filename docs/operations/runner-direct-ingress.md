@@ -65,3 +65,13 @@ geo headers, wake splash, linked-bucket image fallback, CDN caching.
 Per-host Let's Encrypt issuance counts against the 50 certs/registered
 domain/week limit — count ACTIVE platform hostnames before flipping the
 wildcard; a DNS-01 wildcard cert is the scale-out path.
+
+## Auto-heal
+
+Ingress health is covered by the built-in watchdog
+(`deploy/aws/ec2/watchdog.sh`, systemd timer every 60s, installed by
+`deploy.sh`): it validates the live Caddyfile, restores the known-good
+backup/candidate for the configured ingress mode if invalid, restarts
+or recreates the unhealthy service, rolls back the runner image as a
+last rung, and alerts only if the ladder is exhausted. See
+`deploy/aws/ec2/README.md` § Auto-heal watchdog.

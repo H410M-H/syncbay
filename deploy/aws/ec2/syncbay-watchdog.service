@@ -1,0 +1,11 @@
+[Unit]
+Description=Syncbay runner auto-heal watchdog (runner/Caddy/ingress)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@SYNCBAY_DIR@
+ExecStart=/bin/bash @SYNCBAY_DIR@/deploy/aws/ec2/watchdog.sh
+# Heal ladder is bounded inside the script; cap a hung tick.
+TimeoutStartSec=300

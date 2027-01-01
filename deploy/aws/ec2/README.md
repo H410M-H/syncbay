@@ -79,3 +79,29 @@ Elastic IP.
 - Back up the `runner-state` volume / EBS snapshots before host changes;
   customer DBs/volumes live on this single host (no HA — accepted free-tier
   trade-off; ECS-on-EC2 remains the scale-out path in `../runner/README.md`).
+
+## Auto-heal watchdog (built-in, fixes it every time)
+
+`deploy.sh` installs `syncbay-watchdog.timer` (every 60s, also 2 min
+after boot). Each tick (`watchdog.sh`) probes runner health
+(`127.0.0.1:8080/health`) and Caddy HTTPS health, and **heals before
+it alerts**:
+
+1. Skips while a deploy holds the deploy lock — it never fights
+   `deploy.sh`'s own validate/rollback.
+2. After 2 consecutive unhealthy ticks: restores a known-good
+   Caddyfile if the live one is invalid (pre-deploy backup first),
+   restarts only the unhealthy service (never the runner mid-build),
+   then force-recreates, then rolls back the runner image
+   (`syncbay-runner:rollback`) — one rung per tick, max 3 attempts
+   per 30 min, health re-verified after each rung.
+3. **Alerts only if unrecoverable**: one webhook POST to
+   `SYNCBAY_WATCHDOG_ALERT_WEBHOOK` in `/etc/syncbay/runner.env`
+   (optional; journal always via `logger -t syncbay-watchdog`),
+   rate-limited to 1/hour, plus a recovered notice after an alert.
+   Self-healed blips send no alert — the failure/recovered mail pair
+   is replaced by silence when the fix worked.
+
+Check it: `systemctl status syncbay-watchdog.timer`,
+`journalctl -t syncbay-watchdog -n 50`. Tests:
+`bash deploy/aws/ec2/watchdog.test.sh` (stubbed, no Docker/network).
