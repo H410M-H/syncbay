@@ -452,6 +452,47 @@ async function run() {
     console.log("  ✔ exact generated host claims its Domain row; near-miss stays unknown");
   }
 
+  // ─── 9b. Self-heal: duplicate owners / suffixed primary / stale Redis ────
+  console.log("\n[8b] Self-heal duplicate owners, suffixed primary, stale Redis route...");
+  {
+    reset();
+    setEnv({ upstash: false, db: true });
+    dbState.services = [
+      { id: "srv_dead", name: "spotter", port: 10062, isPaused: false, environment: { name: "production" }, deployments: [{ status: "FAILED", assignedPort: null, runnerDriver: "webhook" }] },
+      { id: "srv_live", name: "spotter", port: 10063, isPaused: false, environment: { name: "production" }, deployments: [{ status: "ACTIVE", assignedPort: 10063, runnerDriver: "webhook" }] },
+    ];
+    dbState.domains = [];
+    const healed = await resolveServiceRoute("spotter-production.syncbay.app");
+    assert.strictEqual(healed?.targetPort, 10063, "duplicate owners narrow to the single live service");
+    assert.ok(dbState.domains.some((d) => d.hostname === "spotter-production.syncbay.app" && d.serviceId === "srv_live"));
+  }
+  {
+    reset();
+    setEnv({ upstash: false, db: true });
+    dbState.services = [
+      { id: "srv_sfx", name: "emochipk", port: 10064, isPaused: false, environment: { name: "production" }, deployments: [{ status: "ACTIVE", assignedPort: 10064, runnerDriver: "webhook" }] },
+    ];
+    dbState.domains = [
+      { id: "dom_sfx", hostname: "emochipk-production-abcd.syncbay.app", serviceId: "srv_sfx", isGenerated: true, status: "ACTIVE" },
+    ];
+    const healed = await resolveServiceRoute("emochipk-production.syncbay.app");
+    assert.strictEqual(healed?.targetPort, 10064, "canonical host reclaimed when primary row is suffixed");
+    assert.ok(dbState.domains.some((d) => d.hostname === "emochipk-production.syncbay.app" && d.serviceId === "srv_sfx" && d.status === "ACTIVE"));
+  }
+  {
+    reset();
+    setEnv({ upstash: true, db: true });
+    dbState.services = [];
+    dbState.domains = [];
+    redis.set(
+      key("spotter-production.syncbay.app"),
+      JSON.stringify({ hostname: "spotter-production.syncbay.app", targetPort: 10065, status: "ACTIVE", upstreamUrl: "http://127.0.0.1:10065", updatedAt: 1 })
+    );
+    const stale = await resolveServiceRoute("spotter-production.syncbay.app");
+    assert.strictEqual(stale?.targetPort, 10065, "aged Redis route survives a DB revalidation miss");
+    console.log("  ✔ duplicate-owner, suffixed-primary and stale-Redis reclaims resolve");
+  }
+
   // ─── 10. Live version behind >8 failed retries ───────────────────────────
   console.log("\n[9] ACTIVE version behind 9 FAILED retries still routes...");
   {

@@ -58,3 +58,35 @@ export async function claimDefaultHostname(client: Client, service: ClaimableSer
   }
   throw new Error(`Could not allocate a hostname for service ${service.id}`);
 }
+
+/**
+ * Claims one exact platform hostname for a service as an alias row.
+ *
+ * Used by edge self-heal when the requested host is the service's canonical
+ * generated name but its primary generated row is a suffixed variant (the
+ * canonical name was taken when the service was created and later freed, or
+ * the route only ever lived in the registry). The globally-unique hostname
+ * is the guard: a live holder belonging to another service is never taken.
+ */
+export async function claimExactPlatformHostname(
+  client: Client,
+  serviceId: string,
+  hostname: string
+): Promise<boolean> {
+  const holder = await client.domain.findUnique({
+    where: { hostname },
+    select: { id: true, serviceId: true, service: { select: { deletedAt: true } } },
+  });
+  const claim = { serviceId, isGenerated: false, status: "ACTIVE", verifiedAt: new Date() };
+  if (holder) {
+    if (holder.serviceId !== serviceId && !holder.service?.deletedAt) return false;
+    await client.domain.update({ where: { id: holder.id }, data: claim });
+    return true;
+  }
+  try {
+    await client.domain.create({ data: { ...claim, hostname } });
+    return true;
+  } catch {
+    return false;
+  }
+}

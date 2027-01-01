@@ -18,7 +18,7 @@
 import { db } from "@/lib/db";
 import type { ServiceRouteEntry } from "@/lib/edge/service-registry";
 import { parseReplicaPorts, replicaUpstreams } from "@/lib/replicas";
-import { claimDefaultHostname } from "@/lib/domains/claim";
+import { claimDefaultHostname, claimExactPlatformHostname } from "@/lib/domains/claim";
 import { generateDefaultSubdomain } from "@/lib/domains/service-hosts";
 
 interface ResolveOptions {
@@ -92,8 +92,9 @@ export async function resolveServiceRouteFromDb(
   //    in-memory/Redis registry and vanished on restart. If exactly one
   //    non-deleted service's generated hostname equals this platform host
   //    exactly, claim the row now (persisting the registry in Postgres) and
-  //    resolve through it. Exact equality + uniqueness only: never prefix,
-  //    never newest-first, ambiguity stays a 404.
+  //    resolve through it. Exact equality only: never prefix, never
+  //    newest-first. Duplicate owners narrow to the single live one; a
+  //    suffixed primary row reclaims the canonical host as an alias.
   if (!service && !options.exactHostname && typeof (db as any).service?.findMany === "function") {
     const host = subdomain.includes(".") ? subdomain : `${subdomain}.syncbay.app`;
     if (host.endsWith(".syncbay.app")) {
@@ -107,13 +108,28 @@ export async function resolveServiceRouteFromDb(
       const owners = (candidates || []).filter(
         (s: any) => generateDefaultSubdomain(s.name || "web", s.environment?.name || "production") === host
       );
-      if (owners.length === 1) {
+      // Duplicate name+env services (retried creates) must not make the live
+      // one unresolvable: narrow to the owner that is actually deployed.
+      // Still ambiguous (two live owners) stays a 404.
+      const liveOwners = owners.filter((s: any) =>
+        (s.deployments || []).some((d: any) => d.status === "ACTIVE" && d.assignedPort)
+      );
+      const owner = owners.length === 1 ? owners[0] : liveOwners.length === 1 ? liveOwners[0] : null;
+      if (owner) {
         const claimed = await claimDefaultHostname(db, {
-          id: owners[0].id,
-          name: owners[0].name,
-          environment: { name: owners[0].environment?.name },
+          id: owner.id,
+          name: owner.name,
+          environment: { name: owner.environment?.name },
         }).catch(() => null);
-        if (claimed === host) service = owners[0];
+        if (claimed === host) {
+          service = owner;
+        } else if (claimed && (await claimExactPlatformHostname(db, owner.id, host).catch(() => false))) {
+          // Primary generated row is a suffixed variant, so claimDefault
+          // returned that instead of the canonical host being requested.
+          // The canonical host is unheld (step 1 found no live row), so
+          // reclaim it as an alias for this exact owner.
+          service = owner;
+        }
       }
     }
   }
