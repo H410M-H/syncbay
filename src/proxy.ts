@@ -436,6 +436,63 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
           );
         }
 
+        // Tenant public static files outside /_next/static and /api/images
+        // (public/ images, icons, fonts, unhashed css/js, /_next/image
+        // optimizer): tenant apps commonly serve these max-age=0, so every
+        // view re-fetched through Vercel (e.g. a 668 KB hero image, CDN
+        // MISS each time). Fetch through like the image proxy so the long
+        // shared-cache header is only applied to a verified 200 with no
+        // Set-Cookie — never to a login redirect, error, or personalised
+        // response. Range/media requests keep the plain rewrite below.
+        const staticExt = (target.pathname.split(".").pop() || "").toLowerCase();
+        const isStaticAsset =
+          target.pathname === "/_next/image" ||
+          ["png", "jpg", "jpeg", "webp", "avif", "gif", "svg", "ico", "woff", "woff2", "ttf", "otf", "css", "js", "mjs"].includes(staticExt);
+        if (
+          isStaticAsset &&
+          (req.method === "GET" || req.method === "HEAD") &&
+          !req.headers.get("range") &&
+          !req.headers.get("authorization") &&
+          !target.pathname.startsWith("/api/") &&
+          !target.pathname.startsWith("/backend/")
+        ) {
+          try {
+            const upstreamResponse = await fetch(target.toString(), { // codeql[js/request-forgery]
+              method: req.method,
+              headers: requestHeaders,
+              redirect: "manual",
+            });
+            const headers = new Headers(upstreamResponse.headers);
+            if (headers.has("content-encoding")) headers.delete("content-length");
+            headers.delete("content-encoding");
+            headers.delete("transfer-encoding");
+            headers.delete("connection");
+            headers.set("x-syncbay-edge", "tenant-static");
+            if (upstreamResponse.status === 200 && !headers.has("set-cookie") && !req.headers.get("cookie")) {
+              const codeAsset = ["css", "js", "mjs"].includes(staticExt);
+              headers.set(
+                "Cache-Control",
+                codeAsset
+                  ? "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
+                  : "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400"
+              );
+              headers.set(
+                "CDN-Cache-Control",
+                codeAsset
+                  ? "public, s-maxage=3600, stale-while-revalidate=86400"
+                  : "public, s-maxage=604800, stale-while-revalidate=86400"
+              );
+            }
+            return new NextResponse(req.method === "HEAD" ? null : upstreamResponse.body, {
+              status: upstreamResponse.status,
+              headers,
+            });
+          } catch {
+            // Unreachable upstream: fall through to the rewrite, which
+            // surfaces the platform's normal gateway error.
+          }
+        }
+
         const rewritten = NextResponse.rewrite(target, {
           request: {
             headers: requestHeaders,

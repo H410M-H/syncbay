@@ -43,15 +43,19 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  return NextResponse.json({
-    status: "ok",
-    client: {
-      ip: clientIp,
-      country,
-      city,
-      coordinates: coords,
+  // Contains the client IP: never shared-cache this response.
+  return NextResponse.json(
+    {
+      status: "ok",
+      client: {
+        ip: clientIp,
+        country,
+        city,
+        coordinates: coords,
+      },
+      routing: decision,
+      regions: allRegions,
     },
-    routing: decision,
-    regions: allRegions,
-  });
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }

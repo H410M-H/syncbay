@@ -8,6 +8,8 @@ export async function GET() {
     headers: {
       "Content-Type": "application/json",
       "Access-Control-Allow-Origin": "*",
+      "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400",
+      "CDN-Cache-Control": "public, s-maxage=86400, stale-while-revalidate=86400",
     },
   });
 }

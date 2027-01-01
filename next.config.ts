@@ -119,7 +119,7 @@ const nextConfig: NextConfig = {
         // origin (Vercel Fast Origin Transfer). Cache a day in browsers,
         // a week at the CDN with stale-while-revalidate; a logo change
         // propagates within the SWR window or via a renamed file.
-        source: "/:file(brand-.*|og-image\\.png|syncbay-avatar\\.png|apple-touch-icon\\.png|android-chrome-.*|favicon.*|site\\.webmanifest)",
+        source: "/:file(brand-.*|og-image\\.png|syncbay-avatar\\.png|apple-touch-icon\\.png|android-chrome-.*|favicon.*|site\\.webmanifest|button\\.svg|robots\\.txt|sitemap\\.xml)",
         has: [
           {
             type: "host",

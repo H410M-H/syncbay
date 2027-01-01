@@ -11,6 +11,9 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const status = await getPublicStatus();
   return NextResponse.json(status, {
-    headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" },
+    headers: {
+      "Cache-Control": "public, max-age=30, s-maxage=30, stale-while-revalidate=60",
+      "CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+    },
   });
 }
