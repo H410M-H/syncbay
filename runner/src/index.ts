@@ -21,6 +21,21 @@ import { NonceCache, verifyAndConsumeAny, verifyCanonicalSignatureAny } from "./
 import { JobPullConsumer } from "./job-consumer.ts";
 import { PROXY_AUTH_HEADER, parseTargetPort, resolveProxyAuthMode, verifyProxyAuthAny, type ProxyAuthMode } from "./proxy-auth.ts";
 import {
+  DIRECT_INGRESS_STRIP_HEADERS,
+  HostIngressTable,
+  IngressRateLimiter,
+  directIngressClientIp,
+  isPlatformOnlyPath,
+  isTenantIngressHost,
+  normalizeIngressHost,
+  parseIngressSnapshot,
+  resolveHostIngressMode,
+  resolveIngressRatePerMinute,
+  tenantUpstreamPathname,
+  tlsAskAllowed,
+  type HostIngressMode,
+} from "./host-ingress.ts";
+import {
   resolveRunnerSecrets,
   secretFingerprint,
   verifyRunnerSecretHeaders,
@@ -83,6 +98,10 @@ export interface DaemonConfig {
   traffic?: TrafficStats;
   /** `x-syncbay-proxy-auth` check for proxied traffic; defaults to `RUNNER_PROXY_AUTH` (required). */
   proxyAuth?: ProxyAuthMode;
+  /** Direct Host-based tenant ingress; defaults to `RUNNER_HOST_INGRESS` (off). */
+  hostIngress?: HostIngressMode;
+  /** Direct-ingress per-(host, IP) request budget; defaults to `RUNNER_INGRESS_RATE_PER_MIN` (1200). */
+  ingressRatePerMinute?: number;
 }
 
 export interface JobState {
@@ -326,6 +345,10 @@ export class RunnerDaemon {
   private readonly nonces = new NonceCache();
   /** Tunnel ingress: hostname → { port, jobId, containerId }. */
   private ingressRoutes: Map<string, { port: number; jobId: string; containerId?: string }> = new Map();
+  /** Direct host ingress (runner/src/host-ingress.ts): mode, route table, rate floor. */
+  public readonly hostIngress: HostIngressMode;
+  private hostTable = new HostIngressTable();
+  private readonly ingressRateLimiter: IngressRateLimiter;
 
   constructor(config: DaemonConfig = {}) {
     this.port = config.port ?? parseInt(process.env.RUNNER_PORT || "8080", 10);
@@ -340,6 +363,9 @@ export class RunnerDaemon {
     this.services = config.services || new RunnerServices({ portManager: this.portManager });
     this.traffic = config.traffic || getDefaultTrafficStats();
     this.proxyAuth = config.proxyAuth || resolveProxyAuthMode();
+    this.hostIngress = config.hostIngress || resolveHostIngressMode();
+    this.ingressRateLimiter = new IngressRateLimiter(config.ingressRatePerMinute ?? resolveIngressRatePerMinute());
+    this.loadPersistedIngressTable();
     this.tunnelDriver = config.tunnelDriver || createTunnelDriver(config.tunnelConfig || {
       ingressUrl: `http://${this.host === "0.0.0.0" ? "127.0.0.1" : this.host}:${this.port}`,
     });
@@ -601,10 +627,35 @@ export class RunnerDaemon {
     // reaches the app, not the daemon. It must be signed for that port and target a live app.
     // This includes OPTIONS: a customer's CORS preflight belongs to their app, and answering
     // it here (the old behaviour) broke cross-origin calls to deployed services.
+    const requestHost = normalizeIngressHost(req.headers.host);
+    // Direct host ingress wins over visitor-supplied x-target-port/__sb_port:
+    // tenant DNS points at this host's Caddy, which forwards with the visitor
+    // Host intact, and routing is by exact Host only (spoofed port selectors
+    // are stripped in proxyRequest). The signed-port path below is for the
+    // control plane, whose Host is the runner domain, never a tenant host.
+    // Tenant-host requests must NEVER fall through to the daemon API
+    // (/health would leak host state, /api/* is control-plane only).
+    if (this.hostIngress === "on" && isTenantIngressHost(requestHost)) {
+      return this.handleDirectIngress(req, res, requestHost, pathname);
+    }
+
     const rawTarget = req.headers["x-target-port"] ?? url.searchParams.get("__sb_port") ?? undefined;
     if (rawTarget !== undefined) {
       return this.handleProxiedRequest(req, res, rawTarget);
     }
+
+    // Caddy on-demand TLS ask: loopback Host only (Caddy calls
+    // http://127.0.0.1:8080/internal/tls-ask?domain=…); a visitor reaching
+    // this path through Caddy carries a tenant Host and gets the tenant
+    // branch below, never the ask answer.
+    if (pathname === "/internal/tls-ask" && method === "GET" && (requestHost === "127.0.0.1" || requestHost === "localhost" || requestHost === "[::1]")) {
+      const domain = normalizeIngressHost(url.searchParams.get("domain") || undefined);
+      const allowed = this.hostIngress === "on" && tlsAskAllowed(domain, this.hostTable);
+      res.writeHead(allowed ? 200 : 403, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ domain, allowed }));
+      return;
+    }
+
 
     if (method === "OPTIONS") {
       res.writeHead(204);
@@ -650,6 +701,11 @@ export class RunnerDaemon {
           tunnel: {
             driver: this.tunnelDriver.driverType,
             status: this.tunnelDriver.getStatus(),
+          },
+          ingress: {
+            mode: this.hostIngress,
+            routes: this.hostTable.size,
+            snapshotVersion: this.hostTable.snapshotVersion,
           },
         })
       );
@@ -706,6 +762,34 @@ export class RunnerDaemon {
 
     // Traffic counters: POST /api/traffic/drain (runner/src/traffic.ts)
     if (handleTrafficRequest(req, res, pathname, body, this.traffic, (p, s, t) => this.verifySignedRequest(method, pathname, p, s, t, req.headers["x-syncbay-nonce"] as string | undefined), this.trafficIdentity)) return;
+
+    // POST /api/ingress/routes: control-plane signed full-table snapshot for
+    // direct host ingress (runner/src/host-ingress.ts). Same canonical HMAC +
+    // single-use nonce as every daemon route; stale versions are rejected.
+    if (pathname === "/api/ingress/routes" && method === "POST") {
+      if (!this.verifySignedPost(req, pathname, body)) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Unauthorized: Invalid HMAC signature" }));
+        return;
+      }
+      let parsed: unknown = null;
+      try { parsed = JSON.parse(body); } catch { /* handled below */ }
+      const snapshot = parseIngressSnapshot(parsed);
+      if (!snapshot) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Invalid ingress snapshot" }));
+        return;
+      }
+      if (!this.hostTable.applySnapshot(snapshot)) {
+        res.writeHead(409, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Stale ingress snapshot", snapshotVersion: this.hostTable.snapshotVersion }));
+        return;
+      }
+      this.persistIngressTable();
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ ok: true, routes: this.hostTable.size, snapshotVersion: snapshot.version }));
+      return;
+    }
 
     // POST /api/builds: Dispatch new build
     if (pathname === "/api/builds" && method === "POST") {
@@ -822,9 +906,26 @@ export class RunnerDaemon {
     return this.proxyRequest(req, res, port, await this.readBody(req, MAX_PROXY_BODY_BYTES));
   }
 
-  private proxyRequest(req: http.IncomingMessage, res: http.ServerResponse, targetPort: number, body: string): void {
+  private proxyRequest(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    targetPort: number,
+    body: string,
+    direct?: { host: string; clientIp: string; pathname: string }
+  ): void {
     const method = (req.method || "GET").toUpperCase();
     const headers = stripHopByHopHeaders(req.headers);
+    if (direct) {
+      // Visitor-supplied routing/forwarding claims never reach the app;
+      // forwarding identity is re-derived at this hop (Caddy is the only
+      // client of this loopback port, so its appended XFF hop is the peer).
+      for (const name of DIRECT_INGRESS_STRIP_HEADERS) delete headers[name];
+      headers["x-forwarded-host"] = direct.host;
+      headers["x-forwarded-proto"] = "https";
+      headers["x-forwarded-for"] = direct.clientIp;
+      headers["x-real-ip"] = direct.clientIp;
+      headers["x-pathname"] = direct.pathname;
+    }
     // Pin upstream content negotiation to gzip/identity (see
     // normalizeAcceptEncoding): br/zstd bodies are dropped by the Vercel
     // rewrite hop in front of this runner.
@@ -913,7 +1014,9 @@ export class RunnerDaemon {
           // Never forward ?__sb_port/__sb_host: the app must see only the
           // public URL, or its redirects (Next RSC canonicalisation) leak
           // the internal port back to the browser. See stripInternalProxyParams.
-          path: stripInternalProxyParams(req.url || "/"),
+          path: stripInternalProxyParams(
+            direct ? `${tenantUpstreamPathname(direct.pathname)}${new URL(req.url || "/", "http://ingress").search}` : req.url || "/"
+          ),
           method,
           headers,
           agent: proxyAgent,
@@ -1457,7 +1560,15 @@ export class RunnerDaemon {
           changed = true;
         }
       }
-      if (changed) await this.syncTunnelIngress();
+      if (changed) {
+        for (const [host, r] of this.ingressRoutes) {
+          if (r.containerId === result.containerId) {
+            this.hostTable.setLocal({ hostname: host, port: r.port, status: "ACTIVE" });
+          }
+        }
+        this.persistIngressTable();
+        await this.syncTunnelIngress();
+      }
     }
     return result;
   }
@@ -1520,7 +1631,9 @@ export class RunnerDaemon {
     job.hostnames = hosts;
     for (const h of hosts) {
       this.ingressRoutes.set(h.toLowerCase(), { port, jobId: job.jobId, containerId: job.containerId });
+      this.hostTable.setLocal({ hostname: h.toLowerCase(), port, status: "ACTIVE", ...(job.serviceId ? { serviceId: job.serviceId } : {}) });
     }
+    this.persistIngressTable();
     // Persist hostnames with the job so a daemon restart/resize can rebuild
     // the ingress + edge registry without a redeploy.
     this.saveJobToDisk(job.jobId, job);
@@ -1530,11 +1643,17 @@ export class RunnerDaemon {
   /** Post-stop hook: drops every ingress rule that pointed at the stopped container/job. */
   private async removeTunnelIngress(containerId: string): Promise<void> {
     let removed = false;
+    const removedHosts = new Set<string>();
     for (const [host, r] of this.ingressRoutes) {
       if (r.containerId === containerId || r.jobId === containerId) {
         this.ingressRoutes.delete(host);
+        removedHosts.add(host);
         removed = true;
       }
+    }
+    if (removedHosts.size > 0) {
+      this.hostTable.removeWhere((route) => removedHosts.has(route.hostname));
+      this.persistIngressTable();
     }
     if (removed) await this.syncTunnelIngress();
   }
@@ -1567,8 +1686,10 @@ export class RunnerDaemon {
         for (const host of job.hostnames) {
           if (isValidIngressHostname(host)) {
             this.ingressRoutes.set(host.toLowerCase(), { port: job.assignedPort, jobId: job.jobId, containerId: job.containerId });
+            this.hostTable.setLocal({ hostname: host.toLowerCase(), port: job.assignedPort, status: "ACTIVE", ...(job.serviceId ? { serviceId: job.serviceId } : {}) });
           }
         }
+        this.persistIngressTable();
         await this.registerEdgeRoute({ domains: job.hostnames }, job.assignedPort, () => undefined).catch(() => undefined);
         restored++;
       }
@@ -1577,6 +1698,115 @@ export class RunnerDaemon {
       console.log(`[runner-daemon] Restored ingress/edge routes for ${restored} persisted job(s)`);
       await this.syncTunnelIngress();
     }
+  }
+
+  /** Direct-ingress route table snapshot (ops/tests). */
+  public getHostIngressRoutes() {
+    return this.hostTable.list();
+  }
+
+  private ingressTablePath(): string | null {
+    const stateDir = (process.env.RUNNER_STATE_DIR || "").trim();
+    return stateDir ? path.join(stateDir, "ingress-routes.json") : null;
+  }
+
+  /** Reloads the persisted table so tenant sites survive daemon restart and control-plane outages. */
+  private loadPersistedIngressTable(): void {
+    const file = this.ingressTablePath();
+    if (!file) return;
+    try {
+      const table = HostIngressTable.fromJSON(JSON.parse(fs.readFileSync(file, "utf8")));
+      if (table) this.hostTable = table;
+    } catch {
+      /* first boot / unreadable state: local deploy routes rebuild the table */
+    }
+  }
+
+  private persistIngressTable(): void {
+    const file = this.ingressTablePath();
+    if (!file) return;
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(this.hostTable.toJSON()), "utf8");
+      fs.renameSync(tmp, file);
+    } catch (err: any) {
+      console.warn(`[runner-daemon] ingress table persist failed: ${err?.message || err}`);
+    }
+  }
+
+  /**
+   * Tenant traffic that arrived directly at this host's Caddy (no Vercel hop,
+   * no signed x-target-port): exact Host → table → live app port. Unknown
+   * host 404, non-ACTIVE 503, platform-only paths 503 (control plane owns
+   * them), per-(host, IP) rate floor 429. Signed-port requests never reach
+   * here, so this cannot be used to reach an arbitrary port.
+   */
+  private async handleDirectIngress(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    host: string,
+    pathname: string
+  ): Promise<void> {
+    // Tenant responses carry the app's own CORS policy, not the daemon API's.
+    res.removeHeader("Access-Control-Allow-Origin");
+    res.removeHeader("Access-Control-Allow-Methods");
+    res.removeHeader("Access-Control-Allow-Headers");
+    const wantsHtml = String(req.headers["accept"] || "").includes("text/html");
+    const deny = (status: number, error: string, message: string) => {
+      req.resume();
+      if (wantsHtml) {
+        res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "x-syncbay-ingress": error });
+        res.end(
+          `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+            `<title>${status} · Syncbay</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#0b0d12;color:#e6e8ee}` +
+            `main{max-width:32rem;padding:2rem;text-align:center}p{color:#9aa3b2;line-height:1.5}</style></head>` +
+            `<body><main><h1>${status}</h1><p>${message}</p></main></body></html>`
+        );
+      } else {
+        res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", "x-syncbay-ingress": error });
+        res.end(JSON.stringify({ error, message, host }));
+      }
+    };
+
+    if (isPlatformOnlyPath(pathname)) {
+      return deny(503, "platform_path", "This path is served by the Syncbay control plane, which is temporarily unavailable.");
+    }
+    let route = this.hostTable.get(host);
+    if (!route) {
+      await this.adoption;
+      route = this.hostTable.get(host);
+    }
+    if (!route) return deny(404, "unknown_host", `No Syncbay service is deployed at ${host}.`);
+    if (route.status !== "ACTIVE") {
+      return deny(503, "service_unavailable", `The service at ${host} is currently ${route.status.toLowerCase()}.`);
+    }
+    const clientIp = directIngressClientIp(req.headers["x-forwarded-for"], req.socket.remoteAddress);
+    if (!this.ingressRateLimiter.allow(`${host}|${clientIp}`)) {
+      req.resume();
+      res.writeHead(429, { "Content-Type": "application/json", "Cache-Control": "no-store", "Retry-After": "60", "x-syncbay-ingress": "rate_limited" });
+      res.end(JSON.stringify({ error: "rate_limited", message: "Too many requests", host }));
+      return;
+    }
+    // Replica pick mirrors the edge: deterministic host+path hash keeps a
+    // client's page and its /api/* calls on one replica.
+    const ports = (route.ports?.length ? route.ports : [route.port]).filter((port) => this.isLiveAppPort(port));
+    if (ports.length === 0) {
+      await this.adoption;
+    }
+    const livePorts = (route.ports?.length ? route.ports : [route.port]).filter((port) => this.isLiveAppPort(port));
+    if (livePorts.length === 0) {
+      return deny(503, "upstream_unavailable", `The service at ${host} is restarting. Try again shortly.`);
+    }
+    let hash = 0;
+    const key = `${host}${pathname}`;
+    for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+    const targetPort = livePorts[hash % livePorts.length];
+    return this.proxyRequest(req, res, targetPort, await this.readBody(req, MAX_PROXY_BODY_BYTES), {
+      host,
+      clientIp,
+      pathname,
+    });
   }
 
   public getIngressRoutes(): Array<{ hostname: string; port: number }> {
