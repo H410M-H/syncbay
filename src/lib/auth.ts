@@ -9,7 +9,7 @@ import { db } from "@/lib/db";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { serverEnv } from "@/lib/env";
-import { encryptAccountTokenFields, encryptNullableToken } from "@/lib/crypto/account-tokens";
+import { encryptNullableToken, prepareAccountForLink } from "@/lib/crypto/account-tokens";
 
 /** https://syncbay.app or any https://*.syncbay.app origin. */
 function isTrustedRedirect(url: URL): boolean {
@@ -26,8 +26,27 @@ export const authOptions: NextAuthOptions = {
   // adapter would otherwise write access/refresh/id tokens in plaintext.
   adapter: {
     ...prismaAdapter,
+    // prepareAccountForLink never throws: a missing/malformed
+    // VAR_ENCRYPTION_KEY nulls token fields instead of failing sign-in
+    // with "Authentication error: Callback" (and never stores plaintext).
     linkAccount: async (account: AdapterAccount) =>
-      prismaAdapter.linkAccount!(encryptAccountTokenFields(account)),
+      prismaAdapter.linkAccount!(
+        prepareAccountForLink(account, (error) =>
+          console.error("[auth] OAuth token encryption failed; linking account without stored tokens:", error)
+        ) as AdapterAccount
+      ),
+  },
+  // Surface callback failures with their NextAuth error code in server logs
+  // (Vercel runtime logs / Sentry request-error capture) instead of only
+  // showing the user a bare "Authentication error: Callback".
+  logger: {
+    error(code, metadata) {
+      console.error(`[auth][${code}]`, metadata);
+    },
+    warn(code) {
+      console.warn(`[auth][${code}]`);
+    },
+    debug() {},
   },
   session: {
     strategy: "jwt",
@@ -200,26 +219,36 @@ export const authOptions: NextAuthOptions = {
       // OAuth user/account row. In that phase, a lookup by provider+account ID can
       // legitimately be empty, so we should allow the login to continue and let the
       // adapter complete the persistence flow.
-      const persistedUser =
-        (account?.provider && account.providerAccountId
-          ? (
-              await db.account.findUnique({
-                where: {
-                  provider_providerAccountId: {
-                    provider: account.provider,
-                    providerAccountId: account.providerAccountId,
+      // A transient DB failure here must not fail the whole OAuth callback:
+      // the adapter persists user/account and the jwt callback re-upserts
+      // tokens, so log and continue with persistedUser = null (the OAuth
+      // branch below allows sign-in). Suspended/workspace checks only run
+      // when the lookup actually succeeded.
+      let persistedUser: Awaited<ReturnType<typeof db.user.findUnique>> = null;
+      try {
+        persistedUser =
+          (account?.provider && account.providerAccountId
+            ? (
+                await db.account.findUnique({
+                  where: {
+                    provider_providerAccountId: {
+                      provider: account.provider,
+                      providerAccountId: account.providerAccountId,
+                    },
                   },
-                },
-                include: { user: true },
-              })
-            )?.user ?? null
-          : null) ??
-        (user.id
-          ? await db.user.findUnique({ where: { id: user.id } })
-          : null) ??
-        (user.email
-          ? await db.user.findUnique({ where: { email: user.email } })
-          : null);
+                  include: { user: true },
+                })
+              )?.user ?? null
+            : null) ??
+          (user.id
+            ? await db.user.findUnique({ where: { id: user.id } })
+            : null) ??
+          (user.email
+            ? await db.user.findUnique({ where: { email: user.email } })
+            : null);
+      } catch (error) {
+        console.error("[auth] signIn persisted-user lookup failed; continuing OAuth sign-in:", error);
+      }
 
       if (!persistedUser) {
         const hasOAuthIdentity = Boolean(

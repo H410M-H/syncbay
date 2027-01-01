@@ -10,6 +10,7 @@ import {
   encryptAccountTokenFields,
   encryptNullableToken,
   evaluateStoredToken,
+  prepareAccountForLink,
 } from "../src/lib/crypto/account-tokens";
 import { encrypt, isEncrypted } from "../src/lib/crypto/env-encryption";
 import { planAccountTokenBackfill } from "../scripts/encrypt-existing-vars";
@@ -71,7 +72,7 @@ assert.ok(!JSON.stringify(plan).includes("gho_a"));
 
 // Source guards: all write paths encrypt, readers decrypt.
 const auth = readFileSync("src/lib/auth.ts", "utf8");
-assert.ok(auth.includes("linkAccount") && auth.includes("encryptAccountTokenFields(account)"));
+assert.ok(auth.includes("linkAccount") && auth.includes("prepareAccountForLink(account"));
 assert.ok(!auth.includes("access_token: account.access_token"));
 assert.ok(!auth.includes("refresh_token: account.refresh_token"));
 // Refresh token preserved when provider omits it on re-sign-in.
@@ -83,5 +84,23 @@ const router = readFileSync("src/server/routers/github.ts", "utf8");
 assert.ok(router.includes("encryptNullableToken(cleanToken)"));
 assert.ok(!router.includes("access_token: cleanToken"));
 assert.ok(!router.includes("Bearer ${account.access_token}"));
+
+// Callback resilience: encryption failure (production, malformed key) must
+// null token fields, never throw, never keep plaintext.
+process.env.NODE_ENV = "production";
+process.env.VAR_ENCRYPTION_KEY = "not-hex";
+let reported: unknown = null;
+const linked = prepareAccountForLink(
+  { access_token: "gho_plain", refresh_token: "r", id_token: undefined, provider: "github" },
+  (e) => { reported = e; }
+);
+assert.equal(linked.access_token, null);
+assert.equal(linked.refresh_token, null);
+assert.equal(linked.id_token, undefined);
+assert.ok(reported instanceof Error);
+process.env.NODE_ENV = "test";
+process.env.VAR_ENCRYPTION_KEY = "b".repeat(64);
+const linkedOk = prepareAccountForLink({ access_token: "gho_plain", provider: "github" });
+assert.ok(linkedOk.access_token && isEncrypted(linkedOk.access_token));
 
 console.log("verify-oauth-token-encryption: all assertions passed");
