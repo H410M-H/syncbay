@@ -19,12 +19,16 @@ OWNER/ADMIN only (enforced server-side).
 - `public/`
 
 No secrets in the artifact; runtime env is injected by Syncbay at launch.
-The artifact is deleted from R2 after a successful (ACTIVE) deploy, so
-every deploy needs a fresh upload.
+The artifact is **retained** after a successful (ACTIVE) deploy as the
+last-known-good build, so redeploy/rollback works without a fresh upload.
+A new upload supersedes it; superseded artifacts are garbage-collected
+separately, never deleted inline during deploy.
 
 ## API (tRPC, authenticated session)
 
-There is no public REST endpoint; the UI uses two tRPC mutations:
+CLI/CI: `syncbay deploy --tarball app.tar.gz --service <id> --commit <sha>`
+(FULL_ACCESS token) uses `POST /api/v1/services/<id>/tarball-upload`.
+The UI uses two tRPC mutations:
 
 1. `data.createTarballUpload` — input
    `{ serviceId, sizeBytes, checksumSha256, commitSha, nodeMajor, arch }`.

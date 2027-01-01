@@ -1,6 +1,6 @@
 {
   "name": "syncbay",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "private": true,
   "engines": {
     "node": "22.x"
@@ -87,7 +87,8 @@
     "test:prebuilt-tarball": "node node_modules/tsx/dist/cli.mjs tests/verify-prebuilt-tarball.ts",
     "test:r2-upload": "node node_modules/tsx/dist/cli.mjs tests/verify-r2-browser-upload.ts",
     "test:load-balancing": "node node_modules/tsx/dist/cli.mjs tests/verify-load-balancing.ts",
-    "test:replicas": "node node_modules/tsx/dist/cli.mjs tests/verify-replicas-queue-monitoring.ts"
+    "test:replicas": "node node_modules/tsx/dist/cli.mjs tests/verify-replicas-queue-monitoring.ts",
+    "test:cli": "node node_modules/tsx/dist/cli.mjs tests/verify-cli.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"
