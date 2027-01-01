@@ -106,7 +106,11 @@ rollback_caddyfile() {
   else
     git checkout -- "$CADDYFILE" || true
   fi
-  docker compose -f "$COMPOSE_FILE" up -d --no-build caddy || true
+  # Force-recreate, not plain up/restart: Caddyfile is a single-file bind
+  # mount and install/rollback replace it via mv (new inode), so the old
+  # container keeps serving the previous file (2027-01-02: ingress file
+  # on disk, runner-only config running, no on-demand ACME at all).
+  docker compose -f "$COMPOSE_FILE" up -d --no-build --force-recreate caddy || true
 }
 
 wait_runner_healthy() {
@@ -122,13 +126,22 @@ wait_runner_healthy() {
 
 # Caddy is healthy when it serves the runner domain over HTTPS on
 # loopback (cert may be the existing one; -k because SNI is local).
+# When ingress is on, the RUNNING config must also show on-demand TLS:
+# runner-domain health alone passed on 2027-01-02 while the running
+# process still held the pre-ingress file (single-file bind-mount inode)
+# and tenant SNI got ERR_SSL_PROTOCOL_ERROR with no ACME attempt.
+caddy_ingress_loaded() {
+  [ "$(env_value RUNNER_HOST_INGRESS)" = "on" ] || return 0
+  curl -fsS --max-time 5 http://127.0.0.1:2019/config/ 2>/dev/null \
+    | grep -q '"on_demand":true'
+}
 wait_caddy_healthy() {
   local domain i
   domain="$(env_value RUNNER_DOMAIN)"
   [ -n "$domain" ] || domain=runner.syncbay.app
   for i in $(seq 1 15); do
     if curl -fsSk --max-time 5 --resolve "$domain:443:127.0.0.1" \
-        "https://$domain/health" >/dev/null 2>&1; then
+        "https://$domain/health" >/dev/null 2>&1 && caddy_ingress_loaded; then
       return 0
     fi
     sleep 2
@@ -189,6 +202,10 @@ sed -i '/^RUNNER_BUILDX_CACHE=false$/d' "$ENV_FILE" || true
 docker compose -f "$COMPOSE_FILE" build runner
 check_active_jobs
 docker compose -f "$COMPOSE_FILE" up -d --no-build
+# Always recreate Caddy after a possible Caddyfile swap: compose sees no
+# service-config change when only the bind-mounted file changed (new
+# inode via mv), so plain `up -d` leaves the old config running.
+docker compose -f "$COMPOSE_FILE" up -d --no-build --force-recreate caddy
 
 if wait_runner_healthy && wait_caddy_healthy; then
   curl -fsS http://127.0.0.1:8080/health && echo

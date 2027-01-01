@@ -44,6 +44,17 @@ The live `Caddyfile` is managed state. Every deploy:
 
 No manual `cp Caddyfile.ingress.example Caddyfile`, no hand restore.
 
+Caddy is **force-recreated** on every swap/rollback/restore, and health
+requires the running config (admin API `127.0.0.1:2019/config/`) to show
+`"on_demand":true` when ingress is on. The Caddyfile is a single-file
+bind mount; swapping it via `mv` creates a new inode the old container
+never sees, so plain `compose up -d`/restart left the pre-ingress
+runner-only config running on 2027-01-02: file validated, runner health
+green, ask endpoint allowed, DNS live — yet tenant SNI got
+`ERR_SSL_PROTOCOL_ERROR` with no ACME attempt or cert. The catch-all
+address is the canonical `https://` with the ACME email on its `tls`
+directive, not bare `:443`.
+
 ## Enable (operator, approved steps only)
 
 1. Runner env: `RUNNER_HOST_INGRESS=on` (default off), deploy via SSM
