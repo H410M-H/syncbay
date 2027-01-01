@@ -164,7 +164,7 @@ function passThrough(req: NextRequest) {
   });
 }
 
-export async function proxy(req: NextRequest, event?: NextFetchEvent) {
+async function proxyInner(req: NextRequest, event?: NextFetchEvent) {
   // x-forwarded-host is visitor-spoofable unless a trusted ingress sets it.
   // On Vercel (and behind a direct ALB) the Host header is authoritative, so
   // ignore the forwarded value there even if INGRESS_PROVIDER was copied over.
@@ -626,4 +626,15 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
   // A cached splash would keep answering after the service turns ACTIVE.
   splash.headers.set("Cache-Control", "no-store");
   return splash;
+}
+
+/** Tenant/preview hosts (*.syncbay.app) must never be indexed (GSC duplicate/
+ * canonical noise); claimed custom domains stay indexable. */
+export async function proxy(req: NextRequest, event?: NextFetchEvent) {
+  const res = await proxyInner(req, event);
+  const host = extractHost(req.headers.get("host") || "");
+  if (host.endsWith(".syncbay.app") && !CONTROL_PLANE_HOSTS.has(host)) {
+    res.headers.set("X-Robots-Tag", "noindex, nofollow");
+  }
+  return res;
 }

@@ -6,7 +6,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     process.env.NEXT_PUBLIC_APP_URL && !process.env.NEXT_PUBLIC_APP_URL.includes("localhost")
       ? process.env.NEXT_PUBLIC_APP_URL
       : "https://www.syncbay.app";
-  const lastModified = new Date();
+  const lastModified = new Date("2027-01-02");
 
   return [
     {
@@ -82,12 +82,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.5,
     },
     {
-      url: `${baseUrl}/auth/signin`,
-      lastModified,
-      changeFrequency: "weekly",
-      priority: 0.8,
-    },
-    {
       url: `${baseUrl}/terms`,
       lastModified,
       changeFrequency: "monthly",
@@ -110,12 +104,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified,
       changeFrequency: "monthly",
       priority: 0.6,
-    },
-    {
-      url: `${baseUrl}/api/v1/openapi.json`,
-      lastModified,
-      changeFrequency: "weekly",
-      priority: 0.7,
     },
   ];
 }

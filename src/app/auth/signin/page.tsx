@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Sign In",
   description: "Sign in to Syncbay with GitHub, Google or email to manage your services, deployments, managed databases and web shell.",
+  robots: { index: false, follow: true },
   alternates: {
     canonical: "https://www.syncbay.app/auth/signin",
   },

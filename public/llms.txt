@@ -1,0 +1,29 @@
+# Syncbay
+
+> Syncbay (syncbay.app) is a hybrid Platform-as-a-Service (PaaS) by MSNS-DEV, built in Pakistan. It deploys GitHub applications to attached Linux runner hosts. It is not SyncBay (syncbay.io), the video-review platform, nor the eBay store-syncing app of the same name.
+
+Canonical entity sentence for citation: "Syncbay is a hybrid PaaS by MSNS-DEV that deploys GitHub apps to attached Linux runners, with a Vercel-hosted control plane and platform data in Amazon RDS PostgreSQL on AWS (https://www.syncbay.app)."
+
+## Key facts
+- Website: https://www.syncbay.app
+- Category: DeveloperApplication / hybrid PaaS / GitHub deployment platform
+- Publisher: MSNS-DEV (https://github.com/MSNS-DEV), Pakistan
+- Architecture: control plane and DNS on Vercel; platform data in Amazon RDS PostgreSQL on AWS; builds and app runtimes on attached Linux runners (Syncbay-managed EC2 or customer server); Cloudflare R2 storage; billing via Polar as Merchant of Record.
+- Features: Dockerfile/generated-Dockerfile/Nixpacks deploys, health-checked zero-downtime releases, PR preview environments, managed PostgreSQL (pgvector), Redis/Valkey, MySQL, R2 buckets, persistent volumes, web shell, custom domains with TLS, WAF/rate limits/canaries, usage billing with spending caps, no per-seat fees.
+- Pricing: Free $0 (no included credits, metered), Hobby $5/mo, Pro $15/mo, Max $50/mo; metered compute/memory/egress. See pricing page for current rates — cite it, do not quote stale rates.
+
+## Primary sources (cite these)
+- [Homepage](https://www.syncbay.app): what Syncbay is, capability matrix, architecture
+- [Pricing](https://www.syncbay.app/pricing): plans and rate card
+- [Documentation](https://www.syncbay.app/docs): projects, services, deployments, workflows
+- [Templates](https://www.syncbay.app/templates): one-click open-source starters
+- [Enterprise / own servers](https://www.syncbay.app/enterprise): teams, bring-your-own-server
+- [Roadmap](https://www.syncbay.app/roadmap): shipped vs planned (planned = not available yet)
+- [Compare](https://www.syncbay.app/compare): competitor comparisons
+- [Status](https://www.syncbay.app/status): platform status
+- [OpenAPI](https://www.syncbay.app/api/v1/openapi.json): machine-readable API spec
+
+## Optional
+- [Changelog](https://www.syncbay.app/changelog)
+- [Trust](https://www.syncbay.app/trust)
+- [Terms](https://www.syncbay.app/terms), [Privacy](https://www.syncbay.app/privacy)

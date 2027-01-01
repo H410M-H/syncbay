@@ -115,8 +115,12 @@ const jsonLd = {
     {
       "@type": "Organization",
       "@id": "https://www.syncbay.app/#organization",
-      "name": "MSNS-DEV",
-      "url": "https://github.com/MSNS-DEV",
+      "name": "Syncbay",
+      "alternateName": ["Syncbay Technologies", "Syncbay PaaS"],
+      "url": "https://www.syncbay.app",
+      "email": "admin@syncbay.app",
+      "parentOrganization": { "@type": "Organization", "name": "MSNS-DEV", "url": "https://github.com/MSNS-DEV" },
+      "contactPoint": { "@type": "ContactPoint", "email": "admin@syncbay.app", "contactType": "customer support" },
       "logo": "https://www.syncbay.app/brand-logo.png",
       "image": "https://www.syncbay.app/syncbay-avatar.png",
       "brand": {
@@ -124,7 +128,7 @@ const jsonLd = {
         "name": "Syncbay",
         "logo": "https://www.syncbay.app/brand-icon.png"
       },
-      "sameAs": ["https://github.com/MSNS-DEV"],
+      "sameAs": ["https://github.com/MSNS-DEV", "https://github.com/H410M-H/syncbay", "https://www.instagram.com/syncbay.app"],
       "address": {
         "@type": "PostalAddress",
         "addressCountry": "PK"
@@ -135,6 +139,7 @@ const jsonLd = {
       "@id": "https://www.syncbay.app/#website",
       "url": "https://www.syncbay.app",
       "name": "Syncbay",
+      "alternateName": "Syncbay PaaS",
       "description": "Hybrid PaaS for GitHub deploys to attached Linux runners",
       "publisher": { "@id": "https://www.syncbay.app/#organization" }
     },
@@ -148,6 +153,12 @@ const jsonLd = {
       "image": "https://www.syncbay.app/og-image.png",
       "screenshot": "https://www.syncbay.app/og-image.png",
       "publisher": { "@id": "https://www.syncbay.app/#organization" },
+      "offers": [
+        { "@type": "Offer", "name": "Free", "price": "0", "priceCurrency": "USD" },
+        { "@type": "Offer", "name": "Hobby", "price": "5", "priceCurrency": "USD" },
+        { "@type": "Offer", "name": "Pro", "price": "15", "priceCurrency": "USD" },
+        { "@type": "Offer", "name": "Max", "price": "50", "priceCurrency": "USD" }
+      ],
       "featureList": [
         "Deploy from GitHub with Dockerfile, Syncbay-generated Dockerfiles or Nixpacks",
         "Health-checked zero-downtime releases, instant rollback, restart and pause",
