@@ -1,8 +1,8 @@
-# Direct tenant ingress variant of Caddyfile — NOT live until an operator
-# copies it over Caddyfile on the EC2 host (SSM, approved) and reloads Caddy.
-# Design/rollout: docs/operations/runner-direct-ingress.md (design doc in the
-# vercel-pause-mitigation pack). Requires RUNNER_HOST_INGRESS=on in
-# /etc/syncbay/runner.env and tenant DNS pointing at this host.
+# Direct tenant ingress variant of Caddyfile. deploy.sh installs it
+# automatically (validate first, auto-rollback on failure) when
+# RUNNER_HOST_INGRESS=on in /etc/syncbay/runner.env; do not copy it over
+# Caddyfile by hand. Design/rollout: docs/operations/runner-direct-ingress.md.
+# Tenant DNS pointing at this host is a separate, approved step.
 #
 # TLS model:
 #  - runner.syncbay.app: unchanged automatic HTTPS (HTTP-01).
@@ -14,15 +14,16 @@
 #    limit — pre-warm known hosts, watch the count; a DNS-01 wildcard is the
 #    scale-out path, see design doc).
 #  - Unknown/reserved hosts: ask answers 403, handshake is refused, no cert
-#    is minted. interval/burst bound issuance even if ask regresses.
+#    is minted. The ask gate is the only issuance bound: the old
+#    interval/burst subdirectives were removed upstream and stock
+#    caddy:2.11 rejects them ("unsupported ... remove it", 2027-01-02
+#    incident) — never re-add them.
 {
 	servers {
 		protocols h1 h2
 	}
 	on_demand_tls {
 		ask http://127.0.0.1:8080/internal/tls-ask
-		interval 2m
-		burst 5
 	}
 }
 
