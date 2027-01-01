@@ -2,6 +2,11 @@
 import assert from "node:assert";
 import { readFileSync } from "node:fs";
 import nextConfig from "../next.config";
+import {
+  HTML_MICROCACHE_CONTROL,
+  isHtmlMicroCacheRequest,
+  isHtmlMicroCacheResponse,
+} from "../src/lib/edge/html-microcache";
 
 async function run() {
   const proxy = readFileSync(new URL("../src/proxy.ts", import.meta.url), "utf8");
@@ -23,6 +28,36 @@ async function run() {
     readFileSync(new URL("../src/app/api/geo/locate/route.ts", import.meta.url), "utf8").includes("private, no-store"),
     "geo locate (client IP) never shared-cached"
   );
+  // Anonymous public-HTML micro-cache: eligible only with no identity signal.
+  assert.ok(HTML_MICROCACHE_CONTROL.includes("s-maxage=120"), "html micro-cache ttl");
+  assert.ok(proxy.includes('"tenant-html-microcache"'), "html micro-cache fetch-through");
+  const anon = (pathname: string, headers: Record<string, string> = {}, qs = "") =>
+    isHtmlMicroCacheRequest({
+      method: "GET",
+      pathname,
+      searchParams: new URLSearchParams(qs),
+      headers: new Headers({ accept: "text/html", ...headers }),
+    });
+  assert.ok(anon("/"), "anon home eligible");
+  assert.ok(anon("/shop"), "anon shop eligible");
+  assert.ok(anon("/products/blue-shoe", {}, "page=2"), "anon product eligible");
+  assert.ok(!anon("/", { cookie: "cart=1" }), "cookie request never shared-cached");
+  assert.ok(!anon("/", { authorization: "Bearer x" }), "auth request never shared-cached");
+  assert.ok(!anon("/", { rsc: "1" }), "RSC payload never document-cached");
+  assert.ok(!anon("/cart"), "cart bypass");
+  assert.ok(!anon("/checkout"), "checkout bypass");
+  assert.ok(!anon("/admin/products"), "admin bypass");
+  assert.ok(!anon("/account/orders"), "account bypass");
+  assert.ok(!anon("/api/products"), "api bypass");
+  assert.ok(!anon("/", {}, "token=abc"), "credential query bypass");
+  assert.ok(!anon("/logo.png"), "non-document bypass");
+  const html = (extra: Record<string, string> = {}) =>
+    new Headers({ "content-type": "text/html; charset=utf-8", ...extra });
+  assert.ok(isHtmlMicroCacheResponse(200, html()), "anon 200 html cacheable");
+  assert.ok(!isHtmlMicroCacheResponse(200, html({ "set-cookie": "session=1" })), "set-cookie never cached");
+  assert.ok(!isHtmlMicroCacheResponse(200, html({ "cache-control": "no-store" })), "no-store respected");
+  assert.ok(!isHtmlMicroCacheResponse(302, html()), "redirect never cached");
+  assert.ok(!isHtmlMicroCacheResponse(200, new Headers({ "content-type": "application/json" })), "json never html-cached");
   console.log("bandwidth cache ok");
 }
 void run();
