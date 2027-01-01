@@ -63,3 +63,11 @@ revalidation runs). Verify: repeat anonymous `curl -sI
 https://executivemochi.pk/` and `/shop` expect `s-maxage=120` then
 `X-Vercel-Cache: HIT` / Cloudflare HIT; a request with any cookie must
 stay `private, no-cache` and MISS/DYNAMIC.
+
+## Fluid Active CPU (75% of 4h, 2027-01-02)
+Drivers: tenant proxy middleware per request (proper fix = direct runner
+ingress, PR #168/#169 merged, SSM deploy + DNS flip pending AWS sign-in),
+per-minute cron tick heavy sweeps, 15s dashboard analytics polling (5 queries/tab).
+Mitigations: polling 15s→60s; cron health/error/metrics/traffic every 5 min
+(recovery/always-on/customer crons stay per-minute). Cache fixes stop growth;
+they do not un-exceed a meter or cancel a pause. No Pro upgrade.

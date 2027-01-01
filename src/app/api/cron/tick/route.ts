@@ -17,13 +17,18 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const now = new Date();
+  // Fluid Active CPU guard: heavy telemetry/health sweeps every 5 min, not
+  // every minute. Recovery/always-on/customer crons stay per-minute (correctness);
+  // traffic drain keeps per-minute buckets on the runner and aggregates on drain.
+  const heavy = now.getUTCMinutes() % 5 === 0;
+  const skipped = { skipped: "5-minute cadence" };
   const [recovery, alwaysOn, health, errorRates, metrics, traffic, crons] = await Promise.all([
     runDeploymentRecovery(),
     wakeAlwaysOnServices().catch((err: Error) => ({ error: err.message })),
-    monitorServiceHealth().catch((err: Error) => ({ error: err.message })),
-    checkErrorRateAlerts().catch((err: Error) => ({ error: err.message })),
-    sampleActiveServices().catch((err: Error) => ({ error: err.message })),
-    collectTraffic().catch((err: Error) => ({ error: err.message })),
+    heavy ? monitorServiceHealth().catch((err: Error) => ({ error: err.message })) : Promise.resolve(skipped),
+    heavy ? checkErrorRateAlerts().catch((err: Error) => ({ error: err.message })) : Promise.resolve(skipped),
+    heavy ? sampleActiveServices().catch((err: Error) => ({ error: err.message })) : Promise.resolve(skipped),
+    heavy ? collectTraffic().catch((err: Error) => ({ error: err.message })) : Promise.resolve(skipped),
     runDueCronJobs(now)
       .then(({ results: _results, ...summary }) => summary)
       .catch((err: Error) => ({ error: err.message })),

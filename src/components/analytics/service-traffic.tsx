@@ -14,7 +14,8 @@ import { SERIES_BLUE, SERIES_ORANGE } from "@/components/charts/chart-utils";
 import { TRAFFIC_SERIES } from "./dashboard-analytics";
 import { DASH, bucketLabel, formatBytes, formatCount, formatMb, formatMs, formatPercent, timeAgo, useDocumentVisible, useNow } from "./format";
 
-const POLL_MS = 15_000;
+// Fluid CPU guard: 60s polling (was 15s = 4x function invocations per open tab).
+const POLL_MS = 60_000;
 
 const gaugeLabel: React.CSSProperties = { color: "var(--text-muted)", fontSize: "0.6875rem", textTransform: "uppercase" };
 const gaugeValue: React.CSSProperties = { fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" };
