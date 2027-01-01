@@ -26,7 +26,7 @@ import { runnerFallbackLocalEnabled } from "@/lib/orchestrator/runner-config";
 import { coerceInstanceType, isTierGrandfathered, tierEnforcementMode } from "@/lib/tiers";
 import { deployPollBudgetMs, markJobDispatched, recordJobProgress, releaseOrchestratorLease, renewOrchestratorLease } from "@/lib/orchestrator/job-queue";
 import { redactSecrets } from "@/lib/telemetry/redact";
-import { presignTarballDownload, deleteTarballObject } from "@/lib/prebuilt-tarball";
+import { presignTarballDownload } from "@/lib/prebuilt-tarball";
 import { parseReplicaPorts, replicaUpstreams } from "@/lib/replicas";
 
 export interface TriggerOptions {
@@ -638,10 +638,12 @@ export async function executeDeployment(
     });
     await requestTunnelReload(`deploy:${deploymentId}:active`); // no-op unless a tunnel is configured; never throws
 
+    // Artefact retention: keep the last-known-good tarball after ACTIVE so
+    // redeploy/rollback works without a fresh upload. Deleting it here left
+    // services FAILED on the next redeploy ("no uploaded artifact found").
+    // Superseded artifacts are garbage-collected separately, never inline.
     if (service?.sourceType === "prebuilt-tarball" && (service as any).artifactKey) {
-      const del = await deleteTarballObject(serviceId, (service as any).artifactKey);
-      if (del.ok) await db.service.update({ where: { id: serviceId }, data: { artifactKey: null } as any }).catch(() => null);
-      log(`[tarball] artifact delete after ACTIVE: ${del.ok ? "ok" : del.error}`, "system");
+      log(`[tarball] artifact retained for rollback/redeploy: ${(service as any).artifactKey}`, "system");
     }
     log(`[syncbay] Deployment ${deploymentId} is ACTIVE and serving traffic 🚀`, "system");
 

@@ -4,6 +4,7 @@
  */
 
 import fs from "fs";
+import crypto from "crypto";
 import path from "path";
 import { generateStarterManifest, generateGitHubWorkflow, parseManifest } from "../lib/manifest/parser";
 
@@ -13,8 +14,10 @@ export const CLI_BANNER = `
 \x1b[38;5;51m \\___ \\ \x1b[38;5;201m| |_| |\x1b[38;5;45m  \\| |\x1b[38;5;129m |     \x1b[38;5;208m|  _ \\  \x1b[38;5;49m/ _ \\   \x1b[38;5;198m\\ V / \x1b[0m
 \x1b[38;5;51m  ___) |\x1b[38;5;201m  _  |\x1b[38;5;45m |\\  |\x1b[38;5;129m |___  \x1b[38;5;208m| |_) ) \x1b[38;5;49m/ ___ \\   \x1b[38;5;198m| |  \x1b[0m
 \x1b[38;5;51m |____/ \x1b[38;5;201m|_| |_|\x1b[38;5;45m_| \\_|\x1b[38;5;129m\\____| \x1b[38;5;208m|____/ \x1b[38;5;49m/_/   \\_\\  \x1b[38;5;198m|_|  \x1b[0m
- \x1b[38;5;246m:: SYNCBAY EDGE HYPER-PLANE CLI v1.0.0 :: The Railway & Vercel Challenger\x1b[0m
+ \x1b[38;5;246m:: SYNCBAY EDGE HYPER-PLANE CLI v0.2.0 :: The Railway & Vercel Challenger\x1b[0m
 `;
+
+export const CLI_VERSION = "0.2.0";
 
 export interface CliOptions {
   token?: string;
@@ -23,6 +26,28 @@ export interface CliOptions {
   service?: string;
   env?: string;
   githubActions?: boolean;
+  json?: boolean;
+  tarball?: string;
+  commit?: string;
+  instant?: boolean;
+}
+
+/** Authenticated JSON API call; throws with server error message. */
+export async function api(options: CliOptions, method: string, path: string, body?: unknown): Promise<any> {
+  if (!options.token) throw new Error("No API token provided. Pass --token or set SYNCBAY_API_TOKEN");
+  const res = await fetch(`${options.apiUrl}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${options.token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`${data.error || res.statusText} (HTTP ${res.status})`);
+  return data;
+}
+
+export function print(options: CliOptions, data: unknown, human: () => void) {
+  if (options.json) console.log(JSON.stringify(data, null, 2));
+  else human();
 }
 
 export function parseCliArgs(args: string[]): { command: string; options: CliOptions; extraArgs: string[] } {
@@ -59,6 +84,20 @@ export function parseCliArgs(args: string[]): { command: string; options: CliOpt
       options.env = arg.split("=")[1];
     } else if (arg === "--github-actions") {
       options.githubActions = true;
+    } else if (arg === "--json") {
+      options.json = true;
+    } else if (arg === "--instant") {
+      options.instant = true;
+    } else if (arg.startsWith("--tarball=")) {
+      options.tarball = arg.split("=").slice(1).join("=");
+    } else if (arg === "--tarball" && i + 1 < args.length) {
+      options.tarball = args[++i];
+    } else if (arg.startsWith("--commit=")) {
+      options.commit = arg.split("=")[1];
+    } else if (arg === "--commit" && i + 1 < args.length) {
+      options.commit = args[++i];
+    } else if (arg === "--version" || arg === "-v") {
+      command = "version";
     } else if (!arg.startsWith("-") && command === "help") {
       command = arg;
     } else {
@@ -87,6 +126,13 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
   \x1b[36mwhoami\x1b[0m              Verify API token authentication and workspace membership
   \x1b[36mdb list\x1b[0m             List managed PostgreSQL, Redis, and MySQL instances
   \x1b[36mmanifest validate\x1b[0m   Validate syntax and references of local syncbay.json
+  \x1b[36mversion\x1b[0m             Print CLI version
+  \x1b[36mprojects / services\x1b[0m List projects / services (--project <id>)
+  \x1b[36mdeployments\x1b[0m         List deployments (--service <id>)
+  \x1b[36menv list|set|unset\x1b[0m  Service env vars (names only on list)
+  \x1b[36mdomains list|add|verify|remove\x1b[0m  Custom domains & aliases
+  \x1b[36mrollback <id>\x1b[0m       Roll back (--instant for edge shift)
+  \x1b[36mdeploy --tarball f\x1b[0m  Upload prebuilt .tar.gz and deploy it
 
 \x1b[1mFLAGS:\x1b[0m
   --token <token>     Syncbay API token (or set SYNCBAY_API_TOKEN env var)
@@ -95,6 +141,10 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
   --service <name>    Target service name
   --env <name>        Environment target (default: production)
   --github-actions    Include .github/workflows/syncbay-deploy.yml during init
+  --json              Machine-readable JSON output
+  --tarball <file>    Prebuilt standalone .tar.gz to upload + deploy
+  --commit <sha>      Commit SHA recorded for a tarball deploy
+  --instant           Instant edge-shift rollback instead of redeploy
 `);
       return 0;
     }
@@ -335,6 +385,26 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
         return 1;
       }
 
+      if (options.tarball) {
+        try {
+          const buf = fs.readFileSync(options.tarball);
+          const checksumSha256 = crypto.createHash("sha256").update(buf).digest("hex");
+          const commitSha = (options.commit || "0000000").toLowerCase();
+          const arch = process.arch === "arm64" ? "arm64" : "amd64";
+          const nodeMajor = Number(process.versions.node.split(".")[0]);
+          console.log(`>> Tarball ${options.tarball} ${(buf.length / 1048576).toFixed(1)} MiB sha256=${checksumSha256.slice(0, 12)}…`);
+          const { upload } = await api(options, "POST", `/api/v1/services/${encodeURIComponent(options.service)}/tarball-upload`, {
+            sizeBytes: buf.length, checksumSha256, commitSha, nodeMajor, arch,
+          });
+          const put = await fetch(upload.uploadUrl, { method: "PUT", headers: upload.requiredHeaders, body: buf as any });
+          if (!put.ok) throw new Error(`Tarball upload failed: HTTP ${put.status}`);
+          console.log(`✔ Uploaded artifact ${upload.artifactKey} (retained for rollback)`);
+        } catch (err: any) {
+          console.error(`[x] Tarball deploy failed: ${err.message}`);
+          return 1;
+        }
+      }
+
       console.log(`\x1b[36m>> Preparing deployment to Syncbay Edge Cloud...\x1b[0m`);
       console.log(`   Target Service: ${options.service}`);
       console.log(`   Target Environment: ${options.env || 'production'}`);
@@ -366,6 +436,111 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<nu
          return 1;
       }
     }
+
+    case "version": {
+      console.log(options.json ? JSON.stringify({ version: CLI_VERSION }) : `syncbay ${CLI_VERSION}`);
+      return 0;
+    }
+
+    case "projects": {
+      try {
+        const data = await api(options, "GET", "/api/v1/projects");
+        print(options, data, () => {
+          console.log(`Workspace: ${data.workspace.name} (${data.workspace.id})`);
+          for (const p of data.projects) console.log(`  ${p.id}  ${p.name}  (${p.servicesCount} service(s))`);
+        });
+        return 0;
+      } catch (err: any) { console.error(`[x] ${err.message}`); return 1; }
+    }
+
+    case "services": {
+      if (!options.project) { console.error("[x] Pass --project <project_id>"); return 1; }
+      try {
+        const data = await api(options, "GET", `/api/v1/services?projectId=${encodeURIComponent(options.project)}`);
+        print(options, data, () => {
+          for (const sv of data.services) console.log(`  ${sv.id}  ${sv.name}  ${sv.sourceType}  ${sv.latestDeployment?.status || "-"}  ${sv.domains.join(", ")}`);
+        });
+        return 0;
+      } catch (err: any) { console.error(`[x] ${err.message}`); return 1; }
+    }
+
+    case "deployments": {
+      if (!options.service) { console.error("[x] Pass --service <service_id>"); return 1; }
+      try {
+        const data = await api(options, "GET", `/api/v1/deployments?serviceId=${encodeURIComponent(options.service)}`);
+        print(options, data, () => {
+          for (const d of data.deployments) console.log(`  ${d.id}  ${d.status}  ${(d.commitSha || "").slice(0, 7)}  ${d.createdAt}`);
+        });
+        return 0;
+      } catch (err: any) { console.error(`[x] ${err.message}`); return 1; }
+    }
+
+    case "env": {
+      const sub = extraArgs[0] || "list";
+      if (!options.service) { console.error("[x] Pass --service <service_id>"); return 1; }
+      const base = `/api/v1/services/${encodeURIComponent(options.service)}/env`;
+      try {
+        if (sub === "list") {
+          const data = await api(options, "GET", base);
+          print(options, data, () => { for (const v of data.variables) console.log(`  ${v.key}${v.isSecret ? " (secret)" : ""}`); });
+        } else if (sub === "set") {
+          const pair = extraArgs[1] || "";
+          const eq = pair.indexOf("=");
+          if (eq < 1) { console.error("Usage: syncbay env set KEY=value --service <id>  (value stays out of logs; prefer SYNCBAY_ENV_VALUE)"); return 1; }
+          const key = pair.slice(0, eq);
+          const value = process.env.SYNCBAY_ENV_VALUE ?? pair.slice(eq + 1);
+          const data = await api(options, "POST", base, { key, value });
+          print(options, data, () => console.log(`✔ Set ${key} (redeploy to apply)`));
+        } else if (sub === "unset" || sub === "rm") {
+          if (!extraArgs[1]) { console.error("Usage: syncbay env unset KEY --service <id>"); return 1; }
+          const data = await api(options, "DELETE", `${base}?key=${encodeURIComponent(extraArgs[1])}`);
+          print(options, data, () => console.log(`✔ Deleted ${extraArgs[1]}`));
+        } else { console.error("Usage: syncbay env list|set|unset"); return 1; }
+        return 0;
+      } catch (err: any) { console.error(`[x] ${err.message}`); return 1; }
+    }
+
+    case "domains": {
+      const sub = extraArgs[0] || "list";
+      if (!options.service) { console.error("[x] Pass --service <service_id>"); return 1; }
+      const base = `/api/v1/services/${encodeURIComponent(options.service)}/domains`;
+      try {
+        if (sub === "list") {
+          const data = await api(options, "GET", base);
+          print(options, data, () => { for (const d of data.domains) console.log(`  ${d.id}  ${d.hostname}  ${d.status}`); });
+        } else if (sub === "add") {
+          if (!extraArgs[1]) { console.error("Usage: syncbay domains add <hostname> --service <id>"); return 1; }
+          const data = await api(options, "POST", base, { hostname: extraArgs[1] });
+          print(options, data, () => {
+            console.log(`✔ ${data.domain.hostname} ${data.domain.status} (${data.kind})`);
+            const rec = data.domain.verificationRecords;
+            if (rec) console.log(`  DNS: ${JSON.stringify(rec)}`);
+          });
+        } else if (sub === "verify") {
+          if (!extraArgs[1]) { console.error("Usage: syncbay domains verify <domain_id> --service <id>"); return 1; }
+          const data = await api(options, "POST", `${base}/${encodeURIComponent(extraArgs[1])}/verify`, {});
+          print(options, data, () => console.log(`  ${data.domain.hostname} ${data.domain.status} ssl=${data.domain.sslStatus}`));
+        } else if (sub === "remove" || sub === "rm") {
+          if (!extraArgs[1]) { console.error("Usage: syncbay domains remove <domain_id> --service <id>"); return 1; }
+          const data = await api(options, "DELETE", `${base}?domainId=${encodeURIComponent(extraArgs[1])}`);
+          print(options, data, () => console.log(`✔ Deleted ${data.deleted}`));
+        } else { console.error("Usage: syncbay domains list|add|verify|remove"); return 1; }
+        return 0;
+      } catch (err: any) { console.error(`[x] ${err.message}`); return 1; }
+    }
+
+    case "rollback": {
+      const deploymentId = extraArgs[0];
+      if (!deploymentId) { console.error("Usage: syncbay rollback <deployment_id> [--instant]"); return 1; }
+      try {
+        const data = options.instant
+          ? await api(options, "POST", "/api/v1/deployments/rollback", { deploymentId, serviceId: options.service })
+          : await api(options, "POST", "/api/v1/deployments", { deploymentId, redeploy: true });
+        print(options, data, () => console.log(`✔ Rollback ${options.instant ? "(instant) " : ""}triggered: ${JSON.stringify(data.rollback ?? data)}`));
+        return 0;
+      } catch (err: any) { console.error(`[x] Rollback failed: ${err.message}`); return 1; }
+    }
+
 
     default:
       console.error(`Unknown command: ${command}. Run 'syncbay help' for available commands.`);
