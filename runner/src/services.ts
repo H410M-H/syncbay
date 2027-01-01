@@ -443,23 +443,49 @@ export class RunnerServices {
    * Points database URLs in a service's environment at the address the database answers on from
    * this host. `runtime` says whether the app will run in a Docker container or as a host process.
    */
-  public async rewriteEnv(env: Record<string, string>, runtime: "docker" | "process"): Promise<{ env: Record<string, string>; notes: string[] }> {
+  public async rewriteEnv(
+    env: Record<string, string>,
+    runtime: "docker" | "process",
+    opts?: { serviceId?: string; databaseIds?: string[] }
+  ): Promise<{ env: Record<string, string>; notes: string[] }> {
     await this.recoverDockerDatabases().catch(() => null);
     const records = [...this.databases.values()].filter((r) => r.backend !== "mock");
     if (records.length === 0) return { env, notes: [] };
     const override = process.env.RUNNER_DB_INTERNAL_HOST?.trim();
     const gateway = runtime === "docker" ? await this.dockerBridgeGateway() : null;
     const internalHost = override || (runtime === "docker" ? gateway : "127.0.0.1");
-    if (!internalHost) return { env, notes: [] };
+    // Databases the control plane authorized for this service's environment: attach each Docker
+    // DB to the service's isolated network and address it by container name on its engine port.
+    // The published host port is loopback-only, so the bridge-gateway address refuses connections
+    // from the per-service network; container DNS on the shared network is the private path.
+    const authorized = new Set((opts?.databaseIds || []).map((id) => String(id).toLowerCase()));
+    const serviceId = opts?.serviceId && SAFE_ID.test(opts.serviceId) ? opts.serviceId : null;
+    const enginePort = (provider: ManagedDbProvider) => (provider === "POSTGRES" ? 5432 : provider === "MYSQL" ? 3306 : 6379);
+    if (runtime === "docker" && serviceId && authorized.size) {
+      const netName = `syncbay-svc-${serviceId}`;
+      await run("docker", ["network", "create", "--driver", "bridge", netName], undefined, 10000).catch(() => null);
+      for (const record of records) {
+        if (record.backend === "docker" && authorized.has(record.id.toLowerCase())) {
+          await run("docker", ["network", "connect", netName, record.containerName], undefined, 10000).catch(() => null);
+        }
+      }
+    }
     // An older daemon (or a changed RUNNER_DB_HOST) may have issued URLs with another host.
     const publicHosts = new Set([this.dbHost, ...records.map((r) => r.host)]);
     const targets: DatabaseTarget[] = [];
     for (const record of records) {
-      for (const publicHost of publicHosts) targets.push({ publicHost, port: record.port, internalHost });
+      const viaContainer =
+        runtime === "docker" && serviceId && record.backend === "docker" && authorized.has(record.id.toLowerCase());
+      const host = viaContainer ? record.containerName : internalHost;
+      if (!host) continue;
+      for (const publicHost of publicHosts) {
+        targets.push({ publicHost, port: record.port, internalHost: host, internalPort: viaContainer ? enginePort(record.provider) : undefined });
+      }
     }
+    if (targets.length === 0) return { env, notes: [] };
     const result = rewriteDatabaseUrls(env, targets);
     const notes = result.rewritten.length
-      ? [`Database on this runner: ${result.rewritten.join(", ")} now use${result.rewritten.length === 1 ? "s" : ""} the private address ${internalHost}`]
+      ? [`Database on this runner: ${result.rewritten.join(", ")} now use${result.rewritten.length === 1 ? "s" : ""} the private service network`]
       : [];
     return { env: result.env, notes };
   }

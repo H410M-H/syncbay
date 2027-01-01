@@ -92,6 +92,8 @@ export interface BuildDispatchParams {
   environmentVariables?: Record<string, string>;
   /** Team E: Volume rows mounted by the runner (named Docker volume or native bind dir). */
   volumes?: VolumePayload[];
+  /** Managed database ids in this service's environment (runner attaches them to its network). */
+  databaseIds?: string[];
   subdomain?: string;
   callbackUrl?: string;
   /** Instance tier + rollout flag; caps apply only under enforce (see tiers.ts). */
@@ -708,6 +710,7 @@ export class WebhookRunnerDriver implements RunnerDriver {
       cleanBuild: params.cleanBuild,
       environmentVariables: params.environmentVariables,
       volumes: params.volumes,
+      databaseIds: params.databaseIds,
       subdomain: params.subdomain,
       callbackUrl: params.callbackUrl,
       instanceType: params.instanceType,

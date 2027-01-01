@@ -112,3 +112,12 @@ test("parsePortRange: RUNNER_DB_PORT_RANGE", () => {
   assert.strictEqual(parsePortRange("80-90"), null);
   assert.strictEqual(parsePortRange("5000-4000"), null);
 });
+
+test("rewriteDatabaseUrls: container-name target uses engine port", () => {
+  const { env, rewritten } = rewriteDatabaseUrls(
+    { DATABASE_URL: "postgresql://postgres:pw@127.0.0.1:54321/main" },
+    [{ publicHost: "127.0.0.1", port: 54321, internalHost: "syncbay-db-abc", internalPort: 5432 }]
+  );
+  assert.strictEqual(env.DATABASE_URL, "postgresql://postgres:pw@syncbay-db-abc:5432/main");
+  assert.deepStrictEqual(rewritten, ["DATABASE_URL"]);
+});
