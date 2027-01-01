@@ -390,6 +390,13 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
             headers.delete("transfer-encoding");
             headers.delete("connection");
             headers.set("x-syncbay-edge", "tenant-image");
+            // Public tenant images: shared-cache at the CDN so repeat views
+            // do not re-fetch through the Vercel function (Fast Origin
+            // Transfer). Tenant apps commonly send max-age=0 here.
+            if (upstreamResponse.status === 200) {
+              headers.set("Cache-Control", "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400");
+              headers.set("CDN-Cache-Control", "public, s-maxage=604800, stale-while-revalidate=86400");
+            }
             return new NextResponse(req.method === "HEAD" ? null : upstreamResponse.body, {
               status: upstreamResponse.status,
               headers,
@@ -456,7 +463,12 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
           ((req.method === "GET" || req.method === "HEAD") && looksLikeDocumentPath);
         if (pathname.startsWith("/_next/static/")) {
           // Content-hashed assets: cache hard at edge/browser, off the runner.
-          rewritten.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+          // s-maxage/CDN-Cache-Control are required for the Vercel CDN to
+          // store a function/rewrite response; max-age alone left every
+          // tenant asset a CDN MISS re-fetched from the runner through
+          // Vercel (Fast Origin Transfer). Content-hashed = safe to pin.
+          rewritten.headers.set("Cache-Control", "public, max-age=31536000, s-maxage=31536000, immutable");
+          rewritten.headers.set("CDN-Cache-Control", "public, s-maxage=31536000, immutable");
         } else if (isDocument) {
           rewritten.headers.set("Cache-Control", "private, no-cache, must-revalidate");
           rewritten.headers.delete("content-security-policy");

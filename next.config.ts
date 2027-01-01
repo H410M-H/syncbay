@@ -113,6 +113,25 @@ const nextConfig: NextConfig = {
         ],
         headers: securityHeaders,
       },
+      {
+        // Unhashed public/ brand assets were served max-age=0,
+        // must-revalidate: every logo/og/icon view revalidated against
+        // origin (Vercel Fast Origin Transfer). Cache a day in browsers,
+        // a week at the CDN with stale-while-revalidate; a logo change
+        // propagates within the SWR window or via a renamed file.
+        source: "/:file(brand-.*|og-image\\.png|syncbay-avatar\\.png|apple-touch-icon\\.png|android-chrome-.*|favicon.*|site\\.webmanifest)",
+        has: [
+          {
+            type: "host",
+            value:
+              "^(syncbay\\.app|www\\.syncbay\\.app|cname\\.syncbay\\.app|localhost|127\\.0\\.0\\.1|.+\\.vercel\\.app|.+\\.amplifyapp\\.com|.+\\.amplify\\.app)$",
+          },
+        ],
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400" },
+          { key: "CDN-Cache-Control", value: "public, s-maxage=604800, stale-while-revalidate=86400" },
+        ],
+      },
     ];
   },
 };

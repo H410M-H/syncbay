@@ -28,8 +28,8 @@ async function run() {
   console.log("Customer CSP scoping");
   assert.ok(nextConfig.headers, "headers() defined");
   const rules = await nextConfig.headers();
-  assert.strictEqual(rules.length, 1);
-  const [rule] = rules;
+  const rule = rules.find((r) => r.headers.some((h) => h.key === "Content-Security-Policy"))!;
+  assert.ok(rule, "security-headers rule present");
 
   step("security headers are host-scoped (has: host), not applied to every host", () => {
     assert.ok(rule.has && rule.has.length === 1, "exactly one has condition");
