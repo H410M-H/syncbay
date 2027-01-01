@@ -54,8 +54,15 @@ Elastic IP.
 2. Via SSM Session Manager, fill `/etc/syncbay/runner.env` from
    `runner.env.example` (generate `RUNNER_SECRET` with `openssl rand -hex 32`;
    never paste it into chat/Git). `chmod 600`.
-3. `bash deploy/aws/ec2/deploy.sh` — builds the runner image, starts
-   runner + Caddy via Compose, waits for `http://127.0.0.1:8080/health`.
+3. `bash deploy/aws/ec2/deploy.sh` — validates the Caddyfile for the
+   configured mode (`RUNNER_HOST_INGRESS=on` → ingress variant) with the
+   pinned `caddy:2.11` image before swapping anything, builds the runner
+   image, starts runner + Caddy via Compose, and verifies runner +
+   Caddy HTTPS health. On validate/health failure it automatically
+   restores the previous Caddyfile
+   (`/var/lib/syncbay-runner/Caddyfile.pre-deploy.bak`), restarts Caddy
+   on it, re-verifies health and exits non-zero. Never copy a Caddyfile
+   over the live one by hand.
 4. DNS (Vercel DNS for `syncbay.app`): `A runner → <Elastic IP>` TTL 60.
    Do not touch apex/www/MX/SPF. Verify `https://runner.syncbay.app/health`.
 5. Vercel `syncbay` Production env: `RUNNER_URL=https://runner.syncbay.app`,

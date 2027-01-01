@@ -1,11 +1,36 @@
 #!/bin/bash
-# Idempotent runner deploy/update on the EC2 host (manual update path; no auto-updater
-# on this kit). Run over SSM: bash deploy/aws/ec2/deploy.sh
+# Idempotent runner deploy/update on the EC2 host. Run over SSM:
+#   bash deploy/aws/ec2/deploy.sh
+#
+# Automatic Caddy handling (2027-01-02 ingress incident): the live
+# Caddyfile is managed state, not a manual copy step.
+#   - RUNNER_HOST_INGRESS=on  -> candidate is Caddyfile.ingress.example
+#   - otherwise               -> candidate is the tracked Caddyfile
+# The candidate is validated with the exact pinned Caddy image BEFORE
+# anything is swapped. On validate failure, or if Caddy/runner health
+# does not come back after the swap, the previous Caddyfile is restored
+# automatically, Caddy is restarted on it, health is re-verified, and
+# the deploy exits non-zero. A bad Caddyfile must never leave tenants
+# on a 502 while an operator restores a backup by hand.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
-test -f /etc/syncbay/runner.env || { echo "Missing /etc/syncbay/runner.env"; exit 1; }
-grep -q '^RUNNER_SECRET=' /etc/syncbay/runner.env || { echo "RUNNER_SECRET missing in /etc/syncbay/runner.env"; exit 1; }
+ENV_FILE="${SYNCBAY_RUNNER_ENV:-/etc/syncbay/runner.env}"
+COMPOSE_FILE=deploy/aws/ec2/docker-compose.yml
+CADDYFILE=deploy/aws/ec2/Caddyfile
+INGRESS_CADDYFILE=deploy/aws/ec2/Caddyfile.ingress.example
+# Keep in sync with the caddy image in docker-compose.yml.
+CADDY_IMAGE=caddy:2.11
+STATE_DIR="${SYNCBAY_STATE_DIR:-/var/lib/syncbay-runner}"
+mkdir -p "$STATE_DIR" 2>/dev/null || STATE_DIR=/tmp
+CADDYFILE_BACKUP="$STATE_DIR/Caddyfile.pre-deploy.bak"
+
+test -f "$ENV_FILE" || { echo "Missing $ENV_FILE"; exit 1; }
+grep -q '^RUNNER_SECRET=' "$ENV_FILE" || { echo "RUNNER_SECRET missing in $ENV_FILE"; exit 1; }
+
+env_value() {
+  sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1
+}
 
 # Refuse to swap the runner while builds are in flight. A runner that is not
 # answering at all is a first install / already-down host: proceed.
@@ -21,13 +46,101 @@ check_active_jobs() {
 }
 check_active_jobs
 
-# Fail hard on a dirty/diverged checkout instead of silently building stale code.
-if [ -n "$(git status --porcelain)" ]; then
+# The live Caddyfile may differ from git because a previous deploy (or a
+# manual ingress install) put the ingress variant there. That one file
+# is managed: back it up, restore the tracked copy so pull can proceed,
+# and let install_caddyfile() below put the right variant back. Any
+# other dirty file still fails hard instead of building stale code.
+if [ -f "$CADDYFILE" ]; then
+  cp "$CADDYFILE" "$CADDYFILE_BACKUP"
+fi
+dirty="$(git status --porcelain -- . ":(exclude)$CADDYFILE")"
+if [ -n "$dirty" ]; then
   echo "Working tree is dirty; refusing to update. Inspect with: git status" >&2
+  echo "$dirty" >&2
   exit 1
 fi
+git checkout -- "$CADDYFILE" 2>/dev/null || true
 git pull --ff-only
 echo "Updating runner from $(git rev-parse --short HEAD)"
+
+# Validate a candidate Caddyfile with the pinned stock image, exactly as
+# it will run (same env file for {$RUNNER_DOMAIN}/{$RUNNER_TLS}).
+validate_caddyfile() {
+  local candidate="$1"
+  docker run --rm \
+    -v "$PWD/$candidate:/etc/caddy/Caddyfile:ro" \
+    --env-file "$ENV_FILE" \
+    "$CADDY_IMAGE" \
+    caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+}
+
+# Restore the pre-deploy Caddyfile and restart Caddy on it. Best effort:
+# health verification by the caller decides the final exit.
+rollback_caddyfile() {
+  echo "Rolling back Caddyfile to pre-deploy backup ($CADDYFILE_BACKUP)" >&2
+  if [ -f "$CADDYFILE_BACKUP" ]; then
+    cp "$CADDYFILE_BACKUP" "$CADDYFILE"
+  else
+    git checkout -- "$CADDYFILE" || true
+  fi
+  docker compose -f "$COMPOSE_FILE" up -d --no-build caddy || true
+}
+
+wait_runner_healthy() {
+  local i
+  for i in $(seq 1 30); do
+    if curl -fsS --max-time 5 http://127.0.0.1:8080/health >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+# Caddy is healthy when it serves the runner domain over HTTPS on
+# loopback (cert may be the existing one; -k because SNI is local).
+wait_caddy_healthy() {
+  local domain i
+  domain="$(env_value RUNNER_DOMAIN)"
+  [ -n "$domain" ] || domain=runner.syncbay.app
+  for i in $(seq 1 15); do
+    if curl -fsSk --max-time 5 --resolve "$domain:443:127.0.0.1" \
+        "https://$domain/health" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+# Pick, validate and install the Caddyfile for the configured mode.
+# Runs BEFORE the runner swap: on validate failure nothing has changed
+# except the restored backup, and the old stack keeps serving.
+install_caddyfile() {
+  local candidate="$CADDYFILE"
+  if [ "$(env_value RUNNER_HOST_INGRESS)" = "on" ]; then
+    candidate="$INGRESS_CADDYFILE"
+    echo "RUNNER_HOST_INGRESS=on: ingress Caddyfile candidate"
+  else
+    echo "RUNNER_HOST_INGRESS off: standard Caddyfile candidate"
+  fi
+  if ! validate_caddyfile "$candidate"; then
+    echo "Caddyfile validate FAILED for $candidate with $CADDY_IMAGE; not swapping." >&2
+    rollback_caddyfile
+    if wait_runner_healthy && wait_caddy_healthy; then
+      echo "Previous Caddyfile restored and health verified; fix the candidate and re-run." >&2
+    else
+      echo "WARNING: health not verified after Caddyfile rollback; inspect caddy/runner logs." >&2
+    fi
+    exit 1
+  fi
+  echo "Caddyfile validate OK ($candidate, $CADDY_IMAGE)"
+  if [ "$candidate" != "$CADDYFILE" ]; then
+    cp "$candidate" "$CADDYFILE.tmp" && mv "$CADDYFILE.tmp" "$CADDYFILE"
+  fi
+}
+install_caddyfile
 
 # Rollback handle: compose overwrites syncbay-runner:latest on build.
 if docker image inspect syncbay-runner:latest >/dev/null 2>&1; then
@@ -48,18 +161,26 @@ else
 fi
 docker buildx inspect --bootstrap syncbay-builder >/dev/null 2>&1 || true
 # Re-enable local cache if the earlier workaround disabled it.
-sed -i '/^RUNNER_BUILDX_CACHE=false$/d' /etc/syncbay/runner.env || true
+sed -i '/^RUNNER_BUILDX_CACHE=false$/d' "$ENV_FILE" || true
 
 # Build while the old runner keeps serving, re-check idleness, then swap.
-docker compose -f deploy/aws/ec2/docker-compose.yml build runner
+docker compose -f "$COMPOSE_FILE" build runner
 check_active_jobs
-docker compose -f deploy/aws/ec2/docker-compose.yml up -d --no-build
+docker compose -f "$COMPOSE_FILE" up -d --no-build
 
-for i in $(seq 1 30); do
-  curl -fsS http://127.0.0.1:8080/health && echo && echo "Runner healthy" && exit 0
-  sleep 2
-done
-echo "Runner did not become healthy; logs:" >&2
-docker compose -f deploy/aws/ec2/docker-compose.yml logs --tail 50 runner >&2
-echo "Rollback: docker tag syncbay-runner:rollback syncbay-runner:latest && docker compose -f deploy/aws/ec2/docker-compose.yml up -d --no-build" >&2
+if wait_runner_healthy && wait_caddy_healthy; then
+  curl -fsS http://127.0.0.1:8080/health && echo
+  echo "Runner + Caddy healthy"
+  exit 0
+fi
+
+echo "Runner/Caddy did not become healthy; auto-rolling back Caddyfile." >&2
+docker compose -f "$COMPOSE_FILE" logs --tail 50 runner caddy >&2 || true
+rollback_caddyfile
+if wait_runner_healthy && wait_caddy_healthy; then
+  echo "Health restored on previous Caddyfile. Runner image rollback if needed:" >&2
+  echo "  docker tag syncbay-runner:rollback syncbay-runner:latest && docker compose -f $COMPOSE_FILE up -d --no-build" >&2
+else
+  echo "WARNING: health still not verified after rollback; inspect logs above." >&2
+fi
 exit 1
