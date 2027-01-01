@@ -107,15 +107,8 @@ function matchHostname(cond: any, hostname: string): boolean {
 
 (globalThis as any).prisma = {
   domain: {
-    findFirst: async ({ where, select }: any) => {
-      // Count only registry route lookups (include-bearing, resolve.ts).
-      // Select-only serviceId lookups are the fire-and-forget scale-to-zero
-      // activity write and the WAF-policy lookup; the activity write can
-      // land after reset(), so counting it makes dbState.calls timing-
-      // dependent (CI 1 !== 0 at the control-plane host assertion).
-      const serviceIdOnly =
-        select && Object.keys(select).length === 1 && select.serviceId === true;
-      if (!serviceIdOnly) dbState.calls++;
+    findFirst: async ({ where }: any) => {
+      dbState.calls++;
       if (where.serviceId) return dbState.domains.find((d) => d.serviceId === where.serviceId && d.isGenerated) ?? null;
       const domain = dbState.domains.find((d) => {
         if (where.OR) return where.OR.some((c: any) => matchHostname(c.hostname, d.hostname));
@@ -362,6 +355,9 @@ async function run() {
   // ─── 8. Host rules ─────────────────────────────────────────────────────────
   console.log("\n[7] proxy service-host restrictions...");
   {
+    // Flush the fire-and-forget activity write from section 6 before
+    // resetting the DB-call counter, or it can land after reset().
+    await new Promise((r) => setTimeout(r, 25));
     reset();
     setEnv({ upstash: false, db: true });
     dbState.services = [{ id: "srv_shop", name: "shop", port: 10040, isPaused: false, deployments: [{ status: "ACTIVE" }] }];
