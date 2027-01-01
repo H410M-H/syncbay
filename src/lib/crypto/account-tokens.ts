@@ -35,6 +35,32 @@ export function encryptAccountTokenFields<T extends AccountTokenFields>(account:
   };
 }
 
+/**
+ * Prepare an OAuth account row for the adapter's linkAccount. Encryption is
+ * fail-closed (encrypt() throws in production when VAR_ENCRYPTION_KEY is
+ * missing/malformed); that must never fail the whole sign-in callback
+ * ("Authentication error: Callback"). On encryption failure, link the
+ * account with token fields nulled — never plaintext — and report via
+ * onError so the misconfiguration is visible in logs/Sentry. The jwt
+ * callback re-upserts tokens on later sign-ins once the key is fixed.
+ */
+export function prepareAccountForLink<T extends AccountTokenFields>(
+  account: T,
+  onError?: (error: unknown) => void
+): T {
+  try {
+    return encryptAccountTokenFields(account);
+  } catch (error) {
+    onError?.(error);
+    return {
+      ...account,
+      access_token: account.access_token ? null : account.access_token,
+      refresh_token: account.refresh_token ? null : account.refresh_token,
+      id_token: account.id_token ? null : account.id_token,
+    };
+  }
+}
+
 export type StoredTokenState = "valid" | "revoked" | "unknown" | "decrypt-failed";
 
 /**
