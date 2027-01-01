@@ -45,3 +45,21 @@ direct runner ingress instead of the Vercel proxy.
   headers; added (failures stay no-store).
 - `/api/geo/locate` returns the client IP and had only the default
   `public, max-age=0`; now explicit `private, no-store`.
+
+## Anonymous public-HTML micro-cache (2027-01-02, 121% pause mitigation)
+Tenant documents were the remaining FOT driver: `private, no-cache`, so
+every view ran the Vercel function and proxied to the runner. The edge
+proxy now fetch-throughs anonymous document GET/HEAD requests and applies
+`public, max-age=0, s-maxage=120, stale-while-revalidate=600` (+ CDN /
+Cloudflare-CDN variants) only to a verified upstream 200 `text/html` with
+no `Set-Cookie` and no explicit `no-store`
+(`src/lib/edge/html-microcache.ts`). Any cookie, authorization, RSC /
+prefetch header, sensitive path (cart/checkout/admin/auth/account/api/…)
+or credential query bypasses to the private path; non-cacheable upstream
+responses are returned as-is with documents kept `private, no-cache`.
+Trade-off accepted by H: anonymous storefront HTML may lag price/stock/
+deploy changes by up to ~2 minutes (SWR may serve stale while one
+revalidation runs). Verify: repeat anonymous `curl -sI
+https://executivemochi.pk/` and `/shop` expect `s-maxage=120` then
+`X-Vercel-Cache: HIT` / Cloudflare HIT; a request with any cookie must
+stay `private, no-cache` and MISS/DYNAMIC.

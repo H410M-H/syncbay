@@ -7,6 +7,12 @@ import { selectCanaryUpstream } from "@/lib/edge/canary";
 import { runnerProxyHeaders, stripRunnerProxyHeaders } from "@/lib/edge/proxy-auth-edge";
 import { RESERVED_PLATFORM_SUBDOMAINS } from "@/lib/domains/alias";
 import { imageProxyKey } from "@/lib/edge/image-fallback";
+import {
+  HTML_MICROCACHE_CDN_CONTROL,
+  HTML_MICROCACHE_CONTROL,
+  isHtmlMicroCacheRequest,
+  isHtmlMicroCacheResponse,
+} from "@/lib/edge/html-microcache";
 
 /**
  * Syncbay edge proxy, exported through Next.js middleware.
@@ -490,6 +496,68 @@ export async function proxy(req: NextRequest, event?: NextFetchEvent) {
           } catch {
             // Unreachable upstream: fall through to the rewrite, which
             // surfaces the platform's normal gateway error.
+          }
+        }
+
+        // Anonymous public-HTML micro-cache (Fast Origin Transfer): tenant
+        // documents were private/no-cache, so every view ran this function
+        // and proxied to the runner. Fetch through (like tenant-static) so
+        // the shared-cache header is applied only to a verified anonymous
+        // 200 text/html with no Set-Cookie — cookie/auth/RSC/cart/checkout/
+        // admin requests and personalised responses keep the private
+        // rewrite below. s-maxage=120 + SWR lets Vercel CDN and Cloudflare
+        // (respect-origin) serve repeat views with no function invocation;
+        // price/stock/deploy freshness lags at most ~2 minutes.
+        if (
+          !canary &&
+          isHtmlMicroCacheRequest({
+            method: req.method,
+            pathname,
+            searchParams: req.nextUrl.searchParams,
+            headers: req.headers,
+          })
+        ) {
+          try {
+            const upstreamResponse = await fetch(target.toString(), { // codeql[js/request-forgery]
+              method: req.method,
+              headers: requestHeaders,
+              redirect: "manual",
+            });
+            if (isHtmlMicroCacheResponse(upstreamResponse.status, upstreamResponse.headers)) {
+              const headers = new Headers(upstreamResponse.headers);
+              if (headers.has("content-encoding")) headers.delete("content-length");
+              headers.delete("content-encoding");
+              headers.delete("transfer-encoding");
+              headers.delete("connection");
+              headers.delete("content-security-policy");
+              headers.set("Cache-Control", HTML_MICROCACHE_CONTROL);
+              headers.set("CDN-Cache-Control", HTML_MICROCACHE_CDN_CONTROL);
+              headers.set("Cloudflare-CDN-Cache-Control", HTML_MICROCACHE_CDN_CONTROL);
+              headers.set("x-syncbay-edge", "tenant-html-microcache");
+              return new NextResponse(req.method === "HEAD" ? null : upstreamResponse.body, {
+                status: upstreamResponse.status,
+                headers,
+              });
+            }
+            // Not cacheable (redirect, error, Set-Cookie, no-store, non-HTML):
+            // return the upstream response as-is (no second upstream hit),
+            // with documents kept private exactly as the rewrite path does.
+            const headers = new Headers(upstreamResponse.headers);
+            if (headers.has("content-encoding")) headers.delete("content-length");
+            headers.delete("content-encoding");
+            headers.delete("transfer-encoding");
+            headers.delete("connection");
+            if ((headers.get("content-type") || "").toLowerCase().includes("text/html")) {
+              headers.set("Cache-Control", "private, no-cache, must-revalidate");
+              headers.delete("content-security-policy");
+            }
+            headers.set("x-syncbay-edge", "tenant-html-private");
+            return new NextResponse(req.method === "HEAD" ? null : upstreamResponse.body, {
+              status: upstreamResponse.status,
+              headers,
+            });
+          } catch {
+            // Unreachable upstream: fall through to the rewrite gateway error.
           }
         }
 
