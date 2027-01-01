@@ -26,7 +26,8 @@ import {
   useNow,
 } from "./format";
 
-const POLL_MS = 15_000;
+// Fluid CPU guard: 60s polling (was 15s = 4x function invocations per open tab).
+const POLL_MS = 60_000;
 
 const DEPLOY_SERIES: ChartSeries[] = [
   { key: "succeeded", label: "Succeeded", color: DEPLOY_COLORS.succeeded },
