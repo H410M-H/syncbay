@@ -157,7 +157,8 @@ const jsonLd = {
         { "@type": "Offer", "name": "Free", "price": "0", "priceCurrency": "USD" },
         { "@type": "Offer", "name": "Hobby", "price": "5", "priceCurrency": "USD" },
         { "@type": "Offer", "name": "Pro", "price": "15", "priceCurrency": "USD" },
-        { "@type": "Offer", "name": "Max", "price": "50", "priceCurrency": "USD" }
+        { "@type": "Offer", "name": "Max", "price": "50", "priceCurrency": "USD" },
+        { "@type": "Offer", "name": "Team", "price": "100", "priceCurrency": "USD" }
       ],
       "featureList": [
         "Deploy from GitHub with Dockerfile, Syncbay-generated Dockerfiles or Nixpacks",
