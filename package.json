@@ -88,7 +88,8 @@
     "test:r2-upload": "node node_modules/tsx/dist/cli.mjs tests/verify-r2-browser-upload.ts",
     "test:load-balancing": "node node_modules/tsx/dist/cli.mjs tests/verify-load-balancing.ts",
     "test:replicas": "node node_modules/tsx/dist/cli.mjs tests/verify-replicas-queue-monitoring.ts",
-    "test:cli": "node node_modules/tsx/dist/cli.mjs tests/verify-cli.ts"
+    "test:cli": "node node_modules/tsx/dist/cli.mjs tests/verify-cli.ts",
+    "test:bandwidth": "node node_modules/tsx/dist/cli.mjs tests/verify-bandwidth-cache.ts"
   },
   "bin": {
     "syncbay": "./bin/syncbay.js"
