@@ -355,6 +355,9 @@ async function run() {
   // ─── 8. Host rules ─────────────────────────────────────────────────────────
   console.log("\n[7] proxy service-host restrictions...");
   {
+    // Flush the fire-and-forget activity write from section 6 before
+    // resetting the DB-call counter, or it can land after reset().
+    await new Promise((r) => setTimeout(r, 25));
     reset();
     setEnv({ upstash: false, db: true });
     dbState.services = [{ id: "srv_shop", name: "shop", port: 10040, isPaused: false, deployments: [{ status: "ACTIVE" }] }];
