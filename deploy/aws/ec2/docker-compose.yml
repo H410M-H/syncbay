@@ -62,6 +62,15 @@ services:
     depends_on:
       runner:
         condition: service_healthy
+    healthcheck:
+      # Caddy admin API on loopback: proves Caddy itself is up even
+      # when a tenant route is failing. The watchdog probes the real
+      # HTTPS health endpoint on top of this.
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   runner-state:

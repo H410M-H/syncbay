@@ -25,6 +25,27 @@ STATE_DIR="${SYNCBAY_STATE_DIR:-/var/lib/syncbay-runner}"
 mkdir -p "$STATE_DIR" 2>/dev/null || STATE_DIR=/tmp
 CADDYFILE_BACKUP="$STATE_DIR/Caddyfile.pre-deploy.bak"
 
+# Hold the deploy lock for the whole run: the auto-heal watchdog
+# (watchdog.sh, systemd timer) skips its tick while this is held, so
+# it never fights a deploy that is already validating/rolling back.
+exec 8>"$STATE_DIR/deploy.lock"
+flock 8
+
+# Install/refresh the built-in auto-heal watchdog timer. Best effort:
+# a host without systemd still deploys; the watchdog then simply is
+# not scheduled and this prints why.
+install_watchdog() {
+  command -v systemctl >/dev/null 2>&1 || { echo "systemctl not found; watchdog timer not installed" >&2; return 0; }
+  sed "s|@SYNCBAY_DIR@|$PWD|g" deploy/aws/ec2/syncbay-watchdog.service \
+    > /etc/systemd/system/syncbay-watchdog.service 2>/dev/null || {
+      echo "could not write watchdog unit (need root); timer not installed" >&2; return 0; }
+  cp deploy/aws/ec2/syncbay-watchdog.timer /etc/systemd/system/syncbay-watchdog.timer || return 0
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl enable --now syncbay-watchdog.timer >/dev/null 2>&1 \
+    && echo "Auto-heal watchdog timer installed (every 60s)" \
+    || echo "watchdog timer enable failed; check systemctl status syncbay-watchdog.timer" >&2
+}
+
 test -f "$ENV_FILE" || { echo "Missing $ENV_FILE"; exit 1; }
 grep -q '^RUNNER_SECRET=' "$ENV_FILE" || { echo "RUNNER_SECRET missing in $ENV_FILE"; exit 1; }
 
@@ -63,6 +84,7 @@ fi
 git checkout -- "$CADDYFILE" 2>/dev/null || true
 git pull --ff-only
 echo "Updating runner from $(git rev-parse --short HEAD)"
+install_watchdog
 
 # Validate a candidate Caddyfile with the pinned stock image, exactly as
 # it will run (same env file for {$RUNNER_DOMAIN}/{$RUNNER_TLS}).
