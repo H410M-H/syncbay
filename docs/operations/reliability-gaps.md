@@ -20,3 +20,13 @@ Unknown/unreachable signals render Unknown, never green.
    uptime % is published (Instatus interim page is manual).
 3. Quarterly backup restore test execution + ops log (procedure documented).
 4. DNS cutover for tenant custom domains remains owner-approved per domain.
+
+## Update 2027-01-01 — unknown custom domains answer 404
+A non-control-plane host with no verified Domain route now returns
+`404 x-syncbay-edge: unknown-service` (no-store) instead of passing through
+to the Syncbay landing page. The old pass-through masked a broken tenant
+claim (executivemochi.pk served the control-plane homepage with HTTP 200
+while the store was unreachable). Control-plane hosts (syncbay.app, www,
+cname, *.vercel.app, localhost, deployment URLs) are unaffected. A tenant
+custom domain is only "live" when its own title/content and subroutes
+(e.g. /shop) verify — a bare 200 is not serving.
