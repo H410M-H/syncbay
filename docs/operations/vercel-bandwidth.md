@@ -29,3 +29,19 @@ expect `X-Vercel-Cache: HIT` and falling Fast Origin Transfer in
 Vercel Usage. If tenant assets still MISS, the rewrite path bypasses CDN
 storage and the next step is serving tenant static via Cloudflare/R2 or
 direct runner ingress instead of the Vercel proxy.
+
+## Hidden leaks patched next (audit 2027-01-01)
+- Tenant `public/` files (images/icons/fonts/unhashed css/js) and
+  `/_next/image`: served `max-age=0`, CDN MISS every view (668 KB hero
+  image on executivemochi.pk). Proxy now fetch-throughs static extensions
+  and applies shared-cache headers only to a verified 200 with no
+  Set-Cookie and no request cookie/authorization/range; code assets get a
+  shorter TTL than media/fonts.
+- Control-plane `button.svg`, `robots.txt`, `sitemap.xml` missed the brand
+  cache rule; added.
+- `/api/status` s-maxage was stripped live and the status page fetched
+  `no-store`, defeating the cache; CDN-Cache-Control added, client fetch
+  fixed. `/api/github-stars` and `/api/v1/openapi.json` had no cache
+  headers; added (failures stay no-store).
+- `/api/geo/locate` returns the client IP and had only the default
+  `public, max-age=0`; now explicit `private, no-store`.

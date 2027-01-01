@@ -42,7 +42,7 @@ export function StatusPageClient() {
   const dataRef = useRef<PublicStatus | null>(null);
 
   const refresh = useCallback((signal?: AbortSignal) => {
-    fetch("/api/status", { signal, cache: "no-store" })
+    fetch("/api/status", { signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(`status ${res.status}`);
         return (await res.json()) as PublicStatus;

@@ -13,6 +13,16 @@ async function run() {
   const brand = rules.find((r) => r.headers.some((h) => h.key === "Cache-Control"));
   assert.ok(brand, "brand asset cache rule");
   assert.ok(brand!.has?.[0]?.type === "host", "brand rule host-scoped, not tenants");
+  assert.ok(proxy.includes('"tenant-static"'), "tenant public static fetch-through");
+  assert.ok(proxy.includes('target.pathname === "/_next/image"'), "tenant image optimizer cached");
+  assert.ok(proxy.includes('!req.headers.get("cookie")'), "no public cache for cookie requests");
+  for (const f of ["src/app/api/status/route.ts", "src/app/api/github-stars/route.ts", "src/app/api/v1/openapi.json/route.ts"]) {
+    assert.ok(readFileSync(new URL(`../${f}`, import.meta.url), "utf8").includes("CDN-Cache-Control"), `${f} CDN cache`);
+  }
+  assert.ok(
+    readFileSync(new URL("../src/app/api/geo/locate/route.ts", import.meta.url), "utf8").includes("private, no-store"),
+    "geo locate (client IP) never shared-cached"
+  );
   console.log("bandwidth cache ok");
 }
 void run();

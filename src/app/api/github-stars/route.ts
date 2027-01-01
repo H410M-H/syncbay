@@ -12,16 +12,22 @@ export async function GET() {
       headers: { Accept: "application/vnd.github+json" },
       next: { revalidate: 3600 },
     });
-    if (!res.ok) return NextResponse.json({ stars: null });
+    if (!res.ok) return NextResponse.json({ stars: null }, { headers: { "Cache-Control": "no-store" } });
     const data: unknown = await res.json();
     const stars =
       data && typeof data === "object" && "stargazers_count" in data
         ? (data as { stargazers_count: unknown }).stargazers_count
         : null;
-    return NextResponse.json({
-      stars: typeof stars === "number" ? stars : null,
-    });
+    return NextResponse.json(
+      { stars: typeof stars === "number" ? stars : null },
+      {
+        headers: {
+          "Cache-Control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400",
+          "CDN-Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
+        },
+      }
+    );
   } catch {
-    return NextResponse.json({ stars: null });
+    return NextResponse.json({ stars: null }, { headers: { "Cache-Control": "no-store" } });
   }
 }
