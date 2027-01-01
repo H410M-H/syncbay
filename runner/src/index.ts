@@ -1254,8 +1254,11 @@ export class RunnerDaemon {
         tierGrandfathered: params.tierGrandfathered !== false,
         cleanBuild: params.cleanBuild,
         environmentVariables: params.environmentVariables,
+        databaseIds: Array.isArray(params.databaseIds)
+          ? params.databaseIds.filter((id: unknown) => typeof id === "string").slice(0, 32)
+          : undefined,
         volumes: sanitizeVolumes(params.volumes),
-        rewriteEnv: (env, runtime) => this.services.rewriteEnv(env, runtime),
+        rewriteEnv: (env, runtime, opts) => this.services.rewriteEnv(env, runtime, opts),
         onLog: log,
         signal,
       });

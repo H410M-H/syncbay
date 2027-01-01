@@ -315,6 +315,9 @@ export async function executeDeployment(
       healthCheckPath: service?.healthCheckUrl || undefined,
       cleanBuild: options.cleanBuild,
       environmentVariables: envMap,
+      // Authorised managed databases for this service: the runner connects exactly these
+      // database containers to the service's isolated network at deploy time.
+      databaseIds: (service?.environment?.databases || []).map((d) => d.id),
       volumes: await loadServiceVolumes(serviceId),
       subdomain: defaultUrl,
       instanceType: coerceInstanceType(service?.instanceType),

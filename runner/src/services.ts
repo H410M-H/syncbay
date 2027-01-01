@@ -36,7 +36,7 @@ import * as path from "node:path";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { PortManager, defaultPortManager } from "./port-manager.ts";
 import { NativeDatabaseManager } from "./native-db.ts";
-import { parsePortRange, rewriteDatabaseUrls, type DatabaseTarget } from "./db-network.ts";
+import { internalPortForProvider, parsePortRange, rewriteDatabaseUrls, type DatabaseTarget } from "./db-network.ts";
 import { VolumeAccessError, VolumeBrowser, hostDiskBytes } from "./volume-files.ts";
 import { databaseContainerCapArgs } from "./container-hardening.ts";
 import { isRunnerSecretEnvName, stripRunnerSecretEnv } from "./runner-secrets.ts";
@@ -442,25 +442,79 @@ export class RunnerServices {
   /**
    * Points database URLs in a service's environment at the address the database answers on from
    * this host. `runtime` says whether the app will run in a Docker container or as a host process.
+   *
+   * Docker databases publish their host port on 127.0.0.1 only, so a container cannot reach them
+   * through the bridge gateway. When the control plane authorises specific databases for this
+   * service (`databaseIds`, the databases in the service's environment), each authorised database
+   * container is connected to the service's isolated network (`syncbay-svc-<serviceId>`) and its
+   * URL is rewritten to `<db-container>:<container-port>` — reachable from that service's
+   * containers only, never from other tenants or the public internet. Databases the control
+   * plane did not authorise for this service are not connected and not rewritten. Without
+   * `databaseIds` (older control plane) the legacy bridge-gateway rewrite is kept for native
+   * databases and pre-loopback containers.
    */
-  public async rewriteEnv(env: Record<string, string>, runtime: "docker" | "process"): Promise<{ env: Record<string, string>; notes: string[] }> {
+  public async rewriteEnv(
+    env: Record<string, string>,
+    runtime: "docker" | "process",
+    opts?: { serviceId?: string; databaseIds?: string[] }
+  ): Promise<{ env: Record<string, string>; notes: string[] }> {
     await this.recoverDockerDatabases().catch(() => null);
     const records = [...this.databases.values()].filter((r) => r.backend !== "mock");
     if (records.length === 0) return { env, notes: [] };
     const override = process.env.RUNNER_DB_INTERNAL_HOST?.trim();
-    const gateway = runtime === "docker" ? await this.dockerBridgeGateway() : null;
-    const internalHost = override || (runtime === "docker" ? gateway : "127.0.0.1");
-    if (!internalHost) return { env, notes: [] };
     // An older daemon (or a changed RUNNER_DB_HOST) may have issued URLs with another host.
     const publicHosts = new Set([this.dbHost, ...records.map((r) => r.host)]);
     const targets: DatabaseTarget[] = [];
-    for (const record of records) {
-      for (const publicHost of publicHosts) targets.push({ publicHost, port: record.port, internalHost });
+    const notes: string[] = [];
+
+    const authorised = Array.isArray(opts?.databaseIds)
+      ? new Set(opts.databaseIds.map((id) => String(id).toLowerCase()))
+      : null;
+    const serviceId = typeof opts?.serviceId === "string" && SAFE_ID.test(opts.serviceId) ? opts.serviceId : null;
+
+    if (runtime === "docker" && authorised && serviceId && !override) {
+      const netName = `syncbay-svc-${serviceId}`;
+      let networkReady: boolean | null = null;
+      for (const record of records) {
+        if (!authorised.has(record.id.toLowerCase())) continue;
+        if (record.backend === "docker") {
+          if (networkReady === null) {
+            const created = await run("docker", ["network", "create", "--driver", "bridge", netName], undefined, 10000);
+            networkReady = created.code === 0 || /already exists/i.test(created.stderr);
+          }
+          if (!networkReady) continue;
+          const connected = await run("docker", ["network", "connect", netName, record.containerName], undefined, 10000);
+          if (connected.code !== 0 && !/already exists|already connected/i.test(connected.stderr)) {
+            notes.push(`Database ${record.id}: could not join service network ${netName} (${connected.stderr.trim().slice(0, 200)})`);
+            continue;
+          }
+          for (const publicHost of publicHosts) {
+            targets.push({ publicHost, port: record.port, internalHost: record.containerName, internalPort: internalPortForProvider(record.provider) });
+          }
+        } else {
+          // Native database process: reachable from a container only via the bridge gateway
+          // (and only when it listens beyond loopback — operator's RUNNER_DB_LISTEN choice).
+          const gateway = await this.dockerBridgeGateway();
+          if (gateway) for (const publicHost of publicHosts) targets.push({ publicHost, port: record.port, internalHost: gateway });
+        }
+      }
+    } else {
+      const gateway = runtime === "docker" ? await this.dockerBridgeGateway() : null;
+      const internalHost = override || (runtime === "docker" ? gateway : "127.0.0.1");
+      if (!internalHost) return { env, notes };
+      const scoped = authorised ? records.filter((r) => authorised.has(r.id.toLowerCase())) : records;
+      for (const record of scoped) {
+        for (const publicHost of publicHosts) targets.push({ publicHost, port: record.port, internalHost });
+      }
     }
+
+    if (targets.length === 0) return { env, notes };
     const result = rewriteDatabaseUrls(env, targets);
-    const notes = result.rewritten.length
-      ? [`Database on this runner: ${result.rewritten.join(", ")} now use${result.rewritten.length === 1 ? "s" : ""} the private address ${internalHost}`]
-      : [];
+    if (result.rewritten.length) {
+      notes.push(
+        `Database on this runner: ${result.rewritten.join(", ")} now use${result.rewritten.length === 1 ? "s" : ""} the private service-network address`
+      );
+    }
     return { env: result.env, notes };
   }
 

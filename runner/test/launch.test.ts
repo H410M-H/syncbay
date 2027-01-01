@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import test from "node:test";
 import { Semaphore, containerEnv, nodeRangeAllows, parseListeningPorts, pickNodeVersion, shq, tailText } from "../src/launch.ts";
-import { parsePortRange, rewriteDatabaseUrls } from "../src/db-network.ts";
+import { internalPortForProvider, parsePortRange, rewriteDatabaseUrls } from "../src/db-network.ts";
 
 test("shq: one shell argument, whatever it contains", () => {
   assert.strictEqual(shq("npm run start"), "'npm run start'");
@@ -104,6 +104,20 @@ test("rewriteDatabaseUrls: only URLs of databases on this runner change", () => 
   assert.strictEqual(env.PLAIN, "47.237.1.136:10001", "not a URL");
   assert.deepStrictEqual(rewritten, ["DATABASE_URL"]);
   assert.deepStrictEqual(rewriteDatabaseUrls({ A: "redis://h:1" }, [{ publicHost: "h", port: 1, internalHost: "h" }]).rewritten, []);
+});
+
+test("rewriteDatabaseUrls: service-network target rewrites host and port to the DB container", () => {
+  // Loopback-published DB (127.0.0.1:54321) reached from the service network as container:5432.
+  const targets = [{ publicHost: "203.0.113.10", port: 54321, internalHost: "syncbay-db-abc", internalPort: internalPortForProvider("POSTGRES") }];
+  const { env, rewritten } = rewriteDatabaseUrls(
+    { DATABASE_URL: "postgresql://postgres:pw@203.0.113.10:54321/main", OTHER: "postgresql://u:p@203.0.113.10:54322/main" },
+    targets
+  );
+  assert.strictEqual(env.DATABASE_URL, "postgresql://postgres:pw@syncbay-db-abc:5432/main");
+  assert.strictEqual(env.OTHER, "postgresql://u:p@203.0.113.10:54322/main", "unauthorised database port is untouched");
+  assert.deepStrictEqual(rewritten, ["DATABASE_URL"]);
+  assert.strictEqual(internalPortForProvider("MYSQL"), 3306);
+  assert.strictEqual(internalPortForProvider("REDIS"), 6379);
 });
 
 test("parsePortRange: RUNNER_DB_PORT_RANGE", () => {

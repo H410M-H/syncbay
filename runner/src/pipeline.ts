@@ -75,6 +75,8 @@ export interface PipelineOptions {
   replicas?: number;
   targetPort?: number;
   environmentVariables?: Record<string, string>;
+  /** Managed databases the control plane authorises for this service (its environment's databases). */
+  databaseIds?: string[];
   workDir?: string;
   portManager?: PortManager;
   executor?: PipelineExecutor;
@@ -92,7 +94,11 @@ export interface PipelineOptions {
    * Adjusts the environment for where the app will run (a Docker container or a host process).
    * The daemon uses it to point database URLs at the address reachable from this host.
    */
-  rewriteEnv?: (env: Record<string, string>, runtime: "docker" | "process") => Promise<{ env: Record<string, string>; notes: string[] }>;
+  rewriteEnv?: (
+    env: Record<string, string>,
+    runtime: "docker" | "process",
+    opts?: { serviceId?: string; databaseIds?: string[] }
+  ) => Promise<{ env: Record<string, string>; notes: string[] }>;
   onLog?: (line: string) => void;
   /** Aborted when the deployment is superseded/cancelled: kills the build process tree. */
   signal?: AbortSignal;
@@ -1134,7 +1140,7 @@ export class BuildPipeline {
       // they cannot reach a container, build step or native app process.
       const base = stripRunnerSecretEnv({ ...(options.environmentVariables || {}) });
       if (!options.rewriteEnv) return base;
-      const { env, notes } = await options.rewriteEnv(base, runtime);
+      const { env, notes } = await options.rewriteEnv(base, runtime, { serviceId: options.serviceId, databaseIds: options.databaseIds });
       for (const note of notes) log(note);
       return stripRunnerSecretEnv(env);
     };

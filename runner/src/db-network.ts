@@ -5,8 +5,10 @@
  * external tools can use it. An app that runs on the same runner must not go out to that public
  * address and back: on most clouds the packet leaves through the gateway and is then dropped by
  * the firewall or security group. `rewriteDatabaseUrls()` points such URLs at the address the
- * database answers on from inside this host: the Docker bridge gateway for a container, or
- * 127.0.0.1 for a host process.
+ * database answers on from inside this host: the database container's name on the service's
+ * isolated Docker network (see RunnerServices.rewriteEnv), or 127.0.0.1 for a host process.
+ * The host port is published on loopback only, so the bridge gateway address does NOT answer
+ * for Docker databases — rewriting to it was the ECONNREFUSED bug this module now avoids.
  */
 
 export interface DatabaseTarget {
@@ -16,6 +18,15 @@ export interface DatabaseTarget {
   port: number;
   /** Address of the same port as seen by an app instance on this runner. */
   internalHost: string;
+  /** Port at the internal address when it differs from the published host port (container port). */
+  internalPort?: number;
+}
+
+/** Port a managed database listens on inside its container, by provider. */
+export function internalPortForProvider(provider: string): number {
+  if (provider === "MYSQL") return 3306;
+  if (provider === "REDIS") return 6379;
+  return 5432;
 }
 
 export interface RewriteResult {
@@ -41,7 +52,7 @@ export function rewriteDatabaseUrls(env: Record<string, string>, targets: Databa
     for (const t of active) {
       const host = t.publicHost.includes(":") ? `\\[?${escapeRegExp(t.publicHost)}\\]?` : escapeRegExp(t.publicHost);
       const pattern = new RegExp(`(://(?:[^@/\\s]*@)?)${host}:${t.port}(?![0-9])`, "g");
-      next = next.replace(pattern, `$1${t.internalHost}:${t.port}`);
+      next = next.replace(pattern, `$1${t.internalHost}:${t.internalPort ?? t.port}`);
     }
     if (next !== value) {
       out[key] = next;

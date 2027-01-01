@@ -90,6 +90,8 @@ export interface BuildDispatchParams {
   healthCheckPath?: string;
   cleanBuild?: boolean;
   environmentVariables?: Record<string, string>;
+  /** Managed databases in the service's environment; the runner joins them to the service network. */
+  databaseIds?: string[];
   /** Team E: Volume rows mounted by the runner (named Docker volume or native bind dir). */
   volumes?: VolumePayload[];
   subdomain?: string;
@@ -707,6 +709,7 @@ export class WebhookRunnerDriver implements RunnerDriver {
       healthCheckPath: params.healthCheckPath,
       cleanBuild: params.cleanBuild,
       environmentVariables: params.environmentVariables,
+      databaseIds: params.databaseIds,
       volumes: params.volumes,
       subdomain: params.subdomain,
       callbackUrl: params.callbackUrl,
@@ -1678,6 +1681,7 @@ export class LocalRunnerDriver implements RunnerDriver {
         tierGrandfathered: params.tierGrandfathered !== false,
         cleanBuild: params.cleanBuild,
         environmentVariables: params.environmentVariables,
+        databaseIds: params.databaseIds,
         volumes: params.volumes,
         onLog: (line: string) => emitLog(params, line),
       });
