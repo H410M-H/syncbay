@@ -1,6 +1,6 @@
 /** Prebuilt standalone tarball ingress: presigned PUT/GET, exact key, checksum-bound. */
 import { randomBytes } from "node:crypto";
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { browserUploadPresignOptions, ensureBrowserUploadCors, r2BrowserUploadClientConfig, resolvePlatformBucket } from "@/lib/storage/r2-browser-cors";
 const platformBucket=resolvePlatformBucket(); const BUCKET=platformBucket.bucket;
@@ -33,4 +33,3 @@ export async function presignTarballDownload(serviceId:string,key:string,m:Tarba
  const head=await c.send(new HeadObjectCommand({Bucket:BUCKET,Key:key,ChecksumMode:"ENABLED"}));
  if(head.ContentLength!==m.sizeBytes||head.ChecksumSHA256!==b64(m.checksumSha256)||head.Metadata?.sha256!==m.checksumSha256||head.Metadata?.["prebuilt-tarball"]!=="1")throw new Error("Tarball object does not match declared size/checksum");
  return getSignedUrl(c,new GetObjectCommand({Bucket:BUCKET,Key:key}),{expiresIn:900})}
-export async function deleteTarballObject(serviceId:string,key:string){if(!isTarballKey(key,serviceId))return{ok:false,error:"Refusing non-tarball key"};const c=client();if(!c)return{ok:false,error:"not configured"};try{await c.send(new DeleteObjectCommand({Bucket:BUCKET,Key:key}));return{ok:true}}catch(e:any){return{ok:false,error:e?.name||"delete failed"}}}
