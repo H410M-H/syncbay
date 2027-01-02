@@ -408,6 +408,13 @@ class ChainedStore implements L2Store {
       if (staleHit) return staleHit;
       throw lastError;
     }
+    // A DB revalidation miss must not discard a route the platform itself
+    // registered in Redis: generated-host rows can be missing/suffixed in
+    // Postgres while the container is live (Spotter/emochipk answered
+    // unknown-service once the Redis entry aged past revalidation). The
+    // exact-host registry entry is platform-written evidence, and the next
+    // L1 expiry revalidates again so DB self-heal can still land.
+    if (staleHit) return staleHit;
     return null;
   }
   async set(hostname: string, entry: ServiceRouteEntry): Promise<void> {
